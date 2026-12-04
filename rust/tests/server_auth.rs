@@ -15,7 +15,7 @@ mod common;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use common::demo;
@@ -34,12 +34,16 @@ use serde_json::{Value, json};
 struct Counter;
 impl Entropy for Counter {
     fn fill(&self, buffer: &mut [u8]) {
-        static NEXT: AtomicU8 = AtomicU8::new(1);
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        // A 64-bit count, so that no two calls of a run give the same bytes (a byte counter wrapped
+        // after 256 calls, and parallel tests repeated a nonce).
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let n = NEXT
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15);
         for (i, byte) in buffer.iter_mut().enumerate() {
-            *byte = n
-                .wrapping_mul(37)
-                .wrapping_add(u8::try_from(i % 251).unwrap());
+            let [b0, b1, b2, b3, b4, b5, b6, b7] = n.to_le_bytes();
+            let lane = [b0, b1, b2, b3, b4, b5, b6, b7][i % 8];
+            *byte = lane.wrapping_add(u8::try_from(i / 8 % 251).unwrap());
         }
     }
 }
