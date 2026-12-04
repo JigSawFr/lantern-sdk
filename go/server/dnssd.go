@@ -118,7 +118,9 @@ func (d *DNSSD) ptr() record {
 
 func (d *DNSSD) srv() record {
 	r := make([]byte, 6)
-	binary.BigEndian.PutUint16(r[4:], uint16(d.port))
+	if d.port > 0 && d.port <= 0xFFFF { // a port outside 1..65535 is left at 0
+		binary.BigEndian.PutUint16(r[4:], uint16(d.port))
+	}
 	return record{name: d.Instance(), typ: typeSRV, class: 1, ttl: ttlHost, rdata: append(r, encodeName(d.hostName())...), unique: true}
 }
 
