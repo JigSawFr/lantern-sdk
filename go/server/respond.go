@@ -4,7 +4,6 @@ package server
 
 import (
 	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +13,7 @@ import (
 	"strings"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/coding"
 )
 
 // compressFrom is the size from which JSON is compressed: below it, compressing gains nothing.
@@ -32,36 +32,6 @@ func setCaching(h http.Header, r *http.Request) {
 	}
 }
 
-// acceptsGzip reads Accept-Encoding for gzip (SPEC.md § 2.1); zstd and br need packages the
-// standard library does not have, so a client that asks for them alone gets JSON as it is.
-func acceptsGzip(header string) bool {
-	accepted := map[string]float64{}
-	for _, part := range strings.Split(header, ",") {
-		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		name = strings.ToLower(strings.TrimSpace(name))
-		if name == "" {
-			continue
-		}
-		q := 1.0
-		for _, p := range strings.Split(params, ";") {
-			k, v, _ := strings.Cut(strings.TrimSpace(p), "=")
-			if strings.EqualFold(strings.TrimSpace(k), "q") {
-				f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-				if err != nil {
-					f = 0
-				}
-				q = f
-			}
-		}
-		accepted[name] = q
-	}
-	q, ok := accepted["gzip"]
-	if !ok {
-		q = accepted["*"]
-	}
-	return q > 0
-}
-
 // etagMatches is If-None-Match as HTTP says (SPEC.md § 14): `*`, or a tag compared weakly.
 func etagMatches(header, etag string) bool {
 	if header == "" {
@@ -77,7 +47,7 @@ func etagMatches(header, etag string) bool {
 }
 
 // writeJSON answers with a document: a strong ETag on a 200 to GET or HEAD, 304 for an
-// If-None-Match that holds it (SPEC.md § 14), compressed with gzip as Accept-Encoding asks, with an
+// If-None-Match that holds it (SPEC.md § 14), compressed with br, zstd or gzip as Accept-Encoding asks, with an
 // ETag of its own (SPEC.md § 2.1). A document is written as I-JSON: UTF-8, no byte order mark.
 func (s *Server) writeJSON(w http.ResponseWriter, r *http.Request, status int, doc any) {
 	var buf bytes.Buffer
@@ -95,14 +65,14 @@ func (s *Server) writeJSON(w http.ResponseWriter, r *http.Request, status int, d
 	h.Set("Content-Type", "application/json")
 	sum := sha256.Sum256(body)
 	tag := hex.EncodeToString(sum[:16])
-	if len(body) >= compressFrom && acceptsGzip(r.Header.Get("Accept-Encoding")) {
-		var z bytes.Buffer
-		zw, _ := gzip.NewWriterLevel(&z, 6)
-		_, _ = zw.Write(body)
-		_ = zw.Close()
-		body = z.Bytes()
-		h.Set("Content-Encoding", "gzip")
-		tag += "-gzip"
+	if len(body) >= compressFrom {
+		if name := coding.Choose(r.Header.Get("Accept-Encoding")); name != "" {
+			if z, err := coding.Encode(name, body); err == nil { // a failed encoder sends the JSON as it is
+				body = z
+				h.Set("Content-Encoding", name)
+				tag += "-" + name
+			}
+		}
 	}
 	if status == http.StatusOK && h.Get("Cache-Control") != "no-store" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		etag := `"` + tag + `"`

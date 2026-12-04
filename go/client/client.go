@@ -33,6 +33,7 @@ import (
 	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/coding"
 )
 
 // UserAgent is the default User-Agent (SPEC.md § 2: <Name>/<version>).
@@ -363,6 +364,7 @@ func (c *Client) build(ctx context.Context, k *call) (*http.Request, error) {
 	h := req.Header
 	h.Set("User-Agent", c.userAgent)
 	h.Set("Accept", "application/json")
+	h.Set("Accept-Encoding", coding.Request) // set here, the transport decodes nothing: do reads br, zstd and gzip
 	parts := make([]string, len(lantern.Families))
 	for i, f := range lantern.Families {
 		parts[i] = fmt.Sprintf("%s=%d", f, lantern.Schema)
@@ -471,9 +473,21 @@ func (c *Client) do(ctx context.Context, req *http.Request, limit int64, longer 
 	if resp.StatusCode >= 400 {
 		max = errorBody
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
+	enc := resp.Header.Get("Content-Encoding")
+	src, release, err := coding.Reader(enc, resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", lantern.ErrTransport, err)
+		src, release = bytes.NewReader(nil), func() {} // an error's body that cannot be read: its status still tells
+		if resp.StatusCode < 400 {
+			return nil, &lantern.DocumentError{Where: "response", Reason: fmt.Sprintf("a body that is not in its Content-Encoding %q", lantern.Clip(enc, 40))}
+		}
+	}
+	defer release()
+	body, err := io.ReadAll(io.LimitReader(src, max+1)) // the limit is on the decoded bytes
+	if err != nil {
+		if resp.StatusCode < 400 {
+			return nil, fmt.Errorf("%w: %w", lantern.ErrTransport, err)
+		}
+		body = nil
 	}
 	if int64(len(body)) > max {
 		if resp.StatusCode >= 400 {
