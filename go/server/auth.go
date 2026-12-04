@@ -19,6 +19,7 @@ import (
 type caller struct {
 	state  string // anonymous, active, frozen
 	name   string
+	device string // the name of the paired device
 	scopes []string
 	key    []byte
 	cap    *lantern.RatingCap
@@ -72,7 +73,7 @@ func (s *Server) setupAccounts(opts Options) error {
 		if err != nil {
 			return fmt.Errorf("lantern: SPKI is the SHA-256 of the server's key, 64 hex digits: %w", err)
 		}
-		s.fingerprint = short
+		s.fingerprint, s.spki = short, strings.ToLower(opts.SPKI)
 	}
 	interval, expires := opts.PairInterval, opts.PairExpires
 	if interval == 0 {
@@ -118,6 +119,16 @@ func (s *Server) offered(family string) bool {
 		return s.cheatSource() != nil
 	case "cheats.write":
 		return s.cheatWriter() != nil
+	case "saves":
+		return s.saves != nil
+	case "encrypted_saves":
+		return s.saves != nil && s.encrypted
+	case "requests":
+		return s.requests != nil
+	case "admin":
+		return s.admin() != nil
+	case "admin.requests":
+		return s.admin() != nil && s.requests != nil
 	}
 	return false
 }
@@ -157,7 +168,7 @@ func (s *Server) account(r *http.Request) (*caller, *Problem) {
 	if device == nil || user == nil {
 		return nil, unauthorized("Unknown, revoked or expired token.", true)
 	}
-	c := &caller{state: "active", name: user.Name, key: device.Key, cap: lantern.StricterCap(device.RatingCap, user.RatingCap)}
+	c := &caller{state: "active", name: user.Name, device: device.Name, key: device.Key, cap: lantern.StricterCap(device.RatingCap, user.RatingCap)}
 	if user.State == "frozen" || device.Suspended {
 		c.state = "frozen"
 	}
@@ -209,7 +220,8 @@ func (s *Server) allow(c *caller, family string) *Problem {
 // scopeOf is the scope each family of routes asks for.
 var scopeOf = map[string]string{
 	"library": "library", "titles": "library", "changes": "library", "sections": "library", "homebrew": "library",
-	"cheats": "cheats", "cheats.write": "cheats.write",
+	"cheats": "cheats", "cheats.write": "cheats.write", "saves": "saves", "encrypted_saves": "saves", "requests": "requests",
+	"admin": "admin", "admin.requests": "admin",
 }
 
 // features are the handshake's, for this caller: a family is offered to it, or 0 (SPEC.md § 4.2).

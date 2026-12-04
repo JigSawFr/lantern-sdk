@@ -25,7 +25,7 @@ import (
 
 // LEVELS are the conformance levels the demo server reaches (SPEC.md § 17), to a caller with a token that may read
 // cheat sets: tools/site_data.py reads them from here for the site. Anonymously, it reaches ANONYMOUS_LEVELS.
-const LEVELS = "Lantern Core +titles +homebrew +cheats"
+const LEVELS = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves"
 
 const anonymousLevels = "Lantern Core +titles +homebrew"
 
@@ -59,6 +59,17 @@ func TestConformance(t *testing.T) {
 // cheatChecks are the checks of the cheat sets, which need a token that may read them and write them.
 var cheatChecks = []string{"cheats.sets", "cheats.text", "cheats.unknown", "cheats.write-cycle"}
 
+// keptChecks are the checks of the saves, the requests and the administration, which an account's token reaches;
+// writeChecks the ones that need --admin-writes.
+var keptChecks = []string{
+	"saves.limits", "saves.list", "saves.no-platform", "saves.upload", "saves.read", "saves.upload-digest",
+	"saves.upload-too-large", "saves.single", "saves.cleanup", "e2e.upload", "requests.list", "requests.create",
+	"requests.delete", "admin.refused", "admin.users", "admin.pairings", "admin.rating-cap", "admin.refuse",
+	"admin.devices", "admin.invitations", "admin.requests", "invitations.rate-limit", "schema.refused.saves",
+	"schema.refused.requests",
+}
+var writeChecks = []string{"admin.users-write", "admin.users-delete"}
+
 // pairingChecks are the checks that a server which pairs adds: its codes, the page they open, the polls, the
 // keys and the signatures of requests.
 var pairingChecks = []string{
@@ -71,13 +82,13 @@ var pairingChecks = []string{
 // A private server: the library for a device whose token is bound to its key only, and pairing for everyone. The
 // suite calls with the token and signs every request with the key, and asks for codes without either.
 func TestConformancePrivate(t *testing.T) {
-	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, CheatWrites: true}, true, LEVELS, slices.Concat(required, pairingChecks, cheatChecks), nil)
+	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, CheatWrites: true}, true, LEVELS, slices.Concat(required, pairingChecks, cheatChecks, keptChecks, writeChecks), []string{"--admin-writes"})
 }
 
 // A public server that pairs too: the library for everyone, pairing for what lies beyond.
 func TestConformancePublicPairing(t *testing.T) {
 	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, Public: true, CheatWrites: true}, true,
-		LEVELS, slices.Concat(required, pairingChecks, cheatChecks), nil)
+		LEVELS, slices.Concat(required, pairingChecks, cheatChecks, keptChecks), nil)
 }
 
 // runSuite serves the demo library with opts, with accounts when withAccounts (a token bound to its key is given
@@ -101,6 +112,7 @@ func runSuite(t *testing.T, opts server.Options, withAccounts bool, levels strin
 			t.Fatal(err)
 		}
 		opts.Accounts = accounts
+		opts.Saves, opts.EncryptedSaves, opts.Requests = server.NewMemorySaves(), true, server.NewMemoryRequests()
 		keyFile := filepath.Join(t.TempDir(), "device.key")
 		if err := os.WriteFile(keyFile, []byte(creds.Key.SeedBase64()), 0o600); err != nil {
 			t.Fatal(err)

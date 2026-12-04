@@ -210,9 +210,9 @@ jobs:
               sleep 0.2
             done
             python ../spec/conformance/run.py http://127.0.0.1:8091/ --origin https://app.example.org \
-              --token "$(cat "$RUNNER_TEMP/token")" --key "$RUNNER_TEMP/key" | tee "$RUNNER_TEMP/demo-$mode.txt"
+              --token "$(cat "$RUNNER_TEMP/token")" --key "$RUNNER_TEMP/key" --admin-writes | tee "$RUNNER_TEMP/demo-$mode.txt"
             kill "$pid"; wait "$pid" || true
-            grep -q '^Levels reached .*: Lantern Core +titles +homebrew +cheats$' "$RUNNER_TEMP/demo-$mode.txt"
+            grep -q '^Levels reached .*: Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves$' "$RUNNER_TEMP/demo-$mode.txt"
             grep -q '^PASS .*signatures.replayed' "$RUNNER_TEMP/demo-$mode.txt"
           done
 
