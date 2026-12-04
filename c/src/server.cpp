@@ -103,6 +103,9 @@ class CallbackFileReader final : public lantern::FileReader,
 } // namespace
 
 // What a server serves: the app's callbacks.
+// The library's interface is not a pure one (the families it offers default to none), and the holder is the
+// callbacks' own: as the other objects of callbacks.hpp, it is both
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 struct lantern_library final : lantern::Library, CallbackHolder<lantern_library_callbacks>
 {
     lantern_library(Resource* memory, const lantern_library_callbacks& given)
@@ -194,6 +197,7 @@ struct lantern_server_response
     }
 };
 
+// NOLINTBEGIN(readability-identifier-naming,misc-use-internal-linkage)
 LANTERN_API lantern_status lantern_platform_sink_add(lantern_platform_sink* sink, const char* platform)
 {
     if (sink == nullptr || platform == nullptr || platform[0] == '\0')
@@ -480,3 +484,4 @@ LANTERN_API const char* lantern_server_status_text(uint16_t status)
     // The core's phrases are static text, NUL-terminated
     return lantern::status_text(status).data();
 }
+// NOLINTEND(readability-identifier-naming,misc-use-internal-linkage)
