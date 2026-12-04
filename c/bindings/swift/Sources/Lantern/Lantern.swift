@@ -1,7 +1,8 @@
 // A sketch of a Swift binding over the C API: the app's HTTP stack as the
 // transport (URLSession, called synchronously from the client's thread),
 // errors as Swift errors, a client freed with its object. The rest of the
-// API follows the same pattern.
+// API follows the same pattern: the handshake and a page of apps are
+// written, and the CI builds the package and runs its tests.
 import CLantern
 import Foundation
 
@@ -130,6 +131,45 @@ public struct Server {
     public let base: String
 }
 
+/// One app of the library (SPEC.md 6.2); the rest of its fields follow the same pattern.
+public struct App: Equatable {
+    public let id: String
+    public let appId: String
+    public let name: String
+    public let versionCode: UInt64
+}
+
+/// A page of apps; pass `next` as the next query's cursor, nil on the last page.
+public struct AppsPage {
+    public let items: [App]
+    public let next: String?
+}
+
+/// The filters of `apps(_:)`; nil leaves one out, a page size of 0 is the server's.
+public struct AppsQuery {
+    public var platform: String?
+    public var type: String?
+    public var titleId: String?
+    public var q: String?
+    public var sort: String?
+    public var pageSize: UInt32 = 0
+    public var cursor: String?
+
+    public init() {}
+}
+
+/// `body` with each string as a C string (nil stays NULL), all alive during the call.
+func withCStrings<R>(_ strings: [String?], _ body: ([UnsafePointer<CChar>?]) -> R) -> R {
+    func go(_ rest: ArraySlice<String?>, _ done: [UnsafePointer<CChar>?]) -> R {
+        guard let first = rest.first else { return body(done) }
+        if let text = first {
+            return text.withCString { go(rest.dropFirst(), done + [$0]) }
+        }
+        return go(rest.dropFirst(), done + [nil])
+    }
+    return go(strings[...], [])
+}
+
 /// A lantern_client: one thread at a time.
 public final class Client {
     private let box: TransportBox
@@ -185,6 +225,41 @@ public final class Client {
         defer { lantern_handshake_free(shake) }
         return Server(uid: string(lantern_handshake_get_uid(shake)), name: string(lantern_handshake_get_name(shake)),
                       base: string(lantern_handshake_get_base(shake)))
+    }
+
+    /// GET /apps (SPEC.md 6.2): one page, after handshake(); nil for a document of a newer schema.
+    public func apps(_ query: AppsQuery = AppsQuery()) throws -> AppsPage? {
+        var error = newError()
+        var page: OpaquePointer?
+        let status: lantern_status = withCStrings(
+            [query.platform, query.type, query.titleId, query.q, query.sort, query.cursor]
+        ) { texts in
+            var request = lantern_apps_query()
+            request.struct_size = MemoryLayout<lantern_apps_query>.size
+            request.platform = texts[0]
+            request.type = texts[1]
+            request.title_id = texts[2]
+            request.q = texts[3]
+            request.sort = texts[4]
+            request.page_size = query.pageSize
+            request.cursor = texts[5]
+            return lantern_client_apps(client, &request, &page, &error)
+        }
+        if status == lantern_status(LANTERN_ABSENT) {
+            return nil
+        }
+        try check(status, error)
+        defer { lantern_apps_page_free(page) }
+        var items: [App] = []
+        for index in 0..<lantern_apps_page_get_items_count(page) {
+            let app = lantern_apps_page_get_items_at(page, index)
+            var code: UInt64 = 0
+            _ = lantern_app_get_version_code(app, &code)
+            items.append(App(id: string(lantern_app_get_id(app)), appId: string(lantern_app_get_app_id(app)),
+                             name: string(lantern_app_get_name(app)), versionCode: code))
+        }
+        let next = string(lantern_apps_page_get_next(page))
+        return AppsPage(items: items, next: next.isEmpty ? nil : next)
     }
 
     /// The schema the server writes for a family, 0 when it does not offer it.
