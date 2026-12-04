@@ -103,9 +103,24 @@ README says what is there.
   never stops (a client follows at most 10 000 pages), a download that never
   ends. Each ends in an error, none hangs or exhausts memory.
 
-What follows, a slice at a time, the same as the other languages: DNS-SD and
-the peers' replies, the rest of the client (mirrors and peers, sync, deltas, the static library),
-then the server toolkit. The table of families in the repository's README says where each
+- **Mirrors and peers** (SPEC.md § 19): `Client::download_via` reads a file
+  from the peers of the network first, then from the file's mirrors, and from
+  the server when none gives it; `Sources` says which ones. A source is
+  untrusted: its bytes are checked against the server's document as the
+  server's own are (size and SHA-256, nothing kept before), a source that
+  fails or serves the wrong bytes is passed by, a half-done copy is resumed
+  from the next one, and no token, signature or cookie of the server goes to
+  it (a peer gets a grant, `Client::grant`, which is checked against the
+  server's grant key before it is used; nothing goes over plain HTTP outside a
+  private network). Mirrors and peers are reached through transports of their
+  own, not the one that pins the server's key. `peers` has the grant's
+  payload, signature and verification (against `vectors/grants.json`) and
+  the address rules; `discovery` finds peers (`discover_peers`, `PeerFinder`
+  looking at most once a minute) and reads DNS-SD records the application's
+  mDNS library browses (`from_txt`, `peer_from_txt`).
+
+What follows, a slice at a time, the same as the other languages: sync, deltas and the
+static library, then the server toolkit. The table of families in the repository's README says where each
 stands.
 
 ## Checks
