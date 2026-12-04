@@ -119,6 +119,21 @@ README says what is there.
   looking at most once a minute) and reads DNS-SD records the application's
   mDNS library browses (`from_txt`, `peer_from_txt`).
 
+- **Sync** (SPEC.md § 20, scopes `sync.read` and `sync.write`): `Client::syncer`
+  works on a profile's `SyncState`, which the application keeps and which
+  reads by the schema rule (absent, newer or not a state is `None`; unknown
+  fields are kept). Nothing of `/v1/sync` goes before the user agreed to the
+  collection by name (`Error::ConsentRequired`); `info` and `pull` (the changes
+  since the revision read, deletions included, or the whole collection after
+  a `410`, over every page), `push` (checked before it is sent; all or nothing
+  with `If-Match` when written from the whole collection; `SYNC_WRITE_LIMIT`
+  items a request) and `delete` (no consent needed, L-20.1-3). Another
+  generation than the one kept turns sync off and drops the state's copy
+  (`Error::GenerationChanged`, L-20.3-2), also when a write is answered `409`.
+  `sync::sync_merge` is the merge rule of § 20.4, checked against
+  `vectors/sync-merge.json`, with the times of items (`parse_sync_time`,
+  `format_sync_time`).
+
 - **The server, first slice** (feature `server`, SPEC.md § 4 to § 6): a
   `Server` over a `Library` the application implements (or the `MemoryLibrary`
   for demos and small servers) answers a `Request` with a `Reply`, without
@@ -139,7 +154,7 @@ README says what is there.
   CI, in the tests and as a program (`tests/server_conformance.rs`, `Lantern
   Core`).
 
-What follows, a slice at a time, the same as the other languages: sync, deltas and the
+What follows, a slice at a time, the same as the other languages: deltas and the
 static library for the client, and the rest of the server (tokens and pairing, signed
 requests, `titles`, `homebrew`, `saves`, `admin`, `events`, zstd and br for its JSON). The
 table of families in the repository's README says where each stands.
