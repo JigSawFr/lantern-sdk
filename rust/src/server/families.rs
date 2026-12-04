@@ -2,18 +2,18 @@
 //! `titles` (SPEC.md § 7), `changes` (§ 6.4), `sections` (§ 6.5), `homebrew`
 //! (§ 8) and `cheats` (§ 10), with the images a title shows (§ 7.1).
 //!
-//! Nothing here filters by a token's rating cap (SPEC.md § 5.6): that comes
-//! with the administration (R6 of the plan), and until then a cap is carried
-//! and shown to the token, and hides nothing.
+//! Each of them leaves out what the caller's rating cap hides (SPEC.md § 5.6,
+//! [`super::caps`]): a title above it, its apps and cheat sets, a homebrew above it.
 
 use std::collections::HashMap;
 
 use serde_json::Value;
 
+use super::auth::Caller;
 use super::library::CheatDraft;
 use super::paging::{Key, SortKey, page_size, scope};
 use super::respond::{json_reply, platform_of, query, set_caching};
-use super::{BODY_LIMIT, Body, Journal, Problem, Reply, Request, Server, document_within};
+use super::{BODY_LIMIT, Body, Journal, Problem, Reply, Request, Server, arg, document_within};
 use crate::documents::SCHEMA;
 use crate::generated::models::{
     Changes, CheatSet, CheatSets, CheatWrite, Homebrew, HomebrewPage, HomebrewUpdatesRequest,
@@ -55,7 +55,7 @@ fn cheat_line_ok(line: &str) -> bool {
 }
 
 /// A route's family, the methods it takes and what answers.
-type Route = (&'static str, &'static [&'static str], super::Handler);
+pub(super) type Route = (&'static str, &'static [&'static str], super::Handler);
 
 fn not_offered() -> Problem {
     Problem::not_found("This server does not offer it.")
@@ -63,10 +63,12 @@ fn not_offered() -> Problem {
 
 /// The scope a family is read or written with.
 pub(super) fn scope_of(family: &str) -> &str {
-    if family == "cheats.write" {
-        "cheats.write"
-    } else {
-        "library"
+    match family {
+        "cheats.write" => "cheats.write",
+        "saves" | "encrypted_saves" => "saves",
+        "requests" => "requests",
+        "admin" | "admin.requests" => "admin",
+        _ => "library",
     }
 }
 
@@ -91,44 +93,101 @@ impl Server {
             "cheats.write" => {
                 self.gate.is_some() && self.lib.offers("cheats") && self.lib.writes_cheats()
             }
+            "saves" => self.gate.is_some() && self.saves.is_some(),
+            "encrypted_saves" => {
+                self.saves.as_ref().is_some_and(|s| s.encrypted) && self.gate.is_some()
+            }
+            "requests" => self.gate.is_some() && self.requests.is_some(),
+            "admin" => self
+                .gate
+                .as_ref()
+                .is_some_and(|gate| gate.auth.admin.is_some()),
+            "admin.requests" => self.offers("admin") && self.requests.is_some(),
             other => self.lib.offers(other),
         }
     }
 
     /// The routes of a path that these families take, empty for any other.
+    #[allow(clippy::too_many_lines)]
     pub(super) fn family_routes(segments: &[&str]) -> Vec<Route> {
         let route =
             |family, methods, handler: super::Handler| -> Route { (family, methods, handler) };
         match segments {
-            ["changes"] => vec![route("changes", READ, |s, r, _| s.handle_changes(r))],
+            ["changes"] => vec![route("changes", READ, |s, r, c, _| s.handle_changes(r, c))],
             ["media", name] if !name.is_empty() => {
-                vec![route("titles", READ, super::Server::handle_media)]
+                vec![route("titles", READ, |s, r, _, a| {
+                    s.handle_media(r, arg(a, 1))
+                })]
             }
-            ["titles"] => vec![route("titles", READ, |s, r, _| s.handle_titles(r))],
+            ["titles"] => vec![route("titles", READ, |s, r, c, _| s.handle_titles(r, c))],
             ["titles", "changes"] => {
-                vec![route("titles", READ, |s, r, _| s.handle_title_changes(r))]
+                vec![route("titles", READ, |s, r, c, _| {
+                    s.handle_title_changes(r, c)
+                })]
             }
             ["titles", id] if !id.is_empty() => {
-                vec![route("titles", READ, super::Server::handle_title)]
+                vec![route("titles", READ, |s, r, c, a| {
+                    s.handle_title(r, c, arg(a, 1))
+                })]
             }
-            ["homebrew"] => vec![route("homebrew", READ, |s, r, _| s.handle_homebrew_list(r))],
-            ["homebrew", "updates"] => vec![route("homebrew", &["POST"], |s, r, _| {
-                s.handle_homebrew_updates(r)
+            ["homebrew"] => vec![route("homebrew", READ, |s, r, c, _| {
+                s.handle_homebrew_list(r, c)
+            })],
+            ["homebrew", "updates"] => vec![route("homebrew", &["POST"], |s, r, c, _| {
+                s.handle_homebrew_updates(r, c)
             })],
             ["homebrew", id] if !id.is_empty() => {
-                vec![route("homebrew", READ, super::Server::handle_homebrew)]
+                vec![route("homebrew", READ, |s, r, c, a| {
+                    s.handle_homebrew(r, c, arg(a, 1))
+                })]
             }
-            ["sections"] => vec![route("sections", READ, |s, r, _| s.handle_sections(r))],
+            ["sections"] => vec![route("sections", READ, |s, r, c, _| {
+                s.handle_sections(r, c)
+            })],
             ["cheats"] => vec![
-                route("cheats", READ, |s, r, _| s.handle_cheats(r)),
-                route("cheats.write", &["POST"], |s, r, _| s.handle_cheat_post(r)),
-            ],
-            ["cheats", id] if !id.is_empty() => vec![
-                route("cheats", READ, super::Server::handle_cheat_text),
-                route("cheats.write", &["PUT", "DELETE"], |s, r, id| {
-                    s.handle_cheat_write(r, id)
+                route("cheats", READ, |s, r, c, _| s.handle_cheats(r, c)),
+                route("cheats.write", &["POST"], |s, r, _, _| {
+                    s.handle_cheat_post(r)
                 }),
             ],
+            ["cheats", id] if !id.is_empty() => vec![
+                route("cheats", READ, |s, r, c, a| {
+                    s.handle_cheat_text(r, c, arg(a, 1))
+                }),
+                route("cheats.write", &["PUT", "DELETE"], |s, r, _, a| {
+                    s.handle_cheat_write(r, arg(a, 1))
+                }),
+            ],
+            ["saves"] => vec![route("saves", READ, |s, r, c, _| s.handle_saves(r, c))],
+            ["saves", title] if !title.is_empty() => {
+                vec![route("saves", &["POST"], |s, r, c, a| {
+                    s.handle_save_post(r, c, arg(a, 1))
+                })]
+            }
+            ["saves", title, "uploads"] if !title.is_empty() => {
+                vec![route("saves", &["POST"], |s, r, c, a| {
+                    s.handle_upload_open(r, c, arg(a, 1))
+                })]
+            }
+            ["saves", title, save] if !title.is_empty() && !save.is_empty() => {
+                vec![route("saves", &["GET", "HEAD", "DELETE"], |s, r, c, a| {
+                    s.handle_save_one(r, c, arg(a, 1), arg(a, 2))
+                })]
+            }
+            ["uploads", id] if !id.is_empty() => vec![route(
+                "saves",
+                &["HEAD", "PATCH", "DELETE"],
+                |s, r, c, a| s.handle_upload(r, c, arg(a, 1)),
+            )],
+            ["requests"] => vec![route("requests", &["GET", "HEAD", "POST"], |s, r, c, _| {
+                s.handle_requests(r, c)
+            })],
+            ["requests", id] if !id.is_empty() => {
+                vec![route("requests", &["DELETE"], |s, r, c, a| {
+                    s.handle_request_delete(r, c, arg(a, 1))
+                })]
+            }
+            ["admin", rest @ ..] => Self::admin_routes(rest),
             _ => Vec::new(),
         }
     }
@@ -144,7 +203,7 @@ impl Server {
     // Changes (SPEC.md § 6.4, § 7.3).
 
     /// `GET <base>/v1/changes` (SPEC.md § 6.4).
-    fn handle_changes(&self, request: &Request) -> Result<Reply, Problem> {
+    fn handle_changes(&self, request: &Request, caller: &Caller) -> Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
         let journal = self.journal()?;
@@ -162,9 +221,10 @@ impl Server {
             let (added, removed) = journal
                 .app_changes(after, platform.as_deref())
                 .map_err(|e| self.fail(request, e))?;
+            let hider = self.hider(request, caller)?;
             document.added = added
                 .into_iter()
-                .filter(|a| a.platform != "web")
+                .filter(|a| a.platform != "web" && !hider.hides(&a.platform, &a.title_id))
                 .map(|a| self.complete(a))
                 .collect();
             document.removed = removed;
@@ -173,7 +233,7 @@ impl Server {
     }
 
     /// `GET <base>/v1/titles/changes` (SPEC.md § 7.3): § 6.4's rules for titles.
-    fn handle_title_changes(&self, request: &Request) -> Result<Reply, Problem> {
+    fn handle_title_changes(&self, request: &Request, caller: &Caller) -> Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
         let journal = self.journal()?;
@@ -190,7 +250,11 @@ impl Server {
             let (titles, removed) = journal
                 .title_changes(after, platform.as_deref(), &Self::languages(request))
                 .map_err(|e| self.fail(request, e))?;
-            document.titles = titles;
+            let hider = self.hider(request, caller)?;
+            document.titles = titles
+                .into_iter()
+                .filter(|t| !hider.hides_rated(t.ratings.as_deref()))
+                .collect();
             document.removed = removed;
         }
         json_reply(request, 200, &document)
@@ -199,18 +263,25 @@ impl Server {
     // Titles (SPEC.md § 7).
 
     /// The titles of the platform the client named, or of every one.
-    fn titles_of(&self, request: &Request, platform: Option<&str>) -> Result<Vec<Title>, Problem> {
+    fn titles_of(
+        &self,
+        request: &Request,
+        caller: &Caller,
+        platform: Option<&str>,
+    ) -> Result<Vec<Title>, Problem> {
+        let hider = self.hider(request, caller)?;
         Ok(self
             .lib
             .titles(&Self::languages(request))
             .map_err(|e| self.fail(request, e))?
             .into_iter()
             .filter(|t| platform.is_none_or(|p| t.platform == p))
+            .filter(|t| !hider.hides_rated(t.ratings.as_deref()))
             .collect())
     }
 
     /// `GET <base>/v1/titles?ids=` (SPEC.md § 7.2).
-    fn handle_titles(&self, request: &Request) -> Result<Reply, Problem> {
+    fn handle_titles(&self, request: &Request, caller: &Caller) -> Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
         let ids: Vec<&str> = q
@@ -235,7 +306,7 @@ impl Server {
             ));
         }
         let mut titles: Vec<Title> = self
-            .titles_of(request, platform.as_deref())?
+            .titles_of(request, caller, platform.as_deref())?
             .into_iter()
             .filter(|t| ids.contains(&t.title_id.as_str()))
             .collect();
@@ -259,11 +330,11 @@ impl Server {
     }
 
     /// `GET <base>/v1/titles/{title_id}` (SPEC.md § 7.1).
-    fn handle_title(&self, request: &Request, id: &str) -> Result<Reply, Problem> {
+    fn handle_title(&self, request: &Request, caller: &Caller, id: &str) -> Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
         let mut found: Vec<Title> = self
-            .titles_of(request, platform.as_deref())?
+            .titles_of(request, caller, platform.as_deref())?
             .into_iter()
             .filter(|t| t.title_id == id)
             .collect();
@@ -311,10 +382,10 @@ impl Server {
     // Sections (SPEC.md § 6.5).
 
     /// `GET <base>/v1/sections`.
-    fn handle_sections(&self, request: &Request) -> Result<Reply, Problem> {
+    fn handle_sections(&self, request: &Request, caller: &Caller) -> Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
-        let apps = self.apps(request)?;
+        let apps = self.visible_apps(request, caller)?;
         let sections = self
             .lib
             .sections(&Self::languages(request))
@@ -352,10 +423,15 @@ impl Server {
 
     // Homebrew (SPEC.md § 8).
 
-    fn homebrew_of(&self, request: &Request) -> Result<Vec<Homebrew>, Problem> {
-        self.lib
+    /// The homebrew the caller's rating cap does not hide.
+    fn homebrew_of(&self, request: &Request, caller: &Caller) -> Result<Vec<Homebrew>, Problem> {
+        let hider = self.hider(request, caller)?;
+        let mut entries = self
+            .lib
             .homebrew(&Self::languages(request))
-            .map_err(|e| self.fail(request, e))
+            .map_err(|e| self.fail(request, e))?;
+        entries.retain(|e| !hider.hides_homebrew(e));
+        Ok(entries)
     }
 
     /// An entry as a listing shows it: without its manifests (SPEC.md § 8.2).
@@ -417,7 +493,7 @@ impl Server {
     }
 
     /// `GET <base>/v1/homebrew` (SPEC.md § 8.5).
-    fn handle_homebrew_list(&self, request: &Request) -> Result<Reply, Problem> {
+    fn handle_homebrew_list(&self, request: &Request, caller: &Caller) -> Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
         let get = |name: &str| q.get(name).map(String::as_str);
@@ -440,7 +516,7 @@ impl Server {
         }
         let needle = text.map(caseless_key);
         let entries: Vec<Homebrew> = self
-            .homebrew_of(request)?
+            .homebrew_of(request, caller)?
             .into_iter()
             .filter(|e| {
                 platform.as_deref().is_none_or(|p| e.platform == p)
@@ -458,14 +534,19 @@ impl Server {
     }
 
     /// `GET <base>/v1/homebrew/{id}` (SPEC.md § 8.1): the entry, with its manifests.
-    fn handle_homebrew(&self, request: &Request, id: &str) -> Result<Reply, Problem> {
+    fn handle_homebrew(
+        &self,
+        request: &Request,
+        caller: &Caller,
+        id: &str,
+    ) -> Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
         if !is_homebrew_id(id) {
             return Err(Problem::not_found("No such homebrew."));
         }
         let mut found: Vec<Homebrew> = self
-            .homebrew_of(request)?
+            .homebrew_of(request, caller)?
             .into_iter()
             .filter(|e| e.id == id && platform.as_deref().is_none_or(|p| e.platform == p))
             .collect();
@@ -475,7 +556,11 @@ impl Server {
     }
 
     /// `POST <base>/v1/homebrew/updates` (SPEC.md § 8.5): the entries newer than what is installed.
-    fn handle_homebrew_updates(&self, request: &Request) -> Result<Reply, Problem> {
+    fn handle_homebrew_updates(
+        &self,
+        request: &Request,
+        caller: &Caller,
+    ) -> Result<Reply, Problem> {
         let q = query(request)?;
         let raw = document_within(request, super::DOCUMENT_LIMIT)?;
         let body: HomebrewUpdatesRequest = serde_json::from_value(Value::Object(raw))
@@ -497,7 +582,7 @@ impl Server {
         }
         builds.sort_unstable();
         let newer: Vec<Homebrew> = self
-            .homebrew_of(request)?
+            .homebrew_of(request, caller)?
             .into_iter()
             .filter(|e| {
                 e.platform == platform
@@ -517,7 +602,7 @@ impl Server {
     }
 
     /// `GET <base>/v1/cheats`.
-    fn handle_cheats(&self, request: &Request) -> Result<Reply, Problem> {
+    fn handle_cheats(&self, request: &Request, caller: &Caller) -> Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
         let title_id = q.get("title_id").map(String::as_str);
@@ -532,11 +617,13 @@ impl Server {
                 "build_id is 1 to 64 letters, digits, '.', '_' and '-'.",
             ));
         }
+        let hider = self.hider(request, caller)?;
         let mut sets: Vec<CheatSet> = self
             .cheat_sets(request)?
             .into_iter()
             .filter(|c| {
-                platform.as_deref().is_none_or(|p| c.platform == p)
+                !hider.hides(&c.platform, &c.title_id)
+                    && platform.as_deref().is_none_or(|p| c.platform == p)
                     && title_id.is_none_or(|t| c.title_id == t)
                     && build_id.is_none_or(|b| c.build_id.as_deref() == Some(b))
             })
@@ -562,13 +649,20 @@ impl Server {
     }
 
     /// `GET <base>/v1/cheats/{id}`: the set's text, as a file (SPEC.md § 6.6).
-    fn handle_cheat_text(&self, request: &Request, id: &str) -> Result<Reply, Problem> {
+    fn handle_cheat_text(
+        &self,
+        request: &Request,
+        caller: &Caller,
+        id: &str,
+    ) -> Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
-        let known = self
-            .cheat_sets(request)?
-            .iter()
-            .any(|c| c.id == id && platform.as_deref().is_none_or(|p| c.platform == p));
+        let hider = self.hider(request, caller)?;
+        let known = self.cheat_sets(request)?.iter().any(|c| {
+            c.id == id
+                && platform.as_deref().is_none_or(|p| c.platform == p)
+                && !hider.hides(&c.platform, &c.title_id)
+        });
         if !known {
             return Err(Problem::not_found("No such cheat set."));
         }

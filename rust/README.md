@@ -249,11 +249,27 @@ README says what is there.
     socket the application bound to port 5353. The suite's `--dns-sd` check
     passes against it.
 
-Not done yet in the server: invitations and rating caps (a token carries its
-cap, nothing filters by it yet), and the rest of the families, a slice at a
-time as in the other languages: `saves`, `admin`, `events`, `peers`, `sync`,
-`deltas`, IPv6 for DNS-SD, and the generator of static libraries. The table of
-families in the repository's README says where each stands.
+  - **Invitations and rating caps** (SPEC.md §§ 5.5, 5.6): an invitation's
+    code is redeemed at pairing and approves the device at once, with what the
+    invitation and the account hold, counted per device and limited per
+    address; a cap (`ratings`: the age of each rating, `stricter_cap`) hides
+    what is above it everywhere (titles, apps, cheats, homebrew, files).
+  - **The administration** (`AccountAdmin`, `MemoryAccounts`; scope `admin`,
+    SPEC.md § 5.7): accounts, devices, waiting pairings, invitations and every
+    account's requests. Deleting an account revokes its tokens and invitations
+    and erases its backups and requests.
+  - **Saves** (`Options::saves`, `SaveStore`, `MemorySaves`; SPEC.md § 9): one
+    request, or a resumable upload with the offset and the final digest, the
+    most recent backups kept per title, and encrypted ones (§ 9.4) kept as
+    they come.
+  - **Requests** (`Options::requests`, `RequestStore`, `MemoryRequests`;
+    SPEC.md § 11): the table of states, and a request done when its title
+    arrives in the library.
+
+Not done yet in the server: `events`, `peers`, `sync`, `deltas`, IPv6 for
+DNS-SD, and the generator of static libraries, a slice at a time as in the
+other languages. The table of families in the repository's README says where
+each stands.
 
 ## Checks
 

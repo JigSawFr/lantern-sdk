@@ -69,9 +69,11 @@ use crate::transport::Headers;
 use crate::variants::{FORMAT_WORD, REQUIRES_TOKEN, WORDS_MAX};
 use crate::vocabulary::{CORE_ID, FAMILIES, WORD, is_platform};
 
+mod admin;
 mod auth;
 #[cfg(feature = "axum")]
 pub mod axum_adapter;
+mod caps;
 mod cors;
 mod discovery;
 mod families;
@@ -81,9 +83,12 @@ pub mod mdns;
 mod paging;
 mod pairing;
 mod problem;
+mod requests;
 mod respond;
+mod saves;
 mod time;
 
+pub use admin::{AccountAdmin, AdminError, Invitation};
 pub use auth::{
     AccountInfo, Accounts, Approver, Auth, MemoryAccounts, MemoryTokens, StoreError, TokenRecord,
     Tokens, token_hash,
@@ -94,6 +99,8 @@ pub use library::{
 };
 pub use pairing::PendingPairing;
 pub use problem::{LibraryError, PROBLEM_LANGUAGE, Problem};
+pub use requests::{MemoryRequests, RequestStore, StoredRequest};
+pub use saves::{MemorySaves, SAVE_SCHEME, SaveLimits, SaveOptions, SaveStore, UploadSession};
 
 use auth::{Caller, Gate};
 use paging::{Cursors, Key, Sealer, Since, SortKey, page_size, scope};
@@ -248,6 +255,12 @@ pub struct Options {
     /// How the server knows who calls and pairs devices (SPEC.md § 5); `None`,
     /// the default, serves the library to everyone and takes no token.
     pub auth: Option<Auth>,
+    /// Save backups served (SPEC.md § 9): where they are kept and the limits;
+    /// `None`, the default, serves none. They need [`Options::auth`].
+    pub saves: Option<SaveOptions>,
+    /// Where the requests for games are kept (SPEC.md § 11); `None`, the
+    /// default, serves none. They need [`Options::auth`].
+    pub requests: Option<Arc<dyn RequestStore>>,
     /// The clock, in Unix seconds, for the cursors, the signatures and the
     /// pairings; the system's by default.
     pub clock: Arc<dyn Fn() -> i64 + Send + Sync>,
@@ -278,6 +291,8 @@ impl Options {
             hsts_max_age: 31_536_000,
             on_error: None,
             auth: None,
+            saves: None,
+            requests: None,
             clock: Arc::new(|| {
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -315,6 +330,9 @@ pub struct Server {
     pub(crate) hsts_age: u32,
     on_error: Option<ErrorHook>,
     pub(crate) gate: Option<Gate>,
+    saves: Option<SaveOptions>,
+    saves_lock: std::sync::Mutex<()>,
+    requests: Option<requests::Requests>,
     pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -326,6 +344,7 @@ impl Server {
     /// [`Error::Document`] when an option is not what SPEC.md allows: a `uid`
     /// that is not a random UUID, a `base` that is not a path, a page limit
     /// beyond 1000, a platform or an origin that is not one.
+    #[allow(clippy::too_many_lines)]
     pub fn new(library: Arc<dyn Library>, options: Options) -> Result<Self> {
         if !valid_uid(&options.uid) {
             return Err(Error::field(
@@ -361,6 +380,23 @@ impl Server {
             && let Err((field, expected)) = auth.valid()
         {
             return Err(Error::field(expected, field));
+        }
+        if options.auth.is_none() && (options.saves.is_some() || options.requests.is_some()) {
+            return Err(Error::field(
+                "backups and requests belong to accounts: give auth",
+                "auth",
+            ));
+        }
+        if let Some(saves) = &options.saves {
+            if let Err((field, expected)) = saves.limits.valid() {
+                return Err(Error::field(expected, field));
+            }
+            if saves.limits.chunk > BODY_LIMIT.max(saves.limits.body) {
+                return Err(Error::field(
+                    "a chunk fits in a request body: the save body limit or 3 MiB at most",
+                    "saves.limits.chunk",
+                ));
+            }
         }
         let mut fixed = None;
         if let Some(platforms) = &options.platforms {
@@ -415,6 +451,12 @@ impl Server {
             hsts_age: options.hsts_max_age,
             on_error: options.on_error,
             gate: options.auth.map(Gate::new),
+            saves: options.saves,
+            saves_lock: std::sync::Mutex::new(()),
+            requests: options.requests.map(|store| requests::Requests {
+                store,
+                lock: std::sync::Mutex::new(()),
+            }),
             clock: options.clock,
         })
     }
@@ -435,6 +477,17 @@ impl Server {
     #[must_use]
     pub fn base(&self) -> &str {
         &self.base
+    }
+
+    /// The most a request's body may be (SPEC.md § 13): [`BODY_LIMIT`], or the
+    /// largest backup sent in one request when it is larger. A listener reads
+    /// no more than this, and hands the server one byte over for a body
+    /// that is larger, so that it answers 413 without reading it.
+    #[must_use]
+    pub fn body_limit(&self) -> usize {
+        self.saves
+            .as_ref()
+            .map_or(BODY_LIMIT, |saves| BODY_LIMIT.max(saves.limits.body))
     }
 
     /// Whether `path` is one of the server's: the handshake, or below its base.
@@ -527,15 +580,15 @@ impl Server {
         }
         let route = |family, methods, handler: Handler| (family, methods, handler);
         let mut routes = match segments.as_slice() {
-            ["apps"] => vec![route("library", &["GET", "HEAD"][..], |s, r, _| {
-                s.handle_apps(r)
+            ["apps"] => vec![route("library", &["GET", "HEAD"][..], |s, r, c, _| {
+                s.handle_apps(r, c)
             })],
-            ["apps", "missing"] => vec![route("library", &["POST"][..], |s, r, _| {
-                s.handle_missing(r)
+            ["apps", "missing"] => vec![route("library", &["POST"][..], |s, r, c, _| {
+                s.handle_missing(r, c)
             })],
             ["files", id] if !id.is_empty() => {
-                vec![route("library", &["GET", "HEAD"][..], |s, r, id| {
-                    s.handle_file(r, id)
+                vec![route("library", &["GET", "HEAD"][..], |s, r, c, a| {
+                    s.handle_file(r, c, arg(a, 1))
                 })]
             }
             other => Self::family_routes(other),
@@ -556,7 +609,7 @@ impl Server {
             return Err(Problem::method_not_allowed(&allowed));
         };
         Self::allow(&caller, families::scope_of(family))?;
-        handler(self, request, segments.get(1).copied().unwrap_or(""))
+        handler(self, request, &caller, &segments)
     }
 
     /// The platforms the server has something for (SPEC.md § 4.2): those of its
@@ -633,13 +686,21 @@ impl Server {
         let apps = self.apps(request)?;
         let mut features: std::collections::BTreeMap<String, i64> =
             FAMILIES.iter().map(|f| ((*f).to_owned(), 0)).collect();
-        if Self::allow(caller, "library").is_ok() {
-            for family in [
-                "library", "titles", "changes", "sections", "homebrew", "cheats",
-            ] {
-                if self.offers(family) {
-                    features.insert(family.to_owned(), SCHEMA);
-                }
+        for family in [
+            "library",
+            "titles",
+            "changes",
+            "sections",
+            "homebrew",
+            "cheats",
+            "saves",
+            "encrypted_saves",
+            "requests",
+            "admin",
+        ] {
+            // A family is offered to the callers that hold its scope (SPEC.md § 4.2).
+            if self.offers(family) && Self::allow(caller, families::scope_of(family)).is_ok() {
+                features.insert(family.to_owned(), SCHEMA);
             }
         }
         // Whoever reaches the server may pair, with a key (SPEC.md § 4.2).
@@ -676,6 +737,18 @@ impl Server {
             features,
             limits: Some(Limits {
                 page_size: Some(i64::try_from(self.limit).unwrap_or(i64::MAX)),
+                save_body: self
+                    .saves
+                    .as_ref()
+                    .map(|s| i64::try_from(s.limits.body).unwrap_or(i64::MAX)),
+                save_size: self
+                    .saves
+                    .as_ref()
+                    .map(|s| i64::try_from(s.limits.size).unwrap_or(i64::MAX)),
+                saves_kept_per_title: self
+                    .saves
+                    .as_ref()
+                    .map(|s| i64::try_from(s.limits.kept).unwrap_or(i64::MAX)),
                 ..Limits::default()
             }),
             language: self.motd.as_ref().map(|(_, language)| language.clone()),
@@ -719,7 +792,11 @@ impl Server {
     }
 
     /// `GET <base>/v1/apps` (SPEC.md § 6.2).
-    fn handle_apps(&self, request: &Request) -> std::result::Result<Reply, Problem> {
+    fn handle_apps(
+        &self,
+        request: &Request,
+        caller: &Caller,
+    ) -> std::result::Result<Reply, Problem> {
         let q = query(request)?;
         let platform = platform_of(request, &q, false)?;
         let get = |name: &str| q.get(name).map_or("", String::as_str);
@@ -741,7 +818,7 @@ impl Server {
         let sort = Sort::of(&q)?;
         let needle = caseless_key(text);
         let found: Vec<App> = self
-            .apps(request)?
+            .visible_apps(request, caller)?
             .into_iter()
             .filter(|a| {
                 let name = a.name.as_deref().unwrap_or("");
@@ -765,7 +842,11 @@ impl Server {
     }
 
     /// `POST <base>/v1/apps/missing` (SPEC.md § 6.3).
-    fn handle_missing(&self, request: &Request) -> std::result::Result<Reply, Problem> {
+    fn handle_missing(
+        &self,
+        request: &Request,
+        caller: &Caller,
+    ) -> std::result::Result<Reply, Problem> {
         let q = query(request)?;
         let raw = document(request)?;
         let formats = words(&raw, "formats", &FORMAT_WORD)?;
@@ -790,7 +871,7 @@ impl Server {
             return Err(Problem::bad_request("want lists base, update or dlc."));
         }
         let sort = Sort::of(&q)?;
-        let all = self.apps(request)?;
+        let all = self.visible_apps(request, caller)?;
         let found = missing(
             &all,
             &platform,
@@ -821,13 +902,27 @@ impl Server {
     }
 
     /// `GET <base>/v1/files/{id}` (SPEC.md § 6.6).
-    fn handle_file(&self, request: &Request, id: &str) -> std::result::Result<Reply, Problem> {
+    fn handle_file(
+        &self,
+        request: &Request,
+        caller: &Caller,
+        id: &str,
+    ) -> std::result::Result<Reply, Problem> {
+        if self.file_hidden(request, caller, id)? {
+            return Err(Problem::not_found("No such file."));
+        }
         let file = self.lib.file(id).map_err(|e| self.fail(request, e))?;
         self.serve_file(request, &file)
     }
 }
 
-type Handler = fn(&Server, &Request, &str) -> std::result::Result<Reply, Problem>;
+/// A route's handler: the server, the request, who calls, and the path's segments after `v1`.
+type Handler = fn(&Server, &Request, &Caller, &[&str]) -> std::result::Result<Reply, Problem>;
+
+/// The segment `n` of a route's path; empty when it has none.
+fn arg<'a>(args: &[&'a str], n: usize) -> &'a str {
+    args.get(n).copied().unwrap_or("")
+}
 
 /// How a list of apps is ordered (SPEC.md § 6.2).
 #[derive(Debug, Clone, Copy)]

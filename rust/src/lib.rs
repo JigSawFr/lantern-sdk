@@ -29,6 +29,7 @@ pub mod pairing;
 pub mod peers;
 pub mod problem;
 pub mod profiles;
+pub mod ratings;
 #[cfg(feature = "server")]
 pub mod server;
 pub mod signatures;

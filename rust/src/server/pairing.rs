@@ -167,7 +167,7 @@ impl Table {
     }
 }
 
-fn slow_down(wait: i64, detail: &str) -> Problem {
+pub(super) fn slow_down(wait: i64, detail: &str) -> Problem {
     let mut problem = Problem::new(429, "slow_down", detail);
     problem
         .headers
@@ -176,7 +176,7 @@ fn slow_down(wait: i64, detail: &str) -> Problem {
 }
 
 /// A code in groups of 4 joined by `-` (SPEC.md § 5.2).
-fn shown(code: &str) -> String {
+pub(super) fn shown(code: &str) -> String {
     code.as_bytes()
         .chunks(4)
         .map(|group| String::from_utf8_lossy(group).into_owned())
@@ -185,7 +185,7 @@ fn shown(code: &str) -> String {
 }
 
 /// A code as a user types it: case, spaces and dashes ignored (L-5.2-14).
-fn typed(text: &str) -> String {
+pub(super) fn typed(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_whitespace() && *c != '-')
         .flat_map(char::to_uppercase)
@@ -193,7 +193,7 @@ fn typed(text: &str) -> String {
 }
 
 /// Whether two strings are equal, in the time of their length.
-fn same(a: &str, b: &str) -> bool {
+pub(super) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()
             .zip(b.bytes())
@@ -201,7 +201,7 @@ fn same(a: &str, b: &str) -> bool {
             == 0
 }
 
-fn random(entropy: &dyn Entropy, bytes: usize) -> Vec<u8> {
+pub(super) fn random(entropy: &dyn Entropy, bytes: usize) -> Vec<u8> {
     let mut out = vec![0u8; bytes];
     entropy.fill(&mut out);
     out
@@ -240,7 +240,7 @@ fn html_escape(text: &str) -> String {
 }
 
 impl Server {
-    fn pairing_gate(&self) -> Result<&super::auth::Gate, Problem> {
+    pub(super) fn pairing_gate(&self) -> Result<&super::auth::Gate, Problem> {
         self.gate
             .as_ref()
             .ok_or_else(|| Problem::not_found("This server does not pair."))
@@ -351,6 +351,37 @@ impl Server {
                 "The account holds none of the scopes this device asks for.",
             ));
         }
+        let token = self.issue_token(
+            gate,
+            &holder.name,
+            &entry.device,
+            &granted,
+            entry.key.clone(),
+            rating_cap.clone(),
+            None,
+        )?;
+        entry.phase = Phase::Approved {
+            token,
+            granted: granted.clone(),
+            rating_cap,
+        };
+        Ok(granted)
+    }
+
+    /// Makes the token of a device approved for `account` (SPEC.md § 5.1) and
+    /// keeps its hash: the token is what the device is given, once.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn issue_token(
+        &self,
+        gate: &super::auth::Gate,
+        account: &str,
+        device: &str,
+        granted: &[String],
+        key: Option<Vec<u8>>,
+        rating_cap: Option<RatingCap>,
+        invitation: Option<String>,
+    ) -> Result<String, Problem> {
+        let now = self.now();
         let token = format!(
             "et_{}",
             to_base64url(&random(gate.auth.entropy.as_ref(), 32))
@@ -360,13 +391,15 @@ impl Server {
             .token_lifetime
             .map(|d| now.saturating_add(i64::try_from(d.as_secs()).unwrap_or(i64::MAX)));
         let record = TokenRecord {
-            account: holder.name,
-            device: entry.device.clone(),
-            scopes: granted.clone(),
+            id: format!("d_{}", to_base64url(&random(gate.auth.entropy.as_ref(), 9))),
+            account: account.to_owned(),
+            device: device.to_owned(),
+            scopes: granted.to_vec(),
             created: now,
             expires,
-            key: entry.key.clone(),
-            rating_cap: rating_cap.clone(),
+            key,
+            rating_cap,
+            invitation,
         };
         gate.auth
             .tokens
@@ -375,12 +408,7 @@ impl Server {
                 let request = Request::internal();
                 self.failed(&request, &error.to_string())
             })?;
-        entry.phase = Phase::Approved {
-            token,
-            granted: granted.clone(),
-            rating_cap,
-        };
-        Ok(granted)
+        Ok(token)
     }
 
     /// Refuses the waiting pairing `id`: the device's next poll is a 410.
@@ -480,8 +508,11 @@ impl Server {
                 "Too many pairing requests from this address.",
             ));
         }
-        if raw.get("invitation").is_some_and(|v| !v.is_null()) {
-            // This server keeps no invitations (SPEC.md § 5.5 is the administration's, `admin`).
+        let mut invited: Option<super::admin::Redeemed> = None;
+        if let Some(code) = raw.get("invitation").filter(|v| !v.is_null()) {
+            let code = typed(code.as_str().ok_or_else(|| {
+                Problem::bad_request("invitation is the code an admin gave (SPEC.md § 5.5).")
+            })?);
             let wait = table.attempts.wait(from, now);
             if wait > 0 {
                 return Err(slow_down(
@@ -489,12 +520,22 @@ impl Server {
                     "Too many attempts at invitations from this address.",
                 ));
             }
-            table.attempts.record(from, now);
-            return Err(Problem::new(
-                410,
-                "gone",
-                "This invitation is unknown, expired, revoked or used up (SPEC.md § 5.5).",
-            ));
+            let gone = || {
+                Problem::new(
+                    410,
+                    "gone",
+                    "This invitation is unknown, expired, revoked or used up (SPEC.md § 5.5).",
+                )
+            };
+            let redeemed = match &gate.auth.admin {
+                Some(admin) => self.redeem(gate, admin.as_ref(), &code, &scopes, now)?,
+                None => None,
+            };
+            let Some(redeemed) = redeemed else {
+                table.attempts.record(from, now);
+                return Err(gone());
+            };
+            invited = Some(redeemed);
         }
         if table.entries.len() >= PENDING_LIMIT {
             return Err(slow_down(
@@ -522,13 +563,30 @@ impl Server {
                 );
             }
         };
+        // An invitation approves at once (SPEC.md § 5.5): the first poll gives the token.
+        let phase = match invited {
+            None => Phase::Waiting,
+            Some(redeemed) => Phase::Approved {
+                token: self.issue_token(
+                    gate,
+                    &redeemed.account,
+                    &device,
+                    &redeemed.scopes,
+                    key.clone(),
+                    redeemed.rating_cap.clone(),
+                    Some(redeemed.invitation),
+                )?,
+                granted: redeemed.scopes,
+                rating_cap: redeemed.rating_cap,
+            },
+        };
         let entry = Entry {
             id,
             code: code.clone(),
             device,
             scopes,
             key,
-            phase: Phase::Waiting,
+            phase,
             created: now,
             until: now + gate.pairings.expires,
             polled: None,
@@ -635,7 +693,7 @@ impl Server {
     }
 
     /// The origin of `request` as it named it (`Host`), with its scheme.
-    fn origin(request: &Request) -> Result<String, Problem> {
+    pub(super) fn origin(request: &Request) -> Result<String, Problem> {
         let host = request.headers.get("Host").map_or("", str::trim);
         if host.is_empty() || host.contains(['/', '?', '#', '@', ' ', '\t']) {
             return Err(Problem::bad_request("Name the host you call: send Host."));
@@ -880,7 +938,7 @@ Start again on the device.</p>",
     }
 }
 
-fn unmap(ip: IpAddr) -> IpAddr {
+pub(super) fn unmap(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
         v4 @ IpAddr::V4(_) => v4,
