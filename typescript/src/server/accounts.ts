@@ -31,7 +31,7 @@ export const SCOPES = [
   "sync.read",
   "sync.write",
 ] as const;
-const INVITATION_SYMBOLS = 16; // 80 bits (SPEC.md § 5.5)
+export const INVITATION_SYMBOLS = 16; // 80 bits (SPEC.md § 5.5)
 
 /** An RFC 3339 time, in UTC, to the second. */
 export function utc(when: Date = new Date()): string {

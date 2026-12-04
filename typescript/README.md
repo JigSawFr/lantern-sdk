@@ -515,6 +515,35 @@ complete ones, in memory. Every method may be async. Without `accounts`, an
 `authenticate(request)` hook resolves the server's own tokens to an
 `Account` (one with a `key` is still checked for its signature).
 
+A server that must remember its pairings, requests, sync data and library
+changes across a restart takes the stores that keep them in SQLite files
+(`node:sqlite`, Node 22.18 or later; nothing to install) from
+`lantern-protocol/node`:
+
+```ts
+import { SqliteAccounts, SqliteEventHub, SqliteJournal, SqliteRequestStore, SqliteSyncStore } from "lantern-protocol/node";
+
+const app = new LanternApp(new MemoryLibrary({ journal: new SqliteJournal("journal.db") }), {
+  accounts: new SqliteAccounts("accounts.db"), // tokens' hashes, devices, invitations
+  requests: new SqliteRequestStore("requests.db"),
+  sync: new SqliteSyncStore("sync.db"),
+  events: { hub: new SqliteEventHub("events.db") }, // one hub for the processes of a server
+  secret: SECRET, // the same in each process, or one's `since` tokens are refused by the others
+});
+```
+
+Each is its memory counterpart in a file, created readable by its owner alone
+(an invitation's code is kept as it was shown). The file carries its `schema`
+as SQLite's `user_version`: a newer one is refused (`StoreSchemaError`) and
+never written, and a column or table this version does not know is left as it
+is. The layouts are the Python stores', so the same file opens on both sides
+(`SqliteEventHub`'s excepted). `SqliteJournal` records the library's own
+changes (what `/v1/changes` answers); `SqliteEventHub` holds the events of
+requests, saves, pairings and sync, and wakes a stream or long poll of one
+process for an event of another within `poll` milliseconds (200). One process
+owns an accounts file at a time for `LanternApp`'s locks to mean anything.
+`node:sqlite` is loaded when a store is made, not when the package is.
+
 With **Hono**, or any framework of web Requests (Deno, Bun):
 
 ```ts
