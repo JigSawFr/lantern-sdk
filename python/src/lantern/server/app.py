@@ -41,7 +41,7 @@ import secrets
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import TypeVar, cast
@@ -90,6 +90,7 @@ from lantern.server.accounts import (
     parse_time,
     utc,
 )
+from lantern.server.deprecation import Deprecated, check_deprecated, mark_deprecated
 from lantern.server.events import EVENT_SCOPES, EventHub, EventStreamBody, LibraryChange, Recorded
 from lantern.server.files import file_response
 from lantern.server.http import (
@@ -347,6 +348,8 @@ class LanternApp:
       Origin) and Access-Control-Expose-Headers on every answer, errors included, and its preflights are
       answered 204 without a token. No cookie is ever read or set, and Access-Control-Allow-Credentials is
       never sent.
+    - `deprecated`: routes going away, by path below the base (`/v1/...`) and `Deprecated(since, sunset, link)`: their
+      answers, errors included, carry `Deprecation`, `Sunset` and `Link` (SPEC.md § 3.4, L-3.4-1, L-3.4-2).
     - `hsts`, `hsts_max_age`: Strict-Transport-Security (SPEC.md § 2, L-2-11) is sent on every answer that came over
       HTTPS (the request's scheme); `hsts=True` sends it also when TLS ends before the app (a proxy), `hsts_max_age`
       being 15552000 seconds or more (a year by default). Never over plain HTTP otherwise.
@@ -397,6 +400,7 @@ class LanternApp:
         cors_origins: Iterable[str] = (),
         hsts: bool = False,
         hsts_max_age: int = 31536000,
+        deprecated: Mapping[str, Deprecated] | None = None,
     ) -> None:
         check_uid(uid)
         if not hsts_max_age >= HSTS_MIN:
@@ -422,6 +426,7 @@ class LanternApp:
             raise ValueError(f"platforms: nothing is served of {unserved[0]}, which installs nothing (Annex A.7)")
         self.cors_origins = origins
         self.hsts, self.hsts_max_age = hsts, hsts_max_age
+        self.deprecated = check_deprecated(dict(deprecated or {}))
         self.library, self.uid, self.name, self.base = library, uid, name, base.rstrip("/")
         self.software, self.motd = software, motd
         self.authenticate, self.public = authenticate, public
@@ -473,6 +478,7 @@ class LanternApp:
         except Exception as e:  # noqa: BLE001 - any failure of the server answers 500 (SPEC.md § 12)
             self.on_error(e)
             response = problem_response(request, ProblemError(500, "internal", "The server failed; try again later."))
+        mark_deprecated(self.deprecated, self.base, request.path, response.headers)
         return self.with_hsts(request, self.with_cors(request, response))
 
     def with_hsts(self, request: ServerRequest, response: ServerResponse) -> ServerResponse:
