@@ -73,6 +73,7 @@ mod auth;
 pub mod axum_adapter;
 mod cors;
 mod discovery;
+mod families;
 mod files;
 mod library;
 pub mod mdns;
@@ -84,21 +85,27 @@ mod respond;
 mod time;
 
 pub use auth::{
-    AccountInfo, Accounts, Auth, MemoryAccounts, MemoryTokens, StoreError, TokenRecord, Tokens,
-    token_hash,
+    AccountInfo, Accounts, Approver, Auth, MemoryAccounts, MemoryTokens, StoreError, TokenRecord,
+    Tokens, token_hash,
 };
 pub use discovery::Discovery;
-pub use library::{File, Library, MemoryLibrary, Source, file_path};
+pub use library::{
+    CheatDraft, File, Journal, Library, MemoryLibrary, Source, file_path, media_path,
+};
 pub use missing::missing;
 pub use pairing::PendingPairing;
 pub use problem::{LibraryError, PROBLEM_LANGUAGE, Problem};
 
 use auth::{Caller, Gate};
-use paging::{Cursors, Key, Sealer, SortKey, page_size, scope};
+use paging::{Cursors, Key, Sealer, Since, SortKey, page_size, scope};
 use respond::{json_reply, platform_of, problem_reply, query};
 
-/// A request body above this many bytes is a 413 here, well within SPEC.md § 13's 32 MiB.
-pub const BODY_LIMIT: usize = 1 << 20;
+/// A request body above this many bytes is a 413 here, well within SPEC.md
+/// § 13's 32 MiB: room for a cheat set of 1 MiB written as JSON, escapes included.
+pub const BODY_LIMIT: usize = 3 << 20;
+
+/// The most a document other than a cheat set may be here.
+const DOCUMENT_LIMIT: usize = 1 << 20;
 
 /// The path of the handshake at the root of an origin (SPEC.md § 4.2).
 pub const WELL_KNOWN: &str = "/.well-known/lantern";
@@ -302,6 +309,8 @@ pub struct Server {
     size: usize,
     fixed: Option<Vec<String>>,
     cursors: Cursors,
+    since: Since,
+    cheats_lock: std::sync::Mutex<()>,
     pub(crate) origins: HashSet<String>,
     pub(crate) hsts: bool,
     pub(crate) hsts_age: u32,
@@ -395,6 +404,8 @@ impl Server {
             limit: options.page_limit,
             size: options.default_page_size,
             fixed,
+            since: Since::new(Sealer::new(options.secret.clone())),
+            cheats_lock: std::sync::Mutex::new(()),
             cursors: Cursors::new(
                 Sealer::new(options.secret),
                 lifetime,
@@ -515,34 +526,92 @@ impl Server {
                 _ => {}
             }
         }
-        let (methods, handler): (&[&str], Handler) = match segments.as_slice() {
-            ["apps"] => (&["GET", "HEAD"], |s, r, _| s.handle_apps(r)),
-            ["apps", "missing"] => (&["POST"], |s, r, _| s.handle_missing(r)),
-            ["files", id] if !id.is_empty() => (&["GET", "HEAD"], |s, r, id| s.handle_file(r, id)),
-            _ => return Err(not_found()),
+        let route = |family, methods, handler: Handler| (family, methods, handler);
+        let mut routes = match segments.as_slice() {
+            ["apps"] => vec![route("library", &["GET", "HEAD"][..], |s, r, _| {
+                s.handle_apps(r)
+            })],
+            ["apps", "missing"] => vec![route("library", &["POST"][..], |s, r, _| {
+                s.handle_missing(r)
+            })],
+            ["files", id] if !id.is_empty() => {
+                vec![route("library", &["GET", "HEAD"][..], |s, r, id| {
+                    s.handle_file(r, id)
+                })]
+            }
+            other => Self::family_routes(other),
         };
-        let caller = self.caller(request)?;
-        if !methods.contains(&request.method.as_str()) {
-            return Err(Problem::method_not_allowed(methods));
+        // A route of a family the server does not have is not one; so a method
+        // of a family it has not (writing cheat sets) is one the route does not take.
+        routes.retain(|(family, _, _)| self.offers(family));
+        if routes.is_empty() {
+            return Err(not_found());
         }
-        Self::allow(&caller, "library")?;
+        let caller = self.caller(request)?;
+        let Some((family, _, handler)) = routes
+            .iter()
+            .find(|(_, methods, _)| methods.contains(&request.method.as_str()))
+        else {
+            let mut allowed: Vec<&str> = routes.iter().flat_map(|r| r.1.iter().copied()).collect();
+            allowed.dedup();
+            return Err(Problem::method_not_allowed(&allowed));
+        };
+        Self::allow(&caller, families::scope_of(family))?;
         handler(self, request, segments.get(1).copied().unwrap_or(""))
     }
 
     /// The platforms the server has something for (SPEC.md § 4.2): those of its
-    /// apps that a server may serve (all but `web`, Annex A.7).
-    fn platforms(&self, apps: &[App]) -> Vec<String> {
+    /// apps, titles, homebrew and cheat sets that a server may serve (all but
+    /// `web`, Annex A.7).
+    fn platforms(
+        &self,
+        request: &Request,
+        apps: &[App],
+    ) -> std::result::Result<Vec<String>, Problem> {
         if let Some(fixed) = &self.fixed {
-            return fixed.clone();
+            return Ok(fixed.clone());
         }
-        let mut found: Vec<String> = apps
-            .iter()
-            .filter(|a| a.platform != "web")
-            .map(|a| a.platform.clone())
-            .collect();
+        let mut found: Vec<String> = apps.iter().map(|a| a.platform.clone()).collect();
+        let fail = |e: LibraryError| self.fail(request, e);
+        if self.lib.offers("titles") {
+            found.extend(
+                self.lib
+                    .titles(&[])
+                    .map_err(fail)?
+                    .into_iter()
+                    .map(|t| t.platform),
+            );
+        }
+        if self.lib.offers("homebrew") {
+            found.extend(
+                self.lib
+                    .homebrew(&[])
+                    .map_err(fail)?
+                    .into_iter()
+                    .map(|h| h.platform),
+            );
+        }
+        if self.lib.offers("cheats") {
+            found.extend(
+                self.lib
+                    .cheats()
+                    .map_err(fail)?
+                    .into_iter()
+                    .map(|c| c.platform),
+            );
+        }
+        found.retain(|p| p != "web");
         found.sort();
         found.dedup();
-        found
+        Ok(found)
+    }
+
+    /// An app with its `file` completed with the base when it holds an id alone.
+    pub(crate) fn complete(&self, mut app: App) -> App {
+        if !app.file.contains('/') {
+            app.file = file_path(&self.base, &app.file);
+        }
+        app
     }
 
     /// The library's apps, their `file` completed with the base when it holds an id alone.
@@ -551,12 +620,7 @@ impl Server {
         Ok(apps
             .into_iter()
             .filter(|a| a.platform != "web") // nothing is of `web` (Annex A.7)
-            .map(|mut a| {
-                if !a.file.contains('/') {
-                    a.file = file_path(&self.base, &a.file);
-                }
-                a
-            })
+            .map(|a| self.complete(a))
             .collect())
     }
 
@@ -571,7 +635,13 @@ impl Server {
         let mut features: std::collections::BTreeMap<String, i64> =
             FAMILIES.iter().map(|f| ((*f).to_owned(), 0)).collect();
         if Self::allow(caller, "library").is_ok() {
-            features.insert("library".to_owned(), SCHEMA);
+            for family in [
+                "library", "titles", "changes", "sections", "homebrew", "cheats",
+            ] {
+                if self.offers(family) {
+                    features.insert(family.to_owned(), SCHEMA);
+                }
+            }
         }
         // Whoever reaches the server may pair, with a key (SPEC.md § 4.2).
         if self.gate.is_some() {
@@ -589,7 +659,7 @@ impl Server {
             }),
             base: self.base.clone(),
             versions: vec![1],
-            platforms: self.platforms(&apps),
+            platforms: self.platforms(request, &apps)?,
             motd: self.motd.as_ref().map(|(motd, _)| motd.clone()),
             account: Account {
                 name: caller.name.clone(),
@@ -810,6 +880,14 @@ impl Sort {
 /// 400 when it is not JSON, beyond SPEC.md § 13 or without an integer
 /// `schema`, 422 `unsupported_schema` for a schema this server cannot read.
 fn document(request: &Request) -> std::result::Result<Map<String, Value>, Problem> {
+    document_within(request, DOCUMENT_LIMIT)
+}
+
+/// The JSON object of a request's body, within `limit` bytes: as [`document`], for a route that takes more.
+fn document_within(
+    request: &Request,
+    limit: usize,
+) -> std::result::Result<Map<String, Value>, Problem> {
     let content_type = request.headers.get("Content-Type").unwrap_or("");
     let mut parts = content_type.split(';');
     let essence = parts.next().unwrap_or("").trim().to_ascii_lowercase();
@@ -822,14 +900,14 @@ fn document(request: &Request) -> std::result::Result<Map<String, Value>, Proble
     if essence != "application/json" || !charset_ok {
         return Err(Problem::bad_request("The body is application/json."));
     }
-    if request.body.len() > BODY_LIMIT {
+    if request.body.len() > limit {
         return Err(Problem::new(
             413,
             "too_large",
-            &format!("At most {BODY_LIMIT} bytes here."),
+            &format!("At most {limit} bytes here."),
         ));
     }
-    let value = load_json(&request.body, BODY_LIMIT, "the body").map_err(|error| {
+    let value = load_json(&request.body, limit, "the body").map_err(|error| {
         let reason = match &error {
             Error::Document { message, .. } => format!(" {message}"),
             _ => String::new(),
