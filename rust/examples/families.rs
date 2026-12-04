@@ -12,9 +12,7 @@ use std::sync::Arc;
 
 use lantern_protocol::client::Entropy;
 use lantern_protocol::generated::models::Handshake;
-use lantern_protocol::server::{
-    Auth, MemoryAccounts, MemoryTokens, Options, Request, Server,
-};
+use lantern_protocol::server::{Auth, MemoryAccounts, MemoryTokens, Options, Request, Server};
 use lantern_protocol::transport::Headers;
 use lantern_protocol::vocabulary::FAMILIES;
 
