@@ -30,6 +30,10 @@ use crate::signatures::DeviceKey;
 use crate::transport::{Headers, Request, Response, Transport, read_body, token_ok};
 use crate::vocabulary::FAMILIES;
 
+mod admin;
+
+pub use admin::{AdminDevicesOptions, AdminList, AdminRequestsOptions, Approval};
+
 const ERROR_BODY: usize = 1 << 16;
 const MISSING_WANTS: [&str; 3] = ["base", "update", "dlc"];
 
