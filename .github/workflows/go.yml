@@ -188,7 +188,7 @@ jobs:
           python ../spec/conformance/run.py http://127.0.0.1:8090/ --origin https://app.example.org \
             --discover 127.0.0.1 --dns-sd 127.0.0.1:5353 | tee "$RUNNER_TEMP/demo.txt"
           kill "$pid"
-          grep -q '^Levels reached .*: Lantern Core$' "$RUNNER_TEMP/demo.txt"
+          grep -q '^Levels reached .*: Lantern Core +titles +homebrew$' "$RUNNER_TEMP/demo.txt"
       - name: The demo server with accounts, as a program, answers the suite with a token bound to its key
         env:
           LANTERN_PYTHON: python
@@ -207,7 +207,7 @@ jobs:
             python ../spec/conformance/run.py http://127.0.0.1:8091/ --origin https://app.example.org \
               --token "$(cat "$RUNNER_TEMP/token")" --key "$RUNNER_TEMP/key" | tee "$RUNNER_TEMP/demo-$mode.txt"
             kill "$pid"; wait "$pid" || true
-            grep -q '^Levels reached .*: Lantern Core$' "$RUNNER_TEMP/demo-$mode.txt"
+            grep -q '^Levels reached .*: Lantern Core +titles +homebrew +cheats$' "$RUNNER_TEMP/demo-$mode.txt"
             grep -q '^PASS .*signatures.replayed' "$RUNNER_TEMP/demo-$mode.txt"
           done
 

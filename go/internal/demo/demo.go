@@ -6,8 +6,15 @@
 package demo
 
 import (
+	"archive/zip"
+	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"slices"
+	"strings"
+	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
 	"github.com/JigSawFr/lantern-sdk/go/server"
@@ -43,7 +50,7 @@ type game struct {
 // variants that need what a device may lack, a package that includes an update, a name with accents)
 // and an Android app.
 func Library() (*server.MemoryLibrary, error) {
-	lib := server.NewMemoryLibrary(Base)
+	lib := server.NewMemoryLibrary(Base, server.WithJournal(0))
 	games := []game{
 		{"Lumen Drift", "0100AB1200010000", "0100AB1200010000", "base", 0, "1.0.0", "nsp", 5000},
 		{"Lumen Drift", "0100AB1200010000", "0100AB1200010800", "update", 65536, "1.1.0", "nsz", 1200},
@@ -95,7 +102,210 @@ func Library() (*server.MemoryLibrary, error) {
 	if _, err := lib.AddAppBytes(android, Blob("lumen-android", 2048)); err != nil {
 		return nil, err
 	}
-	return lib, nil
+	if err := addTitles(lib); err != nil {
+		return nil, err
+	}
+	if err := addHomebrew(lib); err != nil {
+		return nil, err
+	}
+	return lib, addShelves(lib)
+}
+
+func strs(v ...string) []string { return v }
+
+// addTitles are the sheets of the games: what the library knows of them (SPEC.md § 7.1).
+func addTitles(lib *server.MemoryLibrary) error {
+	for _, t := range []lantern.Title{
+		{Platform: "switch", TitleID: "0100AB1200010000", Name: "Lumen Drift", Language: ptr("en"),
+			Publisher: ptr("Northwind Toys"), Developer: ptr("Northwind Toys"), Release: ptr("2025-11-02"),
+			Genres: strs("adventure", "puzzle"), Tags: strs("co-op", "space"),
+			Players: &lantern.Players{Min: ptr(int64(1)), Max: ptr(int64(2)), Online: ptr(false)},
+			Ratings: []lantern.Rating{{System: "PEGI", Rating: "7"}}, Languages: strs("en", "fr"),
+			Summary: ptr("Guide a drifting lantern between quiet planets.")},
+		{Platform: "switch", TitleID: "0100CD3400020000", Name: "Copper Moth", Release: ptr("2026-02-14"),
+			Genres: strs("platformer"), Summary: ptr("A moth of copper looks for the moon.")},
+		{Platform: "switch", TitleID: "0100EF5600030000", Name: "Quiet Tide", Release: ptr("2024-06-30"), Genres: strs("simulation")},
+		{Platform: "switch", TitleID: "0100AA7800040000", Name: "Éclat du Verger", Release: ptr("2025-09-12"), Genres: strs("simulation")},
+		{Platform: "android", TitleID: "org.example.lumen", Name: "Lumen Android", Release: ptr("2026-03-01"), Genres: strs("adventure")},
+	} {
+		if _, err := lib.AddTitle(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addShelves are the sections and the cheat sets (SPEC.md § 6.5, § 10).
+func addShelves(lib *server.MemoryLibrary) error {
+	apps, _ := lib.Apps(nil)
+	slices.SortFunc(apps, func(a, b lantern.App) int { return -strings.Compare(deref(a.Added), deref(b.Added)) })
+	var newest, together []string
+	for i, a := range apps {
+		if i < 4 {
+			newest = append(newest, a.ID)
+		}
+		if a.TitleID == "0100AB1200010000" {
+			together = append(together, a.ID)
+		}
+	}
+	if _, err := lib.AddSection("new", "New this month", newest); err != nil {
+		return err
+	}
+	if _, err := lib.AddSection("co-op", "Play together", together); err != nil {
+		return err
+	}
+	for _, c := range [][6]string{
+		{"switch", "0100AB1200010000", "AB12CD34EF560789", "Community list", "Endless lamp oil", "[Endless lamp oil]\n04000000 0011A0B0 00000063\n"},
+		{"switch", "0100AB1200010000", "AB12CD34EF560789", "Mira", "", "[Slow comets]\n04000000 0011A0C8 00000001\n"},
+		{"switch", "0100CD3400020000", "0123456789ABCDEF", "Community list", "", "[Moon jump]\n04000000 00ABC010 0000FFFF\n"},
+	} {
+		if _, err := lib.AddCheat(c[0], c[1], c[2], c[3], c[4], c[5]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// authorKey is the key the demo's homebrew is signed with (SPEC.md § 8.4): for the demo only, never an author's.
+func authorKey() *lantern.SigningKey {
+	seed := sha256.Sum256([]byte("Mira's fictional signing key"))
+	key, err := lantern.NewSigningKey(seed[:])
+	if err != nil {
+		panic(err)
+	}
+	return key
+}
+
+// sign signs every package of entry with the demo's key.
+func sign(entry *lantern.Homebrew) {
+	key := authorKey()
+	signature := func(p lantern.Package) *lantern.Signature {
+		return &lantern.Signature{Alg: "ed25519", PublicKey: key.PublicBase64(),
+			Value: base64.StdEncoding.EncodeToString(key.Sign(lantern.SignedMessage(entry, p)))}
+	}
+	entry.Signature = signature(entry.Package)
+	for i := range entry.Packages {
+		entry.Packages[i].Signature = signature(entry.Packages[i])
+	}
+}
+
+// zipped is an archive of files, in the order given, the same on each run.
+func zipped(files ...[2]string) []byte {
+	var out bytes.Buffer
+	z := zip.NewWriter(&out)
+	for _, f := range files {
+		h := &zip.FileHeader{Name: f[0], Method: zip.Deflate, Modified: time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)}
+		h.SetMode(0o644)
+		w, err := z.CreateHeader(h)
+		if err != nil {
+			panic(err)
+		}
+		_, _ = w.Write([]byte(f[1]))
+	}
+	_ = z.Close()
+	return out.Bytes()
+}
+
+// addHomebrew are the entries of the demo's homebrew (SPEC.md § 8): an archive, the same id on another
+// platform, a game, an overlay, a port whose data the user brings, a port per architecture, an Android app.
+func addHomebrew(lib *server.MemoryLibrary) error {
+	add := func(entry lantern.Homebrew, data []byte, format, fileName string, arch []string, signed bool) error {
+		files := map[string]server.File{}
+		pack := func(data []byte, arch []string) (lantern.Package, error) {
+			p, file, err := server.MakePackage(data, format, entry.Platform, entry.ID, fileName, arch)
+			files[p.File] = file
+			return p, err
+		}
+		p, err := pack(data, arch)
+		if err != nil {
+			return err
+		}
+		entry.Package = p
+		if signed {
+			sign(&entry)
+		}
+		_, err = lib.AddHomebrew(entry, files)
+		return err
+	}
+	star := "org.example.starjar"
+	starData := zipped([2]string{"switch/" + star + "/starjar.nro", string(Blob("starjar.nro", 700))},
+		[2]string{"config/" + star + "/settings.ini", "[jar]\nstars=12\n"})
+	if err := add(lantern.Homebrew{ID: star, Platform: "switch", Kind: ptr("tool"), Name: "Star Jar", Author: ptr("Mira"),
+		Version: "1.2.0", Build: 10200, License: ptr("MIT"), Summary: ptr("Keep the stars you saw tonight."),
+		Genres: strs("education"), Tags: strs("notes"), Updated: ptr("2026-10-29T08:00:00Z"),
+		Requires: &lantern.Requires{Text: "Atmosphère 1.7 or later", Min: map[string]any{"atmosphere": "1.7.0"}}},
+		starData, "zip", "", nil, true); err != nil {
+		return err
+	}
+	if err := add(lantern.Homebrew{ID: star, Platform: "3ds", Kind: ptr("tool"), Name: "Star Jar", Author: ptr("Mira"),
+		Version: "1.1.0", Build: 10100}, Blob("starjar.3dsx", 300), "3dsx", "", nil, false); err != nil {
+		return err
+	}
+	if err := add(lantern.Homebrew{ID: "org.example.mothclock", Platform: "switch", Kind: ptr("game"), Name: "Moth Clock",
+		Author: ptr("Oren"), Version: "0.4.0", Build: 400, Genres: strs("puzzle")},
+		Blob("mothclock.nro", 400), "nro", "", nil, false); err != nil {
+		return err
+	}
+	if err := add(lantern.Homebrew{ID: "org.example.glowmeter", Platform: "switch", Kind: ptr("overlay"), Name: "Glow Meter",
+		Author: ptr("Oren"), Version: "1.0.0", Build: 100,
+		Requires: &lantern.Requires{Text: "An overlay loader", Homebrew: []lantern.RequiredHomebrew{{ID: "org.example.overlay-loader", MinBuild: 1}}}},
+		Blob("glow.ovl", 256), "ovl", "glowmeter.ovl", nil, false); err != nil {
+		return err
+	}
+	tide := "org.example.tidewalk-port"
+	pak := Blob("tide.pak 1.0", 512)
+	pakSum := sha256.Sum256(pak)
+	if err := add(lantern.Homebrew{ID: tide, Platform: "switch", Kind: ptr("port"), Name: "Tidewalk Port", Author: ptr("Oren"),
+		Version: "0.3.0", Build: 300, Genres: strs("adventure"), License: ptr("GPL-2.0-or-later"),
+		Port: &lantern.Port{
+			Original: lantern.PortOriginal{Name: "Tidewalk", Year: ptr(int64(1999)), Developer: ptr("Northwind Toys")},
+			Engine:   lantern.PortEngine{Name: "Shoreline", Version: ptr("0.3.0")},
+			DataRoot: "/switch/tidewalk/", Assets: "user_owned",
+			RequiresData: []lantern.RequiredData{
+				{File: &lantern.RequiredFile{Path: "data/tide.pak", Size: ptr(int64(len(pak))), Hint: "tide.pak, in the folder where Tidewalk is installed.",
+					Accept: []lantern.AcceptedVersion{{Label: "1.0", SHA256: ptr(hex.EncodeToString(pakSum[:]))}}}},
+				{Group: &lantern.RequiredDataGroup{Optional: ptr(true), OneOf: [][]lantern.RequiredFile{
+					{{Path: "music/full.pak", Hint: "From the soundtrack."}},
+					{{Path: "music/demo.pak", Hint: "From the free demo."}}}}},
+			}}},
+		zipped([2]string{"switch/" + tide + "/tidewalk.nro", string(Blob("tidewalk.nro", 500))},
+			[2]string{"switch/" + tide + "/readme.txt", "Bring tide.pak from your own copy.\n"}), "zip", "", nil, false); err != nil {
+		return err
+	}
+	harbor := "org.example.harborglow"
+	entry := lantern.Homebrew{ID: harbor, Platform: "linux", Kind: ptr("port"), Name: "Harbor Glow", Author: ptr("Mira"),
+		Version: "2.0.0", Build: 20000, Genres: strs("simulation"),
+		Requires: &lantern.Requires{Text: "glibc 2.30, OpenGL ES 2, 512 MiB", Min: map[string]any{"glibc": "2.30", "ram_mb": int64(512)}, GPU: strs("gles2")},
+		Port: &lantern.Port{Original: lantern.PortOriginal{Name: "Harbor Glow"}, Engine: lantern.PortEngine{Name: "Beacon"},
+			DataRoot: "/" + harbor + "/data/", Assets: "user_owned",
+			RequiresData: []lantern.RequiredData{{File: &lantern.RequiredFile{Path: "HARBOR.PAK", Hint: "From your own copy."}}}}}
+	files := map[string]server.File{}
+	var packages []lantern.Package
+	for _, arch := range [][]string{{"aarch64", "armhf"}, {"x86_64"}} {
+		data := zipped([2]string{"Harbor Glow.sh", "#!/bin/sh\nexec ./org.example.harborglow/harbor\n"},
+			[2]string{harbor + "/harbor." + arch[0], string(Blob("harbor."+arch[0], 300))})
+		p, file, err := server.MakePackage(data, "zip", "linux", harbor, "", arch)
+		if err != nil {
+			return err
+		}
+		packages = append(packages, p)
+		files[p.File] = file
+	}
+	entry.Package, entry.Packages = packages[0], packages[1:]
+	sign(&entry)
+	if _, err := lib.AddHomebrew(entry, files); err != nil {
+		return err
+	}
+	remote := "org.example.mothremote"
+	return add(lantern.Homebrew{ID: remote, Platform: "android", Kind: ptr("tool"), Name: "Moth Remote", Author: ptr("Oren"),
+		Version: "3.0", Build: 30, SystemID: ptr(remote)}, Blob("remote.apk", 300), "apk", "", strs("aarch64", "armhf"), false)
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -106,19 +316,21 @@ type Credentials struct {
 	Key   *lantern.SigningKey
 }
 
-// User is the demo's account: it holds the scope `library`.
+// User is the demo's account: it holds the scopes `library`, `cheats` and `cheats.write`.
 const User = "lea"
+
+var demoScopes = []string{"library", "cheats", "cheats.write"}
 
 // Accounts is a store with the demo's account and one device of it, whose token is bound to a key
 // made now, for the conformance suite's `--token` and `--key`.
 func Accounts() (*server.MemoryAccounts, Credentials, error) {
-	accounts := server.NewMemoryAccounts(server.User{Name: User, Scopes: []string{"library"}})
+	accounts := server.NewMemoryAccounts(server.User{Name: User, Scopes: demoScopes})
 	key, err := lantern.GenerateSigningKey()
 	if err != nil {
 		return nil, Credentials{}, err
 	}
 	token := server.NewToken()
-	if _, err := accounts.AddToken(token, User, "Demo console", []string{"library"}, server.IssueOptions{Key: key.Public()}); err != nil {
+	if _, err := accounts.AddToken(token, User, "Demo console", demoScopes, server.IssueOptions{Key: key.Public()}); err != nil {
 		return nil, Credentials{}, err
 	}
 	return accounts, Credentials{Token: token, Key: key}, nil

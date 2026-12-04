@@ -34,15 +34,29 @@ func FilePath(base, id string) string { return base + "/v1/files/" + id }
 
 // MemoryLibrary is a Library held in memory: for the demo, the tests and small servers.
 type MemoryLibrary struct {
-	base  string
-	mu    sync.RWMutex
-	apps  []lantern.App
-	files map[string]File // by file id
+	base       string
+	mu         sync.RWMutex
+	apps       []lantern.App
+	files      map[string]File // by file id
+	titles     map[[2]string]lantern.Title
+	homebrew   []lantern.Homebrew
+	cheats     []lantern.CheatSet
+	cheatFiles map[string]File
+	sections   []lantern.Section
+	media      map[string]File
+	journal    *memoryJournal
+	families   map[string]bool
 }
 
-// NewMemoryLibrary is an empty library whose apps' files are served under base (the server's).
-func NewMemoryLibrary(base string) *MemoryLibrary {
-	return &MemoryLibrary{base: base, files: map[string]File{}}
+// NewMemoryLibrary is an empty library whose apps' files are served under base (the server's). It offers the
+// family `library`, and, as titles, homebrew, cheat sets and sections are added, theirs (see memory.go).
+func NewMemoryLibrary(base string, options ...MemoryOption) *MemoryLibrary {
+	m := &MemoryLibrary{base: base, files: map[string]File{}, titles: map[[2]string]lantern.Title{},
+		cheatFiles: map[string]File{}, media: map[string]File{}, families: map[string]bool{}}
+	for _, option := range options {
+		option(m)
+	}
+	return m
 }
 
 // Apps implements Library.
@@ -109,6 +123,7 @@ func (m *MemoryLibrary) AddApp(app lantern.App, file File) (lantern.App, error) 
 	}
 	m.apps = append(m.apps, app)
 	m.files[fileID] = file
+	m.record("added", app.ID, app.Platform)
 	return app, nil
 }
 
@@ -134,6 +149,7 @@ func (m *MemoryLibrary) RemoveApp(id string) {
 		if a.ID == id {
 			delete(m.files, fileID(a.File))
 			m.apps = slices.Delete(m.apps, i, i+1)
+			m.record("removed", a.ID, a.Platform)
 			return
 		}
 	}
