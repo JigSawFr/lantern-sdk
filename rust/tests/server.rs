@@ -130,7 +130,10 @@ fn handshake_is_the_same_in_both_places_and_anonymous() {
     assert_eq!(a.account.scopes, ["library"]);
     assert_eq!(a.platforms, ["android", "switch"]);
     assert_eq!(a.features["library"], 1);
-    assert_eq!(a.features["titles"], 0);
+    for family in ["titles", "changes", "sections", "homebrew", "cheats"] {
+        assert_eq!(a.features[family], 1, "{family}");
+    }
+    assert_eq!(a.features["saves"], 0);
     assert_eq!(a.features.len(), 16);
     assert_eq!(a.limits.unwrap().page_size, Some(500));
 }
