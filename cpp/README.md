@@ -171,8 +171,20 @@ library's **changes, sections, titles, homebrew and cheat sets**, the
   Accept-Encoding` and an ETag of its own (`"tag-gzip"`, which answers
   If-None-Match; a HEAD says what the GET would). A file, a range, a stream, a
   304 and an answer that would not be smaller are never encoded.
-  `ServerOptions::compression` turns it off. `zstd` and `br` are not offered,
-  so the suite's `compression.json` check warns.
+  `ServerOptions::compression` turns it off.
+- br and zstd (§ 2.1), when the build links libbrotli and libzstd
+  (`LANTERN_BROTLI`, `LANTERN_ZSTD`: `AUTO`, `ON` or `OFF`, `AUTO` by default
+  when Lantern is the project being built, `OFF` for an app that adds this
+  folder, which asks with `ON`; `cmake/LanternCompression.cmake`). Nothing of
+  them is written here. `choose_coding()` (`lantern/coding.hpp`) reads
+  `Accept-Encoding` and picks the coding of the highest weight among those the
+  build writes, br before zstd before gzip on a tie, as the Rust server does;
+  `compress()` writes it (zstd level 3, br quality 4 over a 4 MiB window). Each
+  coding has its own ETag suffix (`"tag-br"`, `"tag-zstd"`, `"tag-gzip"`). A
+  build without the libraries offers gzip, and the suite's `compression.json`
+  check warns; with them it passes (the conformance test asks for it).
+  `coding_available()` says what a build writes. An installed package keeps the
+  absolute paths of the libraries it was built with.
 
 - the handshake at `/.well-known/lantern` and `<base>/v1` (§ 4.2), which lists
   only what the server serves: `features` says `library`, `titles`, `changes`,
@@ -1002,12 +1014,11 @@ if (done)
 
 - **DNS-SD over IPv6** (`ff02::fb`), and an answer that wants the multicast
   group joined: the question is one-shot, over IPv4.
-- **Compression** (§ 2.1) beyond gzip: the client asks for `gzip` on its JSON
+- **Compression** (§ 2.1) on the client: it asks for `gzip` on its JSON
   calls (never on a file or a stream) and reads it with `gunzip()`
   (`lantern/inflate.hpp`, no dependency, the limits of § 13 applying once
-  decompressed), the server writes it with `gzip()` (`lantern/deflate.hpp`);
-  `zstd` and `br` need a coder of their own, which a platform brings by an
-  adapter later.
+  decompressed); it does not read `zstd` or `br`, which a platform brings by
+  an adapter later. The server writes them (see above).
 - **The mbedTLS adapter's connections**: one per request; keeping them is
   for a later version.
 - **Annex B's retries** (backoff with jitter, `Retry-After` as a floor):

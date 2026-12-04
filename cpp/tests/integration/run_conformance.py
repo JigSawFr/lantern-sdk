@@ -28,7 +28,8 @@ sync, pairing, signatures) is not a pass, when an unexpected
 warning is raised, or, with the token, when Lantern Core, +titles, +homebrew, +saves, +cheats, +requests, +admin,
 +events, +peers and +sync are not among the levels reached (without one the suite cannot check signed requests, nor
 the saves, which need the scope `saves`, and says so).
-Warnings allowed: plain HTTP on loopback, JSON that is not compressed. Standard
+Warnings allowed: plain HTTP on loopback, and JSON that is not compressed with zstd or br unless the build links
+libzstd or libbrotli (`--compressed`: compression.json must then pass). Standard
 library only; the suite's schema checks need jsonschema and referencing
 (spec/tools/requirements.txt), and are left out without them.
 """
@@ -194,6 +195,8 @@ def run_once(args, key_file, name, flags, token, levels_needed, required):
         problems.append(f"levels reached: {levels.group(1)}, but this server keeps no encrypted backup")
     problems += [f"{check}: {status.get(check, 'absent')}, expected PASS" for check in required
                  if status.get(check) != "PASS"]
+    if args.compressed and status.get("compression.json") != "PASS":
+        problems.append(f"compression.json: {status.get('compression.json', 'absent')}, expected PASS (zstd or br)")
     problems += [f"{check}: an unexpected warning" for check, s in status.items()
                  if s == "WARN" and check not in WARNINGS]
     for problem in problems:
@@ -207,6 +210,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--demo", required=True, help="the demo server's executable")
     parser.add_argument("--suite", required=True, help="spec/conformance/run.py")
+    parser.add_argument("--compressed", action="store_true",
+                        help="the demo was built with libzstd or libbrotli: it must offer zstd or br")
     parser.add_argument("--origin", default=ORIGIN, help="the origin the demo allows (CORS)")
     args = parser.parse_args()
 
