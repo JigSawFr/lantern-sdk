@@ -6,14 +6,18 @@
 # The checkout, the layout check and the Pages artifact are boreale-site's
 # reusable workflow (library/boreale-site's README, "Reusable workflow");
 # the deployment is this repository's.
+#
+# typescript/src/** is in the paths: site/assets/sdk-playground.js bundles it,
+# and tools/check_site.py fails a pull request that changes it without
+# rebuilding the bundle (node tools/build_playground.mjs).
 name: site
 
 on:
   push:
     branches: [ main ]
-    paths: [ "site/**", "sdk.json", "tools/build_site.py", "tools/check_site.py", "library/boreale-site", ".gitmodules", ".github/workflows/site.yml" ]
+    paths: [ "site/**", "sdk.json", "tools/build_site.py", "tools/check_site.py", "tools/build_playground.mjs", "typescript/src/**", "library/boreale-site", ".gitmodules", ".github/workflows/site.yml" ]
   pull_request:
-    paths: [ "site/**", "sdk.json", "tools/build_site.py", "tools/check_site.py", "library/boreale-site", ".gitmodules", ".github/workflows/site.yml" ]
+    paths: [ "site/**", "sdk.json", "tools/build_site.py", "tools/check_site.py", "tools/build_playground.mjs", "typescript/src/**", "library/boreale-site", ".gitmodules", ".github/workflows/site.yml" ]
   workflow_dispatch:
 
 permissions:
