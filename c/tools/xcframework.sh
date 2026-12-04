@@ -36,11 +36,13 @@ for entry in "${platforms[@]}"; do
     -DCMAKE_OSX_ARCHITECTURES="$archs" -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment" \
     -DLANTERN_C_SHARED=OFF -DLANTERN_C_BUILD_TESTS=OFF -DLANTERN_C_BUILD_EXAMPLES=OFF \
     -DLANTERN_CURL=OFF -DLANTERN_MBEDTLS=OFF
-  cmake --build "$build" --config Release --target lantern_c_static lantern
-  # The C API's archive and the C++ library's, merged into one
-  c_archive=$(find "$build" -name liblantern_c.a -path '*Release*' | head -n 1)
+  cmake --build "$build" --config Release --target lantern_c_objects lantern
+  # The C API's archive and the C++ library's, merged into one. Xcode makes
+  # an archive of the C API's object library (lantern_c_static, made of those
+  # objects, is not one of its targets); the C++ one holds monocypher's too.
+  c_archive=$(find "$build" -name liblantern_c_objects.a -path '*Release*' | head -n 1)
   cpp_archive=$(find "$build" -name liblantern.a -path '*Release*' | head -n 1)
-  [ -n "$c_archive" ] && [ -n "$cpp_archive" ] || { echo "error: $sdk: no liblantern_c.a or liblantern.a under $build" >&2; exit 1; }
+  [ -n "$c_archive" ] && [ -n "$cpp_archive" ] || { echo "error: $sdk: no liblantern_c_objects.a or liblantern.a under $build" >&2; exit 1; }
   libtool -static -o "$build/liblantern.a" "$c_archive" "$cpp_archive"
   args+=(-library "$build/liblantern.a" -headers "$root/c/include")
 done
