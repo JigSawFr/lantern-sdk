@@ -46,6 +46,12 @@ export {
   StoreUnavailable,
   systemKeyring,
 } from "./keyring.ts";
+export { StoreSchemaError } from "./sqlite.ts";
+export { ACCOUNTS_SCHEMA, SqliteAccounts } from "./sqlite-accounts.ts";
+export { EVENTS_SCHEMA, SqliteEventHub } from "./sqlite-events.ts";
+export { JOURNAL_SCHEMA, SqliteJournal } from "./sqlite-journal.ts";
+export { REQUESTS_SCHEMA, SqliteRequestStore } from "./sqlite-requests.ts";
+export { SqliteSyncStore, SYNC_SCHEMA } from "./sqlite-sync.ts";
 export { NodeTransport, type NodeTransportOptions, socketSpki } from "./transport.ts";
 export { nodeSha256 };
 

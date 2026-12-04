@@ -56,10 +56,12 @@ export const EVENT_SCOPES: Readonly<Record<string, string>> = {
   sync: "sync.read",
 };
 
-/** The journal of events, and what streams and long polls wait on. */
+/**
+ * The journal of events, and what streams and long polls wait on. `SqliteEventHub` (`lantern-protocol/node`)
+ * extends it with a file the processes of a server share.
+ */
 export class EventHub {
-  /** Changes when the process starts again: an id of another epoch is too old (410). */
-  readonly epoch = toBase64Url(randomBytes(6));
+  readonly #epoch = toBase64Url(randomBytes(6));
   readonly limit: number;
   #seq = 0;
   #floor = 0;
@@ -71,6 +73,12 @@ export class EventHub {
     this.limit = limit;
   }
 
+  /** Changes when the process starts again: an id of another epoch is too old (410). */
+  get epoch(): string {
+    return this.#epoch;
+  }
+
+  /** The place of the last event. */
   get seq(): number {
     return this.#seq;
   }
