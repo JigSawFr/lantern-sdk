@@ -385,7 +385,11 @@ DNS-SD (§ 4.1, § 19.5) is `browseDnssd()` and `browseDnssdPeers()`, from
 of its own, and responders answer straight back (RFC 6762 § 6.7, "legacy
 unicast"), so it joins no multicast group and keeps nothing between two
 browses. An instance whose answer came without its port or its TXT is asked
-for them once. Over IPv4 only; a network that carries no multicast, or a
+for them once. It asks over IPv4 and IPv6 (`ipVersion: "all"`, `"v4"` or
+`"v6"`; a host with no IPv6 stack goes on with IPv4 alone on `"all"`, and fails
+on `"v6"`), and a server or a peer comes once for each address it advertises; an
+IPv6 link-local address comes with its zone (`fe80::1%eth0`, which `url` writes
+`[fe80::1%25eth0]`, RFC 6874). A network that carries no multicast, or a
 responder that ignores such a question, is the datagram's. The reading of the
 answers (`dnssd.Browse`, `fromTxt()`, `peerFromTxt()`) has no socket and runs
 anywhere.
@@ -395,6 +399,27 @@ import { browseDnssd } from "lantern-protocol/node";
 
 for (const found of await browseDnssd()) console.log(found.name, found.url);
 ```
+
+A server advertises itself with `advertiseDnssd()` (`lantern-protocol/server`),
+a peer with `peer.advertiseDnssd()`: a responder of multicast DNS with no
+dependency, which answers on IPv4 and IPv6 (`ipVersion`) with every address of
+the device on a local network, or the `addresses` given, so that a dual-stack
+device is found on both. It announces itself when it starts and says goodbye
+when it stops. It does not probe for a name another device holds, and keeps no
+list of the answers a querier knows already.
+
+```ts
+import { advertiseDnssd } from "lantern-protocol/server";
+
+const advert = await advertiseDnssd(app, { httpsPort: 443 });
+// …
+await advert.stop();
+```
+
+Multicast is not testable in CI: the tests cover the logic (addresses, zones,
+versions, the fallback to IPv4), the responder's answers read back by the
+client, and a browse against a responder over loopback, on IPv6 too where the
+host has it. Not checked on a real dual-stack network.
 
 ### Transports and pinning
 
@@ -738,11 +763,10 @@ and `GenerationChanged` (sync). All derive from `LanternError`.
 
 ## What is not there yet
 
-- In the server toolkit: DNS-SD.
 - `PeerServer` over TLS (it speaks plain HTTP on a private network, as
-  § 19.4 allows), and DNS-SD of peers (`_lantern-peer._tcp`).
-- DNS-SD on the client over IPv6 (the question goes to `224.0.0.251`), and in
-  a browser, which has no UDP.
+  § 19.4 allows).
+- DNS-SD in a browser, which has no UDP; and, on the responder, the probing
+  for a taken name (RFC 6762 § 8.1).
 - Pinning in a browser: impossible (above).
 - Images of a library's folder served on the server's own origin (SPEC.md
   § 7.1's `media` route): a title's `icon` and the like stay external.

@@ -11,9 +11,11 @@
 
 import { isObject, SCHEMA } from "./base.ts";
 import { fromUtf8, utf8 } from "./bytes.ts";
+import { urlHost } from "./http.ts";
 import { DATAGRAM, NAME, printable } from "./limits.ts";
 import { type Peer, peerUrl } from "./peers.ts";
 
+export { urlHost };
 export const PORT = 47115;
 /** The request a client sends (SPEC.md § 4.1). */
 export const REQUEST: Uint8Array = utf8(JSON.stringify({ schema: SCHEMA, lantern: "discover" }));
@@ -80,7 +82,7 @@ export function readReply(data: Uint8Array, address: string): Found | undefined 
     return undefined;
   if (port < 1 || port > 65535 || !Array.isArray(versions) || versions.length === 0) return undefined;
   if (!versions.every((v) => typeof v === "number" && Number.isInteger(v) && v >= 1)) return undefined;
-  const host = address.includes(":") ? `[${address}]` : address;
+  const host = urlHost(address);
   return {
     address,
     port,
