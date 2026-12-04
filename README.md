@@ -44,7 +44,7 @@ Client and server libraries for the [Lantern protocol](https://github.com/JigSaw
 | [`c/`](c/README.md) | C | A C ABI over the C++ client, for Swift and Kotlin (JNI); documents read through accessors generated from the schemas |
 | [`python/`](python/README.md) | Python 3.11+ | `lantern-protocol`: the client (sync and async), a server toolkit with Flask and FastAPI adapters, the generator of static libraries, the malicious test server |
 | [`typescript/`](typescript/README.md) | TypeScript | `lantern-protocol`: the client for browsers and Node, with no runtime dependency, and a server toolkit for Node and web Requests (Hono) |
-| [`go/`](go/README.md) | Go 1.25+ | `github.com/JigSawFr/lantern-sdk/go`: being built, family by family. So far the documents of the specification as typed values, their validation against its schemas, canonical JSON, digests and errors; no client or server yet |
+| [`go/`](go/README.md) | Go 1.25+ | `github.com/JigSawFr/lantern-sdk/go`: being built, family by family: a full client and, so far, the server's `library`, `pairing` and `signatures` |
 | [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` (handshake, apps, pairing, downloads); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); DNS-SD, the rest of the client and the server toolkit follow, in slices |
 
 Each folder's README has the details: installing, every call, what is not there yet.
@@ -150,8 +150,8 @@ Each family of the specification (SPEC.md § 4.2), read as a client and served (
 | `saves` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
 | `cheats` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
 | `requests` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
-| `pairing` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
-| `signatures` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
+| `pairing` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `signatures` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
 | `admin` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
 | `events` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
 | `peers` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
