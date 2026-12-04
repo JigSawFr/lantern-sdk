@@ -269,8 +269,8 @@ static int64_t clock_now(void* user)
 #define DEMO_TOKEN "et_demo-0123456789abcdef0123456789abcdef"
 #define DEMO_KEY_PHRASE "Mira's fictional console key"
 
-static const char* const all_scopes[] = { "library", "saves", "cheats", "cheats.write", "requests", "admin",
-    "sync.read", "sync.write" };
+static const char* const all_scopes[]
+    = { "library", "saves", "cheats", "cheats.write", "requests", "admin", "sync.read", "sync.write" };
 
 /* mira, noor and the console's token, in the library's memory store */
 static lantern_status make_accounts(lantern_account_store** out, lantern_error* error)
@@ -278,7 +278,7 @@ static lantern_status make_accounts(lantern_account_store** out, lantern_error* 
     lantern_status status = lantern_account_store_create_memory(NULL, out, error);
     if (status != LANTERN_OK)
         return status;
-    const int64_t now = clock_now(NULL);
+    const int64_t now         = clock_now(NULL);
     lantern_account_info mira = LANTERN_INIT(lantern_account_info);
     mira.name                 = "mira";
     mira.scopes               = all_scopes;
@@ -655,7 +655,7 @@ static int fail_with(const char* what, const lantern_error* error)
 
 int main(int argc, char** argv)
 {
-    unsigned port    = 0;
+    unsigned port      = 0;
     bool with_accounts = false;
     bool is_private    = false;
     for (int i = 1; i < argc; ++i)

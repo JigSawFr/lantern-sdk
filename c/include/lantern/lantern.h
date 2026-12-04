@@ -2447,16 +2447,20 @@ typedef struct lantern_pairing_poll_info
 /* Where a store's callbacks put what they answer (copied at once). A call
  * that expects one answer (account(), device_of(), pairing()…) takes one add. */
 typedef struct lantern_account_sink lantern_account_sink;
-LANTERN_API lantern_status lantern_account_sink_add(lantern_account_sink* sink, const lantern_account_info* account);
+LANTERN_API lantern_status lantern_account_sink_add(
+    lantern_account_sink* sink, const lantern_account_info* account);
 typedef struct lantern_device_sink lantern_device_sink;
-LANTERN_API lantern_status lantern_device_sink_add(lantern_device_sink* sink, const lantern_device_info* device);
+LANTERN_API lantern_status lantern_device_sink_add(
+    lantern_device_sink* sink, const lantern_device_info* device);
 typedef struct lantern_pairing_sink lantern_pairing_sink;
-LANTERN_API lantern_status lantern_pairing_sink_add(lantern_pairing_sink* sink, const lantern_pairing_info* pairing);
+LANTERN_API lantern_status lantern_pairing_sink_add(
+    lantern_pairing_sink* sink, const lantern_pairing_info* pairing);
 typedef struct lantern_invitation_sink lantern_invitation_sink;
 LANTERN_API lantern_status lantern_invitation_sink_add(
     lantern_invitation_sink* sink, const lantern_invitation_info* invitation);
 typedef struct lantern_pairing_poll_sink lantern_pairing_poll_sink;
-LANTERN_API lantern_status lantern_pairing_poll_sink_set(lantern_pairing_poll_sink* sink, const lantern_pairing_poll_info* poll);
+LANTERN_API lantern_status lantern_pairing_poll_sink_set(
+    lantern_pairing_poll_sink* sink, const lantern_pairing_poll_info* poll);
 
 typedef struct lantern_account_callbacks
 {
@@ -2471,34 +2475,35 @@ typedef struct lantern_account_callbacks
     lantern_status (*device_of)(void* user, const uint8_t token_sha256[32], int64_t now,
         lantern_device_sink* sink, lantern_error* error);
     /* Keeps a device and the SHA-256 of its token. */
-    lantern_status (*add_device)(void* user, const lantern_device_info* device, const uint8_t token_sha256[32],
-        lantern_error* error);
+    lantern_status (*add_device)(
+        void* user, const lantern_device_info* device, const uint8_t token_sha256[32], lantern_error* error);
     /* The live devices of an account, oldest first. */
-    lantern_status (*devices)(void* user, lantern_str account, int64_t now, lantern_device_sink* sink,
-        lantern_error* error);
+    lantern_status (*devices)(
+        void* user, lantern_str account, int64_t now, lantern_device_sink* sink, lantern_error* error);
     /* Revokes a device's token at once (§ 5.1); `*found` is false when there is none. */
     lantern_status (*revoke_device)(void* user, lantern_str id, bool* found, lantern_error* error);
     /* Keeps a pairing that waits; the store also forgets those past `expires`. */
     lantern_status (*add_pairing)(void* user, const lantern_pairing_info* pairing, int64_t now,
         lantern_pairing_added* result, lantern_error* error);
     /* The pairing at this poll address (a secret: compare it in constant time). */
-    lantern_status (*pairing)(void* user, lantern_str poll, int64_t now, lantern_pairing_sink* sink,
-        lantern_error* error);
+    lantern_status (*pairing)(
+        void* user, lantern_str poll, int64_t now, lantern_pairing_sink* sink, lantern_error* error);
     /* The pairing waiting with this code, as the user typed it (case, spaces and
      * dashes ignored). */
-    lantern_status (*pairing_by_code)(void* user, lantern_str code, int64_t now, lantern_pairing_sink* sink,
-        lantern_error* error);
+    lantern_status (*pairing_by_code)(
+        void* user, lantern_str code, int64_t now, lantern_pairing_sink* sink, lantern_error* error);
     /* Marks the pairing at `poll` approved: the account, the scopes granted and
      * the token to give once. `*done` is false when it is no longer waiting. */
     lantern_status (*approve_pairing)(void* user, lantern_str poll, lantern_str account,
         const char* const* granted, size_t granted_count, lantern_str token, bool has_token_lifetime,
         int64_t token_lifetime, int64_t now, bool* done, lantern_error* error);
     /* Marks the pairing at `poll` refused. `*done` is false when it is no longer waiting. */
-    lantern_status (*refuse_pairing)(void* user, lantern_str poll, int64_t now, bool* done, lantern_error* error);
+    lantern_status (*refuse_pairing)(
+        void* user, lantern_str poll, int64_t now, bool* done, lantern_error* error);
     /* A poll (§ 5.2): counts `interval` from the last poll it answered, never
      * from one it refused (L-5.2-15), and gives the token once. */
-    lantern_status (*poll_pairing)(void* user, lantern_str poll, int64_t now, lantern_pairing_poll_sink* sink,
-        lantern_error* error);
+    lantern_status (*poll_pairing)(
+        void* user, lantern_str poll, int64_t now, lantern_pairing_poll_sink* sink, lantern_error* error);
     /* Forgets the pairings approved for an account that was deleted, before they were collected. */
     lantern_status (*forget_user)(void* user, lantern_str account, lantern_error* error);
 
@@ -2508,8 +2513,8 @@ typedef struct lantern_account_callbacks
     /* Every account, by name. */
     lantern_status (*accounts)(void* user, lantern_account_sink* sink, lantern_error* error);
     /* Keeps a new account; `*created` is false when the name is taken. */
-    lantern_status (*create_account)(void* user, const lantern_account_info* account, bool* created,
-        lantern_error* error);
+    lantern_status (*create_account)(
+        void* user, const lantern_account_info* account, bool* created, lantern_error* error);
     /* Changes an account's state (`has_frozen`) and its scopes (`scopes`, not NULL: the
      * devices' are cut back at every request); `*found` is false when there is no such account. */
     lantern_status (*change_account)(void* user, lantern_str name, bool has_frozen, bool frozen,
@@ -2518,24 +2523,27 @@ typedef struct lantern_account_callbacks
      * approved for it. `*found` is false when there is none. */
     lantern_status (*delete_account)(void* user, lantern_str name, bool* found, lantern_error* error);
     /* The live devices, oldest first; of one account, or of all when `account` is empty. */
-    lantern_status (*all_devices)(void* user, lantern_str account, int64_t now, lantern_device_sink* sink,
-        lantern_error* error);
+    lantern_status (*all_devices)(
+        void* user, lantern_str account, int64_t now, lantern_device_sink* sink, lantern_error* error);
     /* The pairings still waiting for a decision, oldest first. */
-    lantern_status (*waiting_pairings)(void* user, int64_t now, lantern_pairing_sink* sink, lantern_error* error);
+    lantern_status (*waiting_pairings)(
+        void* user, int64_t now, lantern_pairing_sink* sink, lantern_error* error);
     /* The pairing waiting under that administrator's id ("pr_…"). */
-    lantern_status (*pairing_by_id)(void* user, lantern_str id, int64_t now, lantern_pairing_sink* sink,
-        lantern_error* error);
+    lantern_status (*pairing_by_id)(
+        void* user, lantern_str id, int64_t now, lantern_pairing_sink* sink, lantern_error* error);
     /* Keeps an invitation. */
-    lantern_status (*add_invitation)(void* user, const lantern_invitation_info* invitation, lantern_error* error);
+    lantern_status (*add_invitation)(
+        void* user, const lantern_invitation_info* invitation, lantern_error* error);
     /* The invitations that can still be redeemed at `now`, oldest first. */
-    lantern_status (*invitations)(void* user, int64_t now, lantern_invitation_sink* sink, lantern_error* error);
+    lantern_status (*invitations)(
+        void* user, int64_t now, lantern_invitation_sink* sink, lantern_error* error);
     /* Revokes an invitation; `*found` is false when there is none. */
     lantern_status (*revoke_invitation)(void* user, lantern_str id, bool* found, lantern_error* error);
     /* Counts one more device on the invitation of that code (as a user typed it) and adds it as it
      * is then; nothing when it is unknown, expired, revoked or used up. Atomic: devices redeeming at
      * once never get past `devices` (L-5.5-2). */
-    lantern_status (*redeem_invitation)(void* user, lantern_str code, int64_t now, lantern_invitation_sink* sink,
-        lantern_error* error);
+    lantern_status (*redeem_invitation)(
+        void* user, lantern_str code, int64_t now, lantern_invitation_sink* sink, lantern_error* error);
     void (*release)(void* user);
 } lantern_account_callbacks;
 typedef struct lantern_account_store lantern_account_store;
@@ -2549,8 +2557,8 @@ LANTERN_API lantern_status lantern_account_store_create_memory(
 LANTERN_API void lantern_account_store_free(lantern_account_store* store);
 /* A new account of a memory store (USAGE for a name that is not § 5.7's, a scope that is not
  * § 4.2's, a name already taken, or a store of callbacks). `created`: Unix seconds. */
-LANTERN_API lantern_status lantern_account_store_add_account(lantern_account_store* store,
-    const lantern_account_info* account, lantern_error* error);
+LANTERN_API lantern_status lantern_account_store_add_account(
+    lantern_account_store* store, const lantern_account_info* account, lantern_error* error);
 /* A token this store did not issue (a demo's, one moved from another store) to an account of a
  * memory store, kept as its hash; `key` (32 bytes) binds it to a device key (§ 5.4), NULL: not
  * bound. `expires`: NULL for a token until it is revoked. The device's id comes from the hash. */
@@ -2701,15 +2709,16 @@ LANTERN_API const char* lantern_server_status_text(uint16_t status);
  * without one. */
 typedef struct lantern_waiting_pairing lantern_waiting_pairing;
 /* LANTERN_ABSENT when nothing waits under that code. */
-LANTERN_API lantern_status lantern_server_waiting_pairing(const lantern_server* server, lantern_str code,
-    lantern_waiting_pairing** out, lantern_error* error);
+LANTERN_API lantern_status lantern_server_waiting_pairing(
+    const lantern_server* server, lantern_str code, lantern_waiting_pairing** out, lantern_error* error);
 LANTERN_API void lantern_waiting_pairing_free(lantern_waiting_pairing* pairing);
 LANTERN_API lantern_str lantern_waiting_pairing_get_code(const lantern_waiting_pairing* pairing);
 /* The device's name, as it asked. */
 LANTERN_API lantern_str lantern_waiting_pairing_get_device(const lantern_waiting_pairing* pairing);
 /* The scopes it asks for, known ones only. */
 LANTERN_API size_t lantern_waiting_pairing_get_scope_count(const lantern_waiting_pairing* pairing);
-LANTERN_API lantern_str lantern_waiting_pairing_get_scope_at(const lantern_waiting_pairing* pairing, size_t index);
+LANTERN_API lantern_str lantern_waiting_pairing_get_scope_at(
+    const lantern_waiting_pairing* pairing, size_t index);
 /* Whether the token will be bound to a device key (§ 5.4). */
 LANTERN_API bool lantern_waiting_pairing_get_bound(const lantern_waiting_pairing* pairing);
 /* Approves it for the account `account`: the scopes it asked for (those of

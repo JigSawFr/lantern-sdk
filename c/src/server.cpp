@@ -559,7 +559,8 @@ LANTERN_API size_t lantern_waiting_pairing_get_scope_count(const lantern_waiting
     return pairing == nullptr ? 0 : pairing->pairing.scopes.size();
 }
 
-LANTERN_API lantern_str lantern_waiting_pairing_get_scope_at(const lantern_waiting_pairing* pairing, size_t index)
+LANTERN_API lantern_str lantern_waiting_pairing_get_scope_at(
+    const lantern_waiting_pairing* pairing, size_t index)
 {
     if (pairing == nullptr || index >= pairing->pairing.scopes.size())
         return empty_str();
@@ -577,8 +578,8 @@ LANTERN_API lantern_status lantern_server_approve_pairing(const lantern_server* 
 {
     if (granted != nullptr)
         *granted = nullptr;
-    if (server == nullptr || (code.size > 0 && code.data == nullptr) || (account.size > 0 && account.data == nullptr)
-        || (scope_count > 0 && scopes == nullptr))
+    if (server == nullptr || (code.size > 0 && code.data == nullptr)
+        || (account.size > 0 && account.data == nullptr) || (scope_count > 0 && scopes == nullptr))
         return usage(error, "server, code and account are required");
     const ScopedResource resource(allocator);
     if (!resource)
@@ -594,7 +595,8 @@ LANTERN_API lantern_status lantern_server_approve_pairing(const lantern_server* 
     const auto as_view = [](lantern_str value) {
         return value.data == nullptr ? std::string_view() : std::string_view(value.data, value.size);
     };
-    auto done = server->server.approve_pairing(as_view(code), as_view(account), wanted, lantern::Allocator(resource.get()));
+    auto done = server->server.approve_pairing(
+        as_view(code), as_view(account), wanted, lantern::Allocator(resource.get()));
     if (!done)
         return fail(error, done.error());
     if (!*done)
@@ -613,7 +615,8 @@ LANTERN_API lantern_status lantern_server_refuse_pairing(
 {
     if (server == nullptr || (code.size > 0 && code.data == nullptr))
         return usage(error, "server and code are required");
-    auto done = server->server.refuse_pairing(std::string_view(code.data == nullptr ? "" : code.data, code.size));
+    auto done
+        = server->server.refuse_pairing(std::string_view(code.data == nullptr ? "" : code.data, code.size));
     if (!done)
         return fail(error, done.error());
     ok(error);

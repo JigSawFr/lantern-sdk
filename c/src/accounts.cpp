@@ -187,15 +187,15 @@ struct PairingView
         info.interval = pairing.interval;
         switch (pairing.state)
         {
-        case lantern::PendingPairing::State::waiting:
-            info.state = LANTERN_PAIRING_WAITING;
-            break;
-        case lantern::PendingPairing::State::approved:
-            info.state = LANTERN_PAIRING_APPROVED;
-            break;
-        case lantern::PendingPairing::State::refused:
-            info.state = LANTERN_PAIRING_REFUSED;
-            break;
+            case lantern::PendingPairing::State::waiting:
+                info.state = LANTERN_PAIRING_WAITING;
+                break;
+            case lantern::PendingPairing::State::approved:
+                info.state = LANTERN_PAIRING_APPROVED;
+                break;
+            case lantern::PendingPairing::State::refused:
+                info.state = LANTERN_PAIRING_REFUSED;
+                break;
         }
         info.user          = pairing.user.c_str();
         info.granted       = granted.data();
@@ -221,7 +221,8 @@ struct PairingView
 
 // The app's callbacks, as the C++ library's store.
 // NOLINTNEXTLINE(misc-multiple-inheritance): the interface is the library's, the holder the callbacks' own
-class CallbackAccountStore final : public lantern::AccountStore, public CallbackHolder<lantern_account_callbacks>
+class CallbackAccountStore final : public lantern::AccountStore,
+                                   public CallbackHolder<lantern_account_callbacks>
 {
   public:
     using CallbackHolder::CallbackHolder;
@@ -248,8 +249,9 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
     {
         Vector<lantern::PairedDevice> found(allocator);
         lantern_device_sink sink { &found, true };
-        lantern_error error         = fresh_error();
-        const lantern_status status = callbacks().device_of(callbacks().user, token_hash.data(), now, &sink, &error);
+        lantern_error error = fresh_error();
+        const lantern_status status
+            = callbacks().device_of(callbacks().user, token_hash.data(), now, &sink, &error);
         if (auto failed = problem(status, error, "the device of a token"))
             return std::unexpected(*failed);
         if (found.empty())
@@ -261,8 +263,9 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
         const lantern::PairedDevice& device, const lantern::Digest& token_hash) override
     {
         const DeviceView given(device, resource());
-        lantern_error error         = fresh_error();
-        const lantern_status status = callbacks().add_device(callbacks().user, &given.info, token_hash.data(), &error);
+        lantern_error error = fresh_error();
+        const lantern_status status
+            = callbacks().add_device(callbacks().user, &given.info, token_hash.data(), &error);
         if (auto failed = problem(status, error, "keeping a device"))
             return std::unexpected(*failed);
         return {};
@@ -291,14 +294,15 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
             return std::unexpected(*failed);
         switch (result)
         {
-        case LANTERN_PAIRING_ADDED:
-            return lantern::PairingAdded::added;
-        case LANTERN_PAIRING_FULL:
-            return lantern::PairingAdded::full;
-        case LANTERN_PAIRING_CODE_TAKEN:
-            return lantern::PairingAdded::code_taken;
-        default:
-            return lantern::fail(lantern::Category::storage, "the app's store gave an unknown answer to add_pairing");
+            case LANTERN_PAIRING_ADDED:
+                return lantern::PairingAdded::added;
+            case LANTERN_PAIRING_FULL:
+                return lantern::PairingAdded::full;
+            case LANTERN_PAIRING_CODE_TAKEN:
+                return lantern::PairingAdded::code_taken;
+            default:
+                return lantern::fail(
+                    lantern::Category::storage, "the app's store gave an unknown answer to add_pairing");
         }
     }
 
@@ -340,10 +344,11 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
 
     [[nodiscard]] lantern::Result<bool> refuse_pairing(std::string_view poll, std::int64_t now) override
     {
-        const String given          = terminated(poll);
-        bool done                   = false;
-        lantern_error error         = fresh_error();
-        const lantern_status status = callbacks().refuse_pairing(callbacks().user, view(given), now, &done, &error);
+        const String given  = terminated(poll);
+        bool done           = false;
+        lantern_error error = fresh_error();
+        const lantern_status status
+            = callbacks().refuse_pairing(callbacks().user, view(given), now, &done, &error);
         if (auto failed = problem(status, error, "refusing a pairing"))
             return std::unexpected(*failed);
         return done;
@@ -354,9 +359,10 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
     {
         lantern::PairingPoll found(allocator);
         lantern_pairing_poll_sink sink { &found, false };
-        const String given          = terminated(poll);
-        lantern_error error         = fresh_error();
-        const lantern_status status = callbacks().poll_pairing(callbacks().user, view(given), now, &sink, &error);
+        const String given  = terminated(poll);
+        lantern_error error = fresh_error();
+        const lantern_status status
+            = callbacks().poll_pairing(callbacks().user, view(given), now, &sink, &error);
         if (auto failed = problem(status, error, "polling a pairing"))
             return std::unexpected(*failed);
         // A store that said nothing found nothing: the pairing is gone
@@ -375,7 +381,8 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
         return {};
     }
 
-    [[nodiscard]] lantern::Result<Vector<lantern::StoredAccount>> accounts(const Allocator& allocator) override
+    [[nodiscard]] lantern::Result<Vector<lantern::StoredAccount>> accounts(
+        const Allocator& allocator) override
     {
         Vector<lantern::StoredAccount> found(allocator);
         lantern_account_sink sink { &found, false };
@@ -390,13 +397,13 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
     {
         const Vector<const char*> scopes = pointers_of(account.scopes, resource());
         lantern_account_info given {};
-        given.struct_size = sizeof(given);
-        given.name        = account.name.c_str();
-        given.scopes      = scopes.data();
-        given.scope_count = scopes.size();
-        given.frozen      = account.frozen;
-        given.created     = account.created;
-        bool created      = false;
+        given.struct_size           = sizeof(given);
+        given.name                  = account.name.c_str();
+        given.scopes                = scopes.data();
+        given.scope_count           = scopes.size();
+        given.frozen                = account.frozen;
+        given.created               = account.created;
+        bool created                = false;
         lantern_error error         = fresh_error();
         const lantern_status status = callbacks().create_account(callbacks().user, &given, &created, &error);
         if (auto failed = problem(status, error, "keeping an account"))
@@ -408,12 +415,13 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
         std::string_view name, std::optional<bool> frozen, const Vector<String>* scopes) override
     {
         const String given                = terminated(name);
-        const Vector<const char*> pointed = scopes != nullptr ? pointers_of(*scopes, resource()) : Vector<const char*> { Allocator(resource()) };
+        const Vector<const char*> pointed = scopes != nullptr ? pointers_of(*scopes, resource())
+                                                              : Vector<const char*> { Allocator(resource()) };
         bool found                        = false;
         lantern_error error               = fresh_error();
         const lantern_status status       = callbacks().change_account(callbacks().user, view(given),
-            frozen.has_value(), frozen.value_or(false), scopes != nullptr ? pointed.data() : nullptr, pointed.size(),
-            &found, &error);
+                  frozen.has_value(), frozen.value_or(false), scopes != nullptr ? pointed.data() : nullptr,
+                  pointed.size(), &found, &error);
         if (auto failed = problem(status, error, "changing an account"))
             return std::unexpected(*failed);
         return found;
@@ -464,7 +472,7 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
         given.used        = invitation.used;
         if (invitation.rating_cap)
         {
-            cap             = cap_to_c(*invitation.rating_cap);
+            cap              = cap_to_c(*invitation.rating_cap);
             given.rating_cap = &cap;
         }
         given.note                  = invitation.note.c_str();
@@ -498,9 +506,10 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
     {
         Vector<lantern::StoredInvitation> found(allocator);
         lantern_invitation_sink sink { &found, true };
-        const String given          = terminated(code);
-        lantern_error error         = fresh_error();
-        const lantern_status status = callbacks().redeem_invitation(callbacks().user, view(given), now, &sink, &error);
+        const String given  = terminated(code);
+        lantern_error error = fresh_error();
+        const lantern_status status
+            = callbacks().redeem_invitation(callbacks().user, view(given), now, &sink, &error);
         if (auto failed = problem(status, error, "redeeming an invitation"))
             return std::unexpected(*failed);
         if (found.empty())
@@ -509,10 +518,14 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
     }
 
   private:
-    [[nodiscard]] String terminated(std::string_view value) const { return String(value, Allocator(resource())); }
+    [[nodiscard]] String terminated(std::string_view value) const
+    {
+        return String(value, Allocator(resource()));
+    }
 
     // What a callback that failed made of it (the request becomes a 500), or nothing.
-    static std::optional<lantern::Error> problem(lantern_status status, const lantern_error& error, const char* what)
+    static std::optional<lantern::Error> problem(
+        lantern_status status, const lantern_error& error, const char* what)
     {
         if (status == LANTERN_OK)
             return std::nullopt;
@@ -551,8 +564,7 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
         return std::optional<lantern::PendingPairing>(std::move(found.front()));
     }
 
-    template <class Call>
-    lantern::Result<bool> flag(Call call, std::string_view key, const char* what)
+    template <class Call> lantern::Result<bool> flag(Call call, std::string_view key, const char* what)
     {
         const String given          = terminated(key);
         bool found                  = false;
@@ -567,9 +579,9 @@ class CallbackAccountStore final : public lantern::AccountStore, public Callback
 bool complete(const lantern_account_callbacks& c) noexcept
 {
     const bool core = c.account != nullptr && c.device_of != nullptr && c.add_device != nullptr
-        && c.devices != nullptr && c.revoke_device != nullptr && c.add_pairing != nullptr && c.pairing != nullptr
-        && c.pairing_by_code != nullptr && c.approve_pairing != nullptr && c.refuse_pairing != nullptr
-        && c.poll_pairing != nullptr && c.forget_user != nullptr;
+        && c.devices != nullptr && c.revoke_device != nullptr && c.add_pairing != nullptr
+        && c.pairing != nullptr && c.pairing_by_code != nullptr && c.approve_pairing != nullptr
+        && c.refuse_pairing != nullptr && c.poll_pairing != nullptr && c.forget_user != nullptr;
     const std::array<bool, 11> admin { c.accounts != nullptr, c.create_account != nullptr,
         c.change_account != nullptr, c.delete_account != nullptr, c.all_devices != nullptr,
         c.waiting_pairings != nullptr, c.pairing_by_id != nullptr, c.add_invitation != nullptr,
@@ -590,7 +602,8 @@ lantern_account_store* give_store(Resource* resource, Impl* impl, lantern::Memor
 } // namespace
 
 // NOLINTBEGIN(readability-identifier-naming,misc-use-internal-linkage)
-LANTERN_API lantern_status lantern_account_sink_add(lantern_account_sink* sink, const lantern_account_info* account)
+LANTERN_API lantern_status lantern_account_sink_add(
+    lantern_account_sink* sink, const lantern_account_info* account)
 {
     if (sink == nullptr || account == nullptr || (sink->single && !sink->out->empty()))
         return LANTERN_ERROR_USAGE;
@@ -607,7 +620,8 @@ LANTERN_API lantern_status lantern_account_sink_add(lantern_account_sink* sink, 
     return LANTERN_OK;
 }
 
-LANTERN_API lantern_status lantern_device_sink_add(lantern_device_sink* sink, const lantern_device_info* device)
+LANTERN_API lantern_status lantern_device_sink_add(
+    lantern_device_sink* sink, const lantern_device_info* device)
 {
     if (sink == nullptr || device == nullptr || (sink->single && !sink->out->empty()))
         return LANTERN_ERROR_USAGE;
@@ -635,7 +649,8 @@ LANTERN_API lantern_status lantern_device_sink_add(lantern_device_sink* sink, co
     return LANTERN_OK;
 }
 
-LANTERN_API lantern_status lantern_pairing_sink_add(lantern_pairing_sink* sink, const lantern_pairing_info* pairing)
+LANTERN_API lantern_status lantern_pairing_sink_add(
+    lantern_pairing_sink* sink, const lantern_pairing_info* pairing)
 {
     if (sink == nullptr || pairing == nullptr || (sink->single && !sink->out->empty()))
         return LANTERN_ERROR_USAGE;
@@ -661,17 +676,17 @@ LANTERN_API lantern_status lantern_pairing_sink_add(lantern_pairing_sink* sink, 
     out.interval = given.interval;
     switch (given.state)
     {
-    case LANTERN_PAIRING_WAITING:
-        out.state = lantern::PendingPairing::State::waiting;
-        break;
-    case LANTERN_PAIRING_APPROVED:
-        out.state = lantern::PendingPairing::State::approved;
-        break;
-    case LANTERN_PAIRING_REFUSED:
-        out.state = lantern::PendingPairing::State::refused;
-        break;
-    default:
-        return LANTERN_ERROR_USAGE;
+        case LANTERN_PAIRING_WAITING:
+            out.state = lantern::PendingPairing::State::waiting;
+            break;
+        case LANTERN_PAIRING_APPROVED:
+            out.state = lantern::PendingPairing::State::approved;
+            break;
+        case LANTERN_PAIRING_REFUSED:
+            out.state = lantern::PendingPairing::State::refused;
+            break;
+        default:
+            return LANTERN_ERROR_USAGE;
     }
     out.user.assign(text(given.user));
     out.granted = scopes_of(given.granted, given.granted_count, allocator);
@@ -709,7 +724,8 @@ LANTERN_API lantern_status lantern_invitation_sink_add(
     return LANTERN_OK;
 }
 
-LANTERN_API lantern_status lantern_pairing_poll_sink_set(lantern_pairing_poll_sink* sink, const lantern_pairing_poll_info* poll)
+LANTERN_API lantern_status lantern_pairing_poll_sink_set(
+    lantern_pairing_poll_sink* sink, const lantern_pairing_poll_info* poll)
 {
     if (sink == nullptr || poll == nullptr || sink->set)
         return LANTERN_ERROR_USAGE;
@@ -719,23 +735,23 @@ LANTERN_API lantern_status lantern_pairing_poll_sink_set(lantern_pairing_poll_si
     const Allocator allocator = sink->out->token.get_allocator();
     switch (given.kind)
     {
-    case LANTERN_PAIRING_POLL_UNKNOWN:
-        sink->out->kind = lantern::PairingPoll::Kind::unknown;
-        break;
-    case LANTERN_PAIRING_POLL_REFUSED:
-        sink->out->kind = lantern::PairingPoll::Kind::refused;
-        break;
-    case LANTERN_PAIRING_POLL_TOO_SOON:
-        sink->out->kind = lantern::PairingPoll::Kind::too_soon;
-        break;
-    case LANTERN_PAIRING_POLL_PENDING:
-        sink->out->kind = lantern::PairingPoll::Kind::waiting;
-        break;
-    case LANTERN_PAIRING_POLL_APPROVED:
-        sink->out->kind = lantern::PairingPoll::Kind::approved;
-        break;
-    default:
-        return LANTERN_ERROR_USAGE;
+        case LANTERN_PAIRING_POLL_UNKNOWN:
+            sink->out->kind = lantern::PairingPoll::Kind::unknown;
+            break;
+        case LANTERN_PAIRING_POLL_REFUSED:
+            sink->out->kind = lantern::PairingPoll::Kind::refused;
+            break;
+        case LANTERN_PAIRING_POLL_TOO_SOON:
+            sink->out->kind = lantern::PairingPoll::Kind::too_soon;
+            break;
+        case LANTERN_PAIRING_POLL_PENDING:
+            sink->out->kind = lantern::PairingPoll::Kind::waiting;
+            break;
+        case LANTERN_PAIRING_POLL_APPROVED:
+            sink->out->kind = lantern::PairingPoll::Kind::approved;
+            break;
+        default:
+            return LANTERN_ERROR_USAGE;
     }
     sink->out->retry_after = given.retry_after;
     sink->out->token.assign(text(given.token));
@@ -794,7 +810,8 @@ LANTERN_API lantern_status lantern_account_store_add_account(
     if (store == nullptr || account == nullptr)
         return usage(error, "store and account are required");
     if (store->memory == nullptr)
-        return usage(error, "only a store made by lantern_account_store_create_memory() takes accounts this way");
+        return usage(
+            error, "only a store made by lantern_account_store_create_memory() takes accounts this way");
     const lantern_account_info given = copy_struct(account);
     if (given.name == nullptr || !scopes_ok(given.scopes, given.scope_count))
         return usage(error, "the account has no name, or a scope is NULL");
@@ -803,8 +820,8 @@ LANTERN_API lantern_status lantern_account_store_add_account(
         return usage(error, "an account holds at most the eight scopes of § 4.2");
     for (std::size_t i = 0; i < given.scope_count; ++i)
         scopes[i] = given.scopes[i];
-    auto added = store->memory->add_account(
-        given.name, std::span<const std::string_view>(scopes.data(), given.scope_count), given.frozen, given.created);
+    auto added = store->memory->add_account(given.name,
+        std::span<const std::string_view>(scopes.data(), given.scope_count), given.frozen, given.created);
     if (!added)
         return fail(error, added.error());
     return ok(error);
@@ -817,9 +834,11 @@ LANTERN_API lantern_status lantern_account_store_add_token(lantern_account_store
     if (store == nullptr)
         return usage(error, "store is NULL");
     if (store->memory == nullptr)
-        return usage(error, "only a store made by lantern_account_store_create_memory() takes tokens this way");
+        return usage(
+            error, "only a store made by lantern_account_store_create_memory() takes tokens this way");
     if (!scopes_ok(scopes, scope_count) || scope_count > 8 || (token.size > 0 && token.data == nullptr)
-        || (account.size > 0 && account.data == nullptr) || (device_name.size > 0 && device_name.data == nullptr))
+        || (account.size > 0 && account.data == nullptr)
+        || (device_name.size > 0 && device_name.data == nullptr))
         return usage(error, "a string is NULL, or there are more than eight scopes");
     std::array<std::string_view, 8> named {};
     for (std::size_t i = 0; i < scope_count; ++i)

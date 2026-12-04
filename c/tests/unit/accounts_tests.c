@@ -34,7 +34,8 @@ static lantern_status library_apps(
     return LANTERN_OK;
 }
 
-static lantern_status library_file(void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error)
+static lantern_status library_file(
+    void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error)
 {
     (void)user;
     (void)name;
@@ -82,7 +83,8 @@ typedef struct store_state
     bool has_key;
 } store_state;
 
-static lantern_status store_account(void* user, lantern_str name, lantern_account_sink* sink, lantern_error* error)
+static lantern_status store_account(
+    void* user, lantern_str name, lantern_account_sink* sink, lantern_error* error)
 {
     store_state* state = user;
     ++state->account_calls;
@@ -125,8 +127,8 @@ static lantern_status store_device_of(
     return lantern_device_sink_add(sink, &device);
 }
 
-static lantern_status store_add_device(void* user, const lantern_device_info* device,
-    const uint8_t token_sha256[32], lantern_error* error)
+static lantern_status store_add_device(
+    void* user, const lantern_device_info* device, const uint8_t token_sha256[32], lantern_error* error)
 {
     (void)user;
     (void)device;
@@ -304,19 +306,24 @@ static bool rig_open(rig* r, rig_kind kind)
     callbacks.platforms                       = library_platforms;
     callbacks.apps                            = library_apps;
     callbacks.file                            = library_file;
-    if (!CHECK_CALL(lantern_random_create(&random_callbacks, &r->allocator, &r->random, &error), LANTERN_OK, &error)
-        || !CHECK_CALL(lantern_clock_create(&clock_callbacks, &r->allocator, &r->clock, &error), LANTERN_OK, &error)
-        || !CHECK_CALL(lantern_library_create(&callbacks, &r->allocator, &r->library, &error), LANTERN_OK, &error))
+    if (!CHECK_CALL(
+            lantern_random_create(&random_callbacks, &r->allocator, &r->random, &error), LANTERN_OK, &error)
+        || !CHECK_CALL(
+            lantern_clock_create(&clock_callbacks, &r->allocator, &r->clock, &error), LANTERN_OK, &error)
+        || !CHECK_CALL(
+            lantern_library_create(&callbacks, &r->allocator, &r->library, &error), LANTERN_OK, &error))
         return false;
     if (kind.memory)
     {
-        if (!CHECK_CALL(lantern_account_store_create_memory(&r->allocator, &r->accounts, &error), LANTERN_OK, &error))
+        if (!CHECK_CALL(
+                lantern_account_store_create_memory(&r->allocator, &r->accounts, &error), LANTERN_OK, &error))
             return false;
     }
     else
     {
         const lantern_account_callbacks store = store_callbacks(&r->state);
-        if (!CHECK_CALL(lantern_account_store_create(&store, &r->allocator, &r->accounts, &error), LANTERN_OK, &error))
+        if (!CHECK_CALL(lantern_account_store_create(&store, &r->allocator, &r->accounts, &error), LANTERN_OK,
+                &error))
             return false;
     }
     static const char* const origins[] = { "https://app.example.org" };
@@ -397,7 +404,8 @@ static bool body_has(const lantern_server_response* response, const char* part)
 }
 
 /* The status of a request, 0 when it could not be made */
-static unsigned status_of(const rig* r, const char* method, const char* target, const char* token, const char* body)
+static unsigned status_of(
+    const rig* r, const char* method, const char* target, const char* token, const char* body)
 {
     lantern_server_response* response = NULL;
     if (ask(r, method, target, token, body, &response) != LANTERN_OK)
@@ -428,9 +436,9 @@ static bool member_of(const lantern_server_response* response, const char* key, 
 
 static void a_memory_store_takes_accounts(void)
 {
-    counting_allocator counter  = { 0, 0, 0 };
-    lantern_allocator allocator = counting_allocator_make(&counter);
-    lantern_error error         = LANTERN_INIT(lantern_error);
+    counting_allocator counter   = { 0, 0, 0 };
+    lantern_allocator allocator  = counting_allocator_make(&counter);
+    lantern_error error          = LANTERN_INIT(lantern_error);
     lantern_account_store* store = NULL;
     REQUIRE_CALL(lantern_account_store_create_memory(&allocator, &store, &error), LANTERN_OK, &error);
     static const char* const scopes[] = { "library", "saves" };
@@ -455,7 +463,8 @@ static void a_memory_store_takes_accounts(void)
     const lantern_str token = { "et_mira", 7 };
     const lantern_str owner = { "mira", 4 };
     const lantern_str named = { "Mira's phone", 12 };
-    CHECK_CALL(lantern_account_store_add_token(store, token, owner, named, scopes, 2, NULL, 1789000000, NULL, &error),
+    CHECK_CALL(lantern_account_store_add_token(
+                   store, token, owner, named, scopes, 2, NULL, 1789000000, NULL, &error),
         LANTERN_OK, &error);
     CHECK_STATUS(lantern_account_store_add_token(NULL, token, owner, named, scopes, 2, NULL, 0, NULL, &error),
         LANTERN_ERROR_USAGE);
@@ -469,7 +478,8 @@ static void a_memory_store_takes_accounts(void)
     const lantern_account_callbacks callbacks = store_callbacks(&state);
     REQUIRE_CALL(lantern_account_store_create(&callbacks, &allocator, &store, &error), LANTERN_OK, &error);
     CHECK_STATUS(lantern_account_store_add_account(store, &mira, &error), LANTERN_ERROR_USAGE);
-    CHECK_STATUS(lantern_account_store_add_token(store, token, owner, named, scopes, 2, NULL, 0, NULL, &error),
+    CHECK_STATUS(
+        lantern_account_store_add_token(store, token, owner, named, scopes, 2, NULL, 0, NULL, &error),
         LANTERN_ERROR_USAGE);
     lantern_account_store_free(store);
     CHECK(state.released == 1);
@@ -498,18 +508,18 @@ static void tokens_are_the_accounts_to_read(void)
 {
     rig r;
     REQUIRE(rig_open(&r, (rig_kind) { .memory = true }));
-    lantern_error error               = LANTERN_INIT(lantern_error);
+    lantern_error error                = LANTERN_INIT(lantern_error);
     static const char* const library[] = { "library" };
-    lantern_account_info noor         = LANTERN_INIT(lantern_account_info);
-    noor.name                         = "noor";
-    noor.scopes                       = library;
-    noor.scope_count                  = 1;
+    lantern_account_info noor          = LANTERN_INIT(lantern_account_info);
+    noor.name                          = "noor";
+    noor.scopes                        = library;
+    noor.scope_count                   = 1;
     REQUIRE_CALL(lantern_account_store_add_account(r.accounts, &noor, &error), LANTERN_OK, &error);
     const lantern_str token = { NOOR_TOKEN, sizeof(NOOR_TOKEN) - 1 };
     const lantern_str owner = { "noor", 4 };
     const lantern_str named = { "Noor's tablet", 13 };
-    REQUIRE_CALL(lantern_account_store_add_token(r.accounts, token, owner, named, library, 1, NULL, 1789000000, NULL,
-                     &error),
+    REQUIRE_CALL(lantern_account_store_add_token(
+                     r.accounts, token, owner, named, library, 1, NULL, 1789000000, NULL, &error),
         LANTERN_OK, &error);
     lantern_server_response* response = NULL;
     REQUIRE_STATUS(ask(&r, "GET", BASE "/v1", NOOR_TOKEN, NULL, &response), LANTERN_OK);
@@ -526,12 +536,12 @@ static void a_bound_token_needs_its_signature(void)
 {
     rig r;
     REQUIRE(rig_open(&r, (rig_kind) { .memory = true }));
-    lantern_error error               = LANTERN_INIT(lantern_error);
+    lantern_error error                = LANTERN_INIT(lantern_error);
     static const char* const library[] = { "library" };
-    lantern_account_info noor         = LANTERN_INIT(lantern_account_info);
-    noor.name                         = "noor";
-    noor.scopes                       = library;
-    noor.scope_count                  = 1;
+    lantern_account_info noor          = LANTERN_INIT(lantern_account_info);
+    noor.name                          = "noor";
+    noor.scopes                        = library;
+    noor.scope_count                   = 1;
     REQUIRE_CALL(lantern_account_store_add_account(r.accounts, &noor, &error), LANTERN_OK, &error);
     uint8_t seed[32];
     lantern_sha256((const uint8_t*)"Noor's fictional key", 20, seed);
@@ -543,12 +553,11 @@ static void a_bound_token_needs_its_signature(void)
     const lantern_str token = { BOUND_TOKEN, sizeof(BOUND_TOKEN) - 1 };
     const lantern_str owner = { "noor", 4 };
     const lantern_str named = { "Noor's console", 14 };
-    REQUIRE_CALL(lantern_account_store_add_token(r.accounts, token, owner, named, library, 1, public_key, 1789000000,
-                     NULL, &error),
+    REQUIRE_CALL(lantern_account_store_add_token(
+                     r.accounts, token, owner, named, library, 1, public_key, 1789000000, NULL, &error),
         LANTERN_OK, &error);
     lantern_server_response* response = NULL;
-    REQUIRE_STATUS(ask(&r, "GET", BASE "/v1/apps", BOUND_TOKEN, NULL, &response),
-        LANTERN_OK);
+    REQUIRE_STATUS(ask(&r, "GET", BASE "/v1/apps", BOUND_TOKEN, NULL, &response), LANTERN_OK);
     CHECK(lantern_server_response_status(response) == 401);
     CHECK(body_has(response, "signature_required"));
     lantern_server_response_free(response);
@@ -559,18 +568,18 @@ static void a_private_server_asks_for_a_token(void)
 {
     rig r;
     REQUIRE(rig_open(&r, (rig_kind) { .memory = true, .require_auth = true }));
-    lantern_error error               = LANTERN_INIT(lantern_error);
+    lantern_error error                = LANTERN_INIT(lantern_error);
     static const char* const library[] = { "library" };
-    lantern_account_info noor         = LANTERN_INIT(lantern_account_info);
-    noor.name                         = "noor";
-    noor.scopes                       = library;
-    noor.scope_count                  = 1;
+    lantern_account_info noor          = LANTERN_INIT(lantern_account_info);
+    noor.name                          = "noor";
+    noor.scopes                        = library;
+    noor.scope_count                   = 1;
     REQUIRE_CALL(lantern_account_store_add_account(r.accounts, &noor, &error), LANTERN_OK, &error);
     const lantern_str token = { NOOR_TOKEN, sizeof(NOOR_TOKEN) - 1 };
     const lantern_str owner = { "noor", 4 };
     const lantern_str named = { "Noor's tablet", 13 };
-    REQUIRE_CALL(lantern_account_store_add_token(r.accounts, token, owner, named, library, 1, NULL, 1789000000, NULL,
-                     &error),
+    REQUIRE_CALL(lantern_account_store_add_token(
+                     r.accounts, token, owner, named, library, 1, NULL, 1789000000, NULL, &error),
         LANTERN_OK, &error);
     CHECK(status_of(&r, "GET", BASE "/v1/apps", NULL, NULL) == 401);
     CHECK(status_of(&r, "GET", BASE "/v1/apps", NOOR_TOKEN, NULL) == 200);
@@ -584,12 +593,12 @@ static void a_pairing_is_approved_by_the_app(void)
 {
     rig r;
     REQUIRE(rig_open(&r, (rig_kind) { .memory = true }));
-    lantern_error error               = LANTERN_INIT(lantern_error);
+    lantern_error error                = LANTERN_INIT(lantern_error);
     static const char* const library[] = { "library" };
-    lantern_account_info noor         = LANTERN_INIT(lantern_account_info);
-    noor.name                         = "noor";
-    noor.scopes                       = library;
-    noor.scope_count                  = 1;
+    lantern_account_info noor          = LANTERN_INIT(lantern_account_info);
+    noor.name                          = "noor";
+    noor.scopes                        = library;
+    noor.scope_count                   = 1;
     REQUIRE_CALL(lantern_account_store_add_account(r.accounts, &noor, &error), LANTERN_OK, &error);
 
     lantern_server_response* response = NULL;
@@ -624,14 +633,17 @@ static void a_pairing_is_approved_by_the_app(void)
     CHECK(waiting == NULL);
 
     /* An account that does not exist cannot approve; nothing waiting under another code */
-    const lantern_str ghost = { "ghost", 5 };
-    const lantern_str owner = { "noor", 4 };
+    const lantern_str ghost  = { "ghost", 5 };
+    const lantern_str owner  = { "noor", 4 };
     lantern_strings* granted = NULL;
-    CHECK_STATUS(lantern_server_approve_pairing(r.server, given, ghost, NULL, 0, &r.allocator, &granted, &error),
+    CHECK_STATUS(
+        lantern_server_approve_pairing(r.server, given, ghost, NULL, 0, &r.allocator, &granted, &error),
         LANTERN_ERROR_USAGE);
-    CHECK_STATUS(lantern_server_approve_pairing(r.server, nothing, owner, NULL, 0, &r.allocator, &granted, &error),
+    CHECK_STATUS(
+        lantern_server_approve_pairing(r.server, nothing, owner, NULL, 0, &r.allocator, &granted, &error),
         LANTERN_ABSENT);
-    REQUIRE_CALL(lantern_server_approve_pairing(r.server, given, owner, NULL, 0, &r.allocator, &granted, &error),
+    REQUIRE_CALL(
+        lantern_server_approve_pairing(r.server, given, owner, NULL, 0, &r.allocator, &granted, &error),
         LANTERN_OK, &error);
     CHECK(lantern_strings_count(granted) == 1);
     CHECK(STR_EQ(lantern_strings_at(granted, 0), "library"));
@@ -694,7 +706,10 @@ static void the_app_s_store_keeps_the_pairings(void)
     rig r;
     REQUIRE(rig_open(&r, (rig_kind) { .memory = false }));
     lantern_server_response* response = NULL;
-    REQUIRE_STATUS(ask(&r, "POST", BASE "/v1/pairing", NULL, "{\"schema\":1,\"device\":\"Kim's phone\",\"scopes\":[\"library\",\"saves\"]}", &response), LANTERN_OK);
+    REQUIRE_STATUS(
+        ask(&r, "POST", BASE "/v1/pairing", NULL,
+            "{\"schema\":1,\"device\":\"Kim's phone\",\"scopes\":[\"library\",\"saves\"]}", &response),
+        LANTERN_OK);
     CHECK(lantern_server_response_status(response) == 200);
     lantern_server_response_free(response);
     CHECK(r.state.add_pairing_calls == 1);
@@ -752,9 +767,9 @@ static lantern_status admin_accounts(void* user, lantern_account_sink* sink, lan
 
 static void what_a_misuse_says(void)
 {
-    counting_allocator counter  = { 0, 0, 0 };
-    lantern_allocator allocator = counting_allocator_make(&counter);
-    lantern_error error         = LANTERN_INIT(lantern_error);
+    counting_allocator counter   = { 0, 0, 0 };
+    lantern_allocator allocator  = counting_allocator_make(&counter);
+    lantern_error error          = LANTERN_INIT(lantern_error);
     lantern_account_store* store = NULL;
     store_state state;
     memset(&state, 0, sizeof(state));
@@ -767,8 +782,8 @@ static void what_a_misuse_says(void)
     CHECK_STATUS(lantern_account_store_create(&callbacks, &allocator, &store, &error), LANTERN_ERROR_USAGE);
     CHECK(store == NULL);
     /* The administration callbacks: all or none */
-    callbacks               = store_callbacks(&state);
-    callbacks.accounts      = admin_accounts;
+    callbacks          = store_callbacks(&state);
+    callbacks.accounts = admin_accounts;
     CHECK_STATUS(lantern_account_store_create(&callbacks, &allocator, &store, &error), LANTERN_ERROR_USAGE);
     CHECK(store == NULL);
     CHECK(counter.live == 0);
@@ -781,20 +796,21 @@ static void what_a_misuse_says(void)
     CHECK_STATUS(lantern_pairing_poll_sink_set(NULL, NULL), LANTERN_ERROR_USAGE);
 
     /* A server asks for a token only when it can check one */
-    lantern_random_callbacks random_callbacks = LANTERN_INIT(lantern_random_callbacks);
-    random_callbacks.fill                     = fill_random;
-    lantern_clock_callbacks clock_callbacks   = LANTERN_INIT(lantern_clock_callbacks);
-    clock_callbacks.unix_seconds              = fixed_time;
+    lantern_random_callbacks random_callbacks   = LANTERN_INIT(lantern_random_callbacks);
+    random_callbacks.fill                       = fill_random;
+    lantern_clock_callbacks clock_callbacks     = LANTERN_INIT(lantern_clock_callbacks);
+    clock_callbacks.unix_seconds                = fixed_time;
     lantern_library_callbacks library_callbacks = LANTERN_INIT(lantern_library_callbacks);
     library_callbacks.platforms                 = library_platforms;
     library_callbacks.apps                      = library_apps;
     library_callbacks.file                      = library_file;
-    lantern_random* random   = NULL;
-    lantern_clock* clock     = NULL;
-    lantern_library* library = NULL;
+    lantern_random* random                      = NULL;
+    lantern_clock* clock                        = NULL;
+    lantern_library* library                    = NULL;
     REQUIRE_CALL(lantern_random_create(&random_callbacks, &allocator, &random, &error), LANTERN_OK, &error);
     REQUIRE_CALL(lantern_clock_create(&clock_callbacks, &allocator, &clock, &error), LANTERN_OK, &error);
-    REQUIRE_CALL(lantern_library_create(&library_callbacks, &allocator, &library, &error), LANTERN_OK, &error);
+    REQUIRE_CALL(
+        lantern_library_create(&library_callbacks, &allocator, &library, &error), LANTERN_OK, &error);
     lantern_server_options options = LANTERN_INIT(lantern_server_options);
     options.uid                    = "3d5c7e1a-0b2f-4c6d-9e8a-1f2b3c4d5e6f";
     options.name                   = "Frostline shelf";
@@ -810,11 +826,13 @@ static void what_a_misuse_says(void)
     CHECK(server == NULL);
     /* Without an account store, there is no approval page's side either */
     options.bound_only = false;
-    REQUIRE_CALL(lantern_server_create(&options, library, random, clock, &allocator, &server, &error), LANTERN_OK, &error);
-    const lantern_str code = { "ABCD-EFGH", 9 };
+    REQUIRE_CALL(lantern_server_create(&options, library, random, clock, &allocator, &server, &error),
+        LANTERN_OK, &error);
+    const lantern_str code           = { "ABCD-EFGH", 9 };
     lantern_waiting_pairing* waiting = NULL;
     CHECK_STATUS(lantern_server_waiting_pairing(server, code, &waiting, &error), LANTERN_ERROR_USAGE);
-    CHECK_STATUS(lantern_server_approve_pairing(server, code, code, NULL, 0, &allocator, NULL, &error), LANTERN_ERROR_USAGE);
+    CHECK_STATUS(lantern_server_approve_pairing(server, code, code, NULL, 0, &allocator, NULL, &error),
+        LANTERN_ERROR_USAGE);
     CHECK_STATUS(lantern_server_refuse_pairing(server, code, &error), LANTERN_ERROR_USAGE);
     lantern_server_free(server);
     lantern_library_free(library);
@@ -824,11 +842,14 @@ static void what_a_misuse_says(void)
 }
 
 const test_case accounts_tests[] = {
-    { "accounts: the library's store takes accounts and tokens, the app's does not", a_memory_store_takes_accounts },
-    { "accounts: a server with a store offers pairing and signatures", a_server_with_accounts_offers_pairing_and_signatures },
+    { "accounts: the library's store takes accounts and tokens, the app's does not",
+        a_memory_store_takes_accounts },
+    { "accounts: a server with a store offers pairing and signatures",
+        a_server_with_accounts_offers_pairing_and_signatures },
     { "accounts: a token is its account", tokens_are_the_accounts_to_read },
     { "accounts: a bound token is not taken without its signature", a_bound_token_needs_its_signature },
-    { "accounts: a private server asks for a token, not for the handshake", a_private_server_asks_for_a_token },
+    { "accounts: a private server asks for a token, not for the handshake",
+        a_private_server_asks_for_a_token },
     { "accounts: the app approves a pairing, once", a_pairing_is_approved_by_the_app },
     { "accounts: the app refuses a pairing", a_pairing_is_refused_by_the_app },
     { "accounts: the app's store knows the tokens", the_app_s_store_knows_the_tokens },
