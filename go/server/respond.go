@@ -22,6 +22,9 @@ const compressFrom = 512
 // setCaching sets Vary and Cache-Control of an answer to r (SPEC.md § 14).
 func setCaching(h http.Header, r *http.Request) {
 	h.Set("Vary", "Authorization, Lantern-Platform, Accept-Language")
+	if h.Get("Cache-Control") == "no-store" { // set before: a token or a code is never cached
+		return
+	}
 	if r.Header.Get("Authorization") != "" {
 		h.Set("Cache-Control", "private")
 	} else {
@@ -100,7 +103,7 @@ func (s *Server) writeJSON(w http.ResponseWriter, r *http.Request, status int, d
 		h.Set("Content-Encoding", "gzip")
 		tag += "-gzip"
 	}
-	if status == http.StatusOK && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+	if status == http.StatusOK && h.Get("Cache-Control") != "no-store" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		etag := `"` + tag + `"`
 		h.Set("ETag", etag)
 		if etagMatches(r.Header.Get("If-None-Match"), etag) {

@@ -167,10 +167,10 @@ jobs:
           activate-environment: true
       - name: Install the suite's requirements
         run: uv pip install -r ../spec/tools/requirements.txt
-      - name: The suite, anonymously, over the demo library (a library served to everyone, LAN discovery and DNS-SD answered)
+      - name: The suite, over the demo library, anonymously (a library served to everyone, LAN discovery and DNS-SD answered), then as a private server that pairs (a device's token bound to its key, every request signed) and as a public one that pairs
         env:
           LANTERN_PYTHON: python
-        run: go test -race -count=1 -run '^TestConformance$' -v ./server | tee "$RUNNER_TEMP/conformance.txt"
+        run: go test -race -count=1 -run '^TestConformance' -v ./server | tee "$RUNNER_TEMP/conformance.txt"
       - name: The levels reached
         run: grep -A1 'Levels reached' "$RUNNER_TEMP/conformance.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: The demo server, as a program, answers the suite from outside
@@ -189,6 +189,27 @@ jobs:
             --discover 127.0.0.1 --dns-sd 127.0.0.1:5353 | tee "$RUNNER_TEMP/demo.txt"
           kill "$pid"
           grep -q '^Levels reached .*: Lantern Core$' "$RUNNER_TEMP/demo.txt"
+      - name: The demo server with accounts, as a program, answers the suite with a token bound to its key
+        env:
+          LANTERN_PYTHON: python
+        run: |
+          set -o pipefail
+          go build -o "$RUNNER_TEMP/lantern-demo" ./cmd/lantern-demo
+          for mode in private public; do
+            extra=""
+            [ "$mode" = public ] && extra="-public"
+            "$RUNNER_TEMP/lantern-demo" -addr 127.0.0.1:8091 -accounts $extra -token-file "$RUNNER_TEMP/token" -key-file "$RUNNER_TEMP/key" &
+            pid=$!
+            for _ in $(seq 50); do
+              curl -fsS http://127.0.0.1:8091/.well-known/lantern >/dev/null && break
+              sleep 0.2
+            done
+            python ../spec/conformance/run.py http://127.0.0.1:8091/ --origin https://app.example.org \
+              --token "$(cat "$RUNNER_TEMP/token")" --key "$RUNNER_TEMP/key" | tee "$RUNNER_TEMP/demo-$mode.txt"
+            kill "$pid"; wait "$pid" || true
+            grep -q '^Levels reached .*: Lantern Core$' "$RUNNER_TEMP/demo-$mode.txt"
+            grep -q '^PASS .*signatures.replayed' "$RUNNER_TEMP/demo-$mode.txt"
+          done
 
   cross:
     name: it compiles for the platforms servers run on

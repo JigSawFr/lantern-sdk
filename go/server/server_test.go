@@ -38,6 +38,7 @@ type fixture struct {
 	s   *server.Server
 	lib *server.MemoryLibrary
 	ts  *httptest.Server
+	clk *clock // the clock the server reads, when the test moves it
 }
 
 func newFixture(t *testing.T, opts server.Options) *fixture {
