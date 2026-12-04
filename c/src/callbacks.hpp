@@ -22,6 +22,7 @@
 #include <lantern/homebrew.hpp>
 #include <lantern/http_signature.hpp>
 #include <lantern/pinning.hpp>
+#include <lantern/static_export.hpp>
 #include <lantern/static_library.hpp>
 #include <lantern/tls.hpp>
 #include <lantern/transport.hpp>
@@ -320,3 +321,22 @@ struct lantern_static_library
     lantern_c::Resource* memory {}; // the box's, which holds its reference
     lantern::StaticLibrary library;
 };
+
+// Where a static library is written: the app's callbacks.
+struct lantern_static_sink final : lantern::StaticSink, CallbackHolder<lantern_static_sink_callbacks>
+{
+    using CallbackHolder::CallbackHolder;
+    [[nodiscard]] lantern::Result<std::optional<lantern::String>> read_handshake(
+        const lantern::Allocator& allocator) override;
+    [[nodiscard]] lantern::Result<bool> has_tree() override;
+    [[nodiscard]] lantern::Result<void> remove_tree() override;
+    [[nodiscard]] lantern::Result<void> begin(std::string_view path) override;
+    [[nodiscard]] lantern::Result<void> append(std::span<const std::byte> bytes) override;
+    [[nodiscard]] lantern::Result<void> end(bool keep) override;
+};
+
+namespace lantern_c
+{
+// The C++ Library behind a lantern_library (server.cpp).
+[[nodiscard]] lantern::Library& library_of(lantern_library* library) noexcept;
+} // namespace lantern_c

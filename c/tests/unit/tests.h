@@ -26,5 +26,7 @@ extern const test_case v09_tests[];
 extern const size_t v09_test_count;
 extern const test_case server_tests[];
 extern const size_t server_test_count;
+extern const test_case static_export_tests[];
+extern const size_t static_export_test_count;
 
 #endif

@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 8
+#define LANTERN_C_API_VERSION 9
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2406,6 +2406,106 @@ LANTERN_API lantern_status lantern_server_response_read_file(lantern_server_resp
     uint64_t position, uint8_t* out, size_t size, size_t* read, lantern_error* error);
 /* "OK", "Not Found"…: the reason phrase of a status. */
 LANTERN_API const char* lantern_server_status_text(uint16_t status);
+
+/* ------------------------------------------ Writing a static library (§ 21) */
+
+/* A library of callbacks (lantern_library_create()) written as a static
+ * library: lantern.json and v1/, for a web host's folder, a USB key or an SD
+ * card, with no server at all. The documents are those a server answers
+ * (the apps sorted by name as § 2.3 compares names, then by id; pages whose
+ * cursors are fixed; every package by its SHA-256 at
+ * v1/blobs/sha256/<hex>, its chunk index at v1/chunks/sha256/<hex>.json), the
+ * same bytes as the C++ library's export and the other languages' for the
+ * same library, but for `generated`. A package is copied as it is and
+ * checked again once copied (§ 6.6): one that is not the file of its
+ * SHA-256 is never left in the library. An export replaces the lantern.json
+ * and v1/ of an earlier one and nothing else of the folder; v1/ is written
+ * whole, lantern.json last. It writes nothing over a lantern.json of a
+ * newer schema (§ 3.2: UNSUPPORTED), nor beside a v1/ no earlier export
+ * wrote (USAGE), and keeps the members of the lantern.json it replaces that
+ * it does not know. A library of callbacks offers the apps: the other
+ * families are empty pages and `features` says 0 for them (§ 21.2). Since
+ * API 9. */
+
+/* Where a static library is written: a folder, a card, memory. The export
+ * calls it from one thread, one file at a time: begin(), append() as many
+ * times as needed, then end(). */
+typedef struct lantern_static_handshake_sink lantern_static_handshake_sink;
+/* From read_handshake(): the bytes of the lantern.json that is there (copied
+ * at once). Not called, there is none. */
+LANTERN_API lantern_status lantern_static_handshake_sink_set(
+    lantern_static_handshake_sink* sink, const uint8_t* bytes, size_t size);
+typedef struct lantern_static_sink_callbacks
+{
+    size_t struct_size;
+    void* user;
+    /* The lantern.json that is there, if any. */
+    lantern_status (*read_handshake)(void* user, lantern_static_handshake_sink* sink, lantern_error* error);
+    /* Whether a v1/ is there. */
+    lantern_status (*has_tree)(void* user, bool* present, lantern_error* error);
+    /* Removes v1/ and everything in it. */
+    lantern_status (*remove_tree)(void* user, lantern_error* error);
+    /* Starts the file at `path`, relative to the root ("lantern.json",
+     * "v1/blobs/sha256/<hex>"), its folders made when they are not there.
+     * A reader must see it only once end(keep = true) was called: write it
+     * under another name, then rename it (lantern.json especially). */
+    lantern_status (*begin)(void* user, lantern_str path, lantern_error* error);
+    lantern_status (*append)(void* user, const uint8_t* bytes, size_t size, lantern_error* error);
+    /* Ends the file; `keep` false throws what was written away (a file that
+     * did not check). */
+    lantern_status (*end)(void* user, bool keep, lantern_error* error);
+    void (*release)(void* user);
+} lantern_static_sink_callbacks;
+typedef struct lantern_static_sink lantern_static_sink;
+LANTERN_API lantern_status lantern_static_sink_create(const lantern_static_sink_callbacks* callbacks,
+    const lantern_allocator* allocator, lantern_static_sink** out, lantern_error* error);
+LANTERN_API void lantern_static_sink_free(lantern_static_sink* sink);
+
+typedef struct lantern_static_export_options
+{
+    size_t struct_size;
+    /* The library's uid, which never changes (§ 4.2: version 4 or 7, lower
+     * case), and its name. */
+    const char* uid;
+    const char* name;
+    /* The language of its texts; NULL: "en". */
+    const char* language;
+    /* When it was generated, UTC ("2026-12-04T10:00:00Z"): the core has no
+     * clock, the app gives the time. */
+    const char* generated;
+    /* The software that wrote it; the SDK's own when NULL. */
+    const char* software_name;
+    const char* software_version;
+    /* The platforms to write; none: every one the library has something for. */
+    const char* const* platforms;
+    size_t platform_count;
+    /* Items per page, 1 to 1000; 0: 100 (§ 21.2). */
+    uint32_t page_size;
+} lantern_static_export_options;
+
+/* What was written. */
+typedef struct lantern_static_export_summary lantern_static_export_summary;
+LANTERN_API void lantern_static_export_summary_free(lantern_static_export_summary* summary);
+/* The JSON documents, lantern.json included; the packages copied; the chunk
+ * indexes. */
+LANTERN_API size_t lantern_static_export_summary_documents(const lantern_static_export_summary* summary);
+LANTERN_API size_t lantern_static_export_summary_files(const lantern_static_export_summary* summary);
+LANTERN_API size_t lantern_static_export_summary_indexes(const lantern_static_export_summary* summary);
+/* The platforms written, sorted. */
+LANTERN_API size_t lantern_static_export_summary_platform_count(const lantern_static_export_summary* summary);
+LANTERN_API lantern_str lantern_static_export_summary_platform_at(
+    const lantern_static_export_summary* summary, size_t index);
+
+/* Writes `library` into `sink`. Nothing is written until every document is
+ * built. Errors: USAGE for options the protocol does not allow, a package
+ * the library does not have (or of another size or SHA-256) or a v1/ no
+ * earlier export wrote; UNSUPPORTED for a lantern.json of a newer schema;
+ * INTEGRITY for a file that did not check once copied; the library's and the sink's own errors as
+ * they are. `library` is read through its callbacks, once or more, from this
+ * thread. */
+LANTERN_API lantern_status lantern_export_static_library(lantern_library* library, lantern_static_sink* sink,
+    const lantern_static_export_options* options, const lantern_allocator* allocator,
+    lantern_static_export_summary** out, lantern_error* error);
 
 #ifdef __cplusplus
 }

@@ -4,6 +4,12 @@
  *     lantern_c_demo_server [port]
  *     python3 spec/conformance/run.py http://127.0.0.1:PORT/ --origin https://app.example.org
  *
+ * The same library written as a static library (SPEC.md § 21), as plain
+ * files for a web host, a USB key or an SD card, with no server at all:
+ *
+ *     lantern_c_demo_server --export OUT [--page-size N]
+ *     python3 spec/conformance/run.py --static OUT
+ *
  * It serves Lantern Core, anonymously (the handshake, the platforms, the apps
  * with their filters, sorts and pages, what a device is missing, and the
  * files with their ranges), as `lantern.h` offers it: the library is this
@@ -19,6 +25,7 @@
 #include <lantern/lantern.h>
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -31,6 +38,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -600,10 +608,254 @@ static int fail_with(const char* what, const lantern_error* error)
     return 1;
 }
 
+/* ---------------------------------------------------- A static library */
+
+/* A folder as the static library's sink (lantern_static_sink_callbacks): a
+ * file is written under a temporary name and renamed when it ends, so that
+ * a reader of the folder never sees half a file. */
+typedef struct folder_sink
+{
+    char root[1024];
+    char target[1280]; /* the file being written, and the name it is written under */
+    char temporary[1296];
+    FILE* file;
+} folder_sink;
+
+static lantern_status folder_error(lantern_error* error, const char* what)
+{
+    snprintf(error->detail, sizeof(error->detail), "%s: %s", what, strerror(errno));
+    return LANTERN_ERROR_STORAGE;
+}
+
+static bool join_path(char* out, size_t size, const char* root, const char* path)
+{
+    const int length = snprintf(out, size, "%s/%s", root, path);
+    return length > 0 && (size_t)length < size;
+}
+
+static lantern_status folder_read_handshake(
+    void* user, lantern_static_handshake_sink* sink, lantern_error* error)
+{
+    const folder_sink* folder = user;
+    char path[1280];
+    if (!join_path(path, sizeof(path), folder->root, "lantern.json"))
+        return folder_error(error, "the folder's name is too long");
+    FILE* file = fopen(path, "rb");
+    if (file == NULL)
+        return LANTERN_OK; /* none */
+    size_t size    = 0;
+    size_t reserve = 4096;
+    uint8_t* bytes = malloc(reserve);
+    for (size_t got; bytes != NULL && (got = fread(bytes + size, 1, reserve - size, file)) > 0;)
+    {
+        size += got;
+        if (size == reserve)
+        {
+            uint8_t* larger = realloc(bytes, reserve * 2);
+            if (larger == NULL)
+            {
+                free(bytes);
+                bytes = NULL;
+                break;
+            }
+            bytes = larger;
+            reserve *= 2;
+        }
+    }
+    fclose(file);
+    if (bytes == NULL)
+        return LANTERN_ERROR_MEMORY;
+    const lantern_status status = lantern_static_handshake_sink_set(sink, bytes, size);
+    free(bytes);
+    return status;
+}
+
+static lantern_status folder_has_tree(void* user, bool* present, lantern_error* error)
+{
+    const folder_sink* folder = user;
+    char path[1280];
+    struct stat info;
+    if (!join_path(path, sizeof(path), folder->root, "v1"))
+        return folder_error(error, "the folder's name is too long");
+    *present = stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+    return LANTERN_OK;
+}
+
+static int remove_all(const char* path)
+{
+    struct stat info;
+    if (lstat(path, &info) != 0)
+        return errno == ENOENT ? 0 : -1;
+    if (S_ISDIR(info.st_mode))
+    {
+        DIR* directory = opendir(path);
+        if (directory == NULL)
+            return -1;
+        struct dirent* entry;
+        int failed = 0;
+        while (!failed && (entry = readdir(directory)) != NULL)
+        {
+            char child[1400];
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+                continue;
+            if (snprintf(child, sizeof(child), "%s/%s", path, entry->d_name) >= (int)sizeof(child)
+                || remove_all(child) != 0)
+                failed = 1;
+        }
+        closedir(directory);
+        return failed || rmdir(path) != 0 ? -1 : 0;
+    }
+    return unlink(path);
+}
+
+static lantern_status folder_remove_tree(void* user, lantern_error* error)
+{
+    const folder_sink* folder = user;
+    char path[1280];
+    if (!join_path(path, sizeof(path), folder->root, "v1"))
+        return folder_error(error, "the folder's name is too long");
+    return remove_all(path) == 0 ? LANTERN_OK : folder_error(error, "cannot remove v1/");
+}
+
+static bool make_folders(char* path)
+{
+    for (char* slash = strchr(path + 1, '/'); slash != NULL; slash = strchr(slash + 1, '/'))
+    {
+        *slash         = '\0';
+        const int made = mkdir(path, 0777);
+        *slash         = '/';
+        if (made != 0 && errno != EEXIST)
+            return false;
+    }
+    return true;
+}
+
+static lantern_status folder_begin(void* user, lantern_str path, lantern_error* error)
+{
+    folder_sink* folder = user;
+    if (path.size == 0 || !join_path(folder->target, sizeof(folder->target), folder->root, path.data)
+        || snprintf(folder->temporary, sizeof(folder->temporary), "%s.part", folder->target)
+            >= (int)sizeof(folder->temporary))
+        return folder_error(error, "the file's name is too long");
+    if (!make_folders(folder->target))
+        return folder_error(error, "cannot make the folders");
+    folder->file = fopen(folder->temporary, "wb");
+    return folder->file != NULL ? LANTERN_OK : folder_error(error, "cannot write the file");
+}
+
+static lantern_status folder_append(void* user, const uint8_t* bytes, size_t size, lantern_error* error)
+{
+    folder_sink* folder = user;
+    if (folder->file == NULL)
+        return folder_error(error, "no file is open");
+    return size == 0 || fwrite(bytes, 1, size, folder->file) == size ? LANTERN_OK
+                                                                     : folder_error(error, "cannot write");
+}
+
+static lantern_status folder_end(void* user, bool keep, lantern_error* error)
+{
+    folder_sink* folder = user;
+    if (folder->file == NULL)
+        return folder_error(error, "no file is open");
+    const bool flushed = fclose(folder->file) == 0;
+    folder->file       = NULL;
+    if (!keep || !flushed)
+    {
+        unlink(folder->temporary);
+        return flushed ? LANTERN_OK : folder_error(error, "cannot write");
+    }
+    return rename(folder->temporary, folder->target) == 0 ? LANTERN_OK : folder_error(error, "cannot rename");
+}
+
+/* The time the export is made, UTC: the core has no clock */
+static void utc_now(char out[32])
+{
+    const time_t now = time(NULL);
+    struct tm parts;
+    gmtime_r(&now, &parts);
+    strftime(out, 32, "%Y-%m-%dT%H:%M:%SZ", &parts);
+}
+
+static int export_static(lantern_library* library, const char* out, unsigned page_size)
+{
+    static folder_sink folder;
+    if (snprintf(folder.root, sizeof(folder.root), "%s", out) >= (int)sizeof(folder.root))
+    {
+        fprintf(stderr, "demo server: the folder's name is too long\n");
+        return 1;
+    }
+    if (mkdir(out, 0777) != 0 && errno != EEXIST)
+    {
+        fprintf(stderr, "demo server: cannot make %s: %s\n", out, strerror(errno));
+        return 1;
+    }
+    lantern_error error;
+    lantern_error_init(&error);
+    lantern_static_sink_callbacks callbacks = LANTERN_INIT(lantern_static_sink_callbacks);
+    callbacks.user                          = &folder;
+    callbacks.read_handshake                = folder_read_handshake;
+    callbacks.has_tree                      = folder_has_tree;
+    callbacks.remove_tree                   = folder_remove_tree;
+    callbacks.begin                         = folder_begin;
+    callbacks.append                        = folder_append;
+    callbacks.end                           = folder_end;
+    lantern_static_sink* sink               = NULL;
+    if (lantern_static_sink_create(&callbacks, NULL, &sink, &error) != LANTERN_OK)
+        return fail_with("sink", &error);
+
+    char generated[32];
+    utc_now(generated);
+    lantern_static_export_options options  = LANTERN_INIT(lantern_static_export_options);
+    options.uid                            = DEMO_UID;
+    options.name                           = "Demo shelf (C)";
+    options.generated                      = generated;
+    options.software_name                  = "lantern-sdk C demo";
+    options.software_version               = "0.1";
+    options.page_size                      = page_size;
+    lantern_static_export_summary* summary = NULL;
+    const lantern_status status
+        = lantern_export_static_library(library, sink, &options, NULL, &summary, &error);
+    lantern_static_sink_free(sink);
+    if (status != LANTERN_OK)
+        return fail_with("export", &error);
+    printf("wrote %zu documents, %zu files and %zu chunk indexes to %s (",
+        lantern_static_export_summary_documents(summary), lantern_static_export_summary_files(summary),
+        lantern_static_export_summary_indexes(summary), out);
+    for (size_t i = 0; i < lantern_static_export_summary_platform_count(summary); ++i)
+    {
+        const lantern_str platform = lantern_static_export_summary_platform_at(summary, i);
+        printf("%s%.*s", i > 0 ? ", " : "", (int)platform.size, platform.data);
+    }
+    printf(")\n");
+    lantern_static_export_summary_free(summary);
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
-    unsigned port = 0;
-    if (argc > 2)
+    unsigned port         = 0;
+    const char* export_to = NULL;
+    unsigned page_size    = 0;
+    if (argc >= 3 && strcmp(argv[1], "--export") == 0)
+    {
+        export_to = argv[2];
+        if (argc == 5 && strcmp(argv[3], "--page-size") == 0)
+        {
+            const long given = strtol(argv[4], NULL, 10);
+            if (given < 1 || given > 1000)
+            {
+                fprintf(stderr, "demo server: --page-size is 1 to 1000\n");
+                return 2;
+            }
+            page_size = (unsigned)given;
+        }
+        else if (argc != 3)
+        {
+            fprintf(stderr, "usage: lantern_c_demo_server --export OUT [--page-size N]\n");
+            return 2;
+        }
+    }
+    else if (argc > 2)
     {
         fprintf(stderr, "usage: lantern_c_demo_server [port]\n");
         return 2;
@@ -642,6 +894,14 @@ int main(int argc, char** argv)
     callbacks.file                      = library_file;
     if (lantern_library_create(&callbacks, NULL, &library, &error) != LANTERN_OK)
         return fail_with("library", &error);
+    if (export_to != NULL)
+    {
+        const int exported = export_static(library, export_to, page_size);
+        lantern_library_free(library);
+        lantern_clock_free(clock);
+        lantern_random_free(random);
+        return exported;
+    }
 
     const char* const origins[]    = { DEMO_ORIGIN };
     lantern_server_options options = LANTERN_INIT(lantern_server_options);
