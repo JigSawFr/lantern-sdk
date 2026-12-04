@@ -210,17 +210,6 @@ func (s *Server) journalPoint() (string, int64) {
 	return "", 0
 }
 
-// changesToken is the token of now (SPEC.md § 6.4): the journal's position, and the events' when the server has
-// them, so that a token of `changes` resumes a stream and an event's id resumes `changes`.
-func (s *Server) changesToken() string {
-	epoch, position := s.journalPoint()
-	if s.events == nil {
-		return s.sinceToken("s", epoch, position)
-	}
-	seq, _ := s.events.state()
-	return s.eventID(epoch, position, seq)
-}
-
 func (s *Server) eventID(epoch string, position, seq int64) string {
 	return s.cursors.sealer.seal("s", eventToken{E: epoch, N: position, V: s.events.epoch, M: &seq})
 }
