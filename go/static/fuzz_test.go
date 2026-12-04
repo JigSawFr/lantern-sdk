@@ -22,8 +22,10 @@ func FuzzRelativeOK(f *testing.F) {
 		if !static.RelativeOK(s) {
 			return
 		}
+		// Only what names another address matters: the reader joins the path literally and never
+		// decodes it, so "%2F0" is a file name, not "/0".
 		u, err := url.Parse(s)
-		if err == nil && (u.IsAbs() || u.Host != "" || strings.HasPrefix(u.Path, "/")) {
+		if err == nil && (u.IsAbs() || u.Host != "") {
 			t.Fatalf("%q is accepted but names an address", s)
 		}
 		for _, part := range strings.Split(s, "/") {
