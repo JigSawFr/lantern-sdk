@@ -29,7 +29,7 @@ use axum::extract::{ConnectInfo, Request as AxumRequest, State};
 use axum::http::{HeaderName, HeaderValue, Response, StatusCode};
 use futures_util::stream;
 
-use super::{BODY_LIMIT, Body, Request, Server};
+use super::{Body, Request, Server};
 use crate::transport::Headers;
 
 /// The size of the blocks a file is sent in.
@@ -84,9 +84,10 @@ async fn handle(State(shared): State<Shared>, request: AxumRequest) -> Response<
         }
     }
     // A body above the limit is given as one byte over it: the server answers 413 without reading it.
-    let body = match to_bytes(body, BODY_LIMIT).await {
+    let limit = shared.server.body_limit();
+    let body = match to_bytes(body, limit).await {
         Ok(bytes) => bytes.to_vec(),
-        Err(_) => vec![0; BODY_LIMIT + 1],
+        Err(_) => vec![0; limit + 1],
     };
     let remote = parts
         .extensions
