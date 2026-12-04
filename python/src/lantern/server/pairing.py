@@ -223,8 +223,10 @@ class PairingDesk:
                 raise ProblemError(410, "gone", "Refused, expired, already collected or unknown.", title="Gone")
             now = self.clock()
             if entry.polled is not None and now - entry.polled < entry.interval * 0.8:
-                entry.polled = now
-                raise slow_down(entry.interval, f"Poll every {entry.interval} seconds.")
+                # `interval` counts from the last poll answered, never from one refused (L-5.2-15), and
+                # Retry-After says what is left of it: a client that waits so long always gets its token.
+                left = entry.interval * 0.8 - (now - entry.polled)
+                raise slow_down(left, f"Poll every {entry.interval} seconds.")
             entry.polled = now
             if entry.state == "refused":
                 del self._pending[poll]
