@@ -490,7 +490,8 @@ export class LanternClient {
   /** The server's address as a record keeps it: its root, with its zone (RFC 6874) when it has one. */
   serverUrl(): string {
     if (this.zone === undefined) return `${this.root}/`;
-    return `${this.root.replace(/\]/, `%25${this.zone}]`)}/`;
+    const close = this.root.indexOf("]"); // the end of the IPv6 host, the one place the zone goes
+    return `${this.root.slice(0, close)}%25${this.zone}${this.root.slice(close)}/`;
   }
 
   /** An absolute URL for a path or URL a document gave (`file`, `poll`…), on the server's origin unless it names another. */
