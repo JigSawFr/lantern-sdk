@@ -1,12 +1,12 @@
 # The README's table of families by language (tools/check_matrix.py): its rows
-# are the specification's families, and its Python, TypeScript and Go servers are
+# are the specification's families, and its Python, TypeScript, Go and Rust servers are
 # those the libraries' demo servers offer. And sdk.json (tools/site_data.py),
 # what the SDK says about itself to lantern.boreale.dev's SDK page: it is what
 # the sources say, and the calls it names exist.
 name: matrix
 
 # Called by ci.yml on every run: the table is the README's, and the check reads
-# the Python, TypeScript and Go libraries
+# the Python, TypeScript, Go and Rust libraries
 on:
   workflow_call:
 
@@ -17,6 +17,8 @@ env:
   # The version of uv, as setup-uv's step installs it
   UV_VERSION: 0.13.6
   NODE_VERSION: "26"
+  # The toolchain of rust/rust-toolchain.toml
+  RUST_VERSION: "1.97.0"
 
 jobs:
   families:
@@ -41,6 +43,8 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.mod
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
       - name: Install
         run: |
           (cd python && uv sync)

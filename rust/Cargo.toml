@@ -27,6 +27,11 @@ getrandom = { version = "0.3", optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 webpki-roots = { version = "1", optional = true }
+hmac = { version = "0.12", optional = true }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"], optional = true }
+tokio = { version = "1", default-features = false, features = ["rt", "net"], optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -47,6 +52,29 @@ os-entropy = ["dep:getrandom"]
 # An HTTP transport over reqwest and rustls, with the server's key pinned (SPEC.md § 5.3)
 http = ["dep:reqwest", "dep:rustls", "dep:webpki-roots"]
 webpki-roots = ["dep:webpki-roots"]
+# The server: a library served over Lantern, without input or output of its own (SPEC.md § 4 to § 6)
+server = ["dep:hmac", "dep:flate2"]
+# The server over axum (and so tower and tokio): a Router an application mounts
+axum = ["server", "dep:axum", "dep:tokio", "dep:futures-util"]
 
 [dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "macros"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+
+[[example]]
+name = "demo"
+path = "examples/demo.rs"
+required-features = ["axum", "os-entropy"]
+
+[[example]]
+name = "families"
+path = "examples/families.rs"
+required-features = ["server"]
+
+[[test]]
+name = "server_conformance"
+required-features = ["axum"]
+
+[[test]]
+name = "server"
+required-features = ["server"]

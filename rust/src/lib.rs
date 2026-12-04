@@ -25,6 +25,8 @@ pub mod limits;
 pub mod pairing;
 pub mod problem;
 pub mod profiles;
+#[cfg(feature = "server")]
+pub mod server;
 pub mod signatures;
 pub mod spki;
 pub mod transport;
