@@ -268,7 +268,7 @@ func TestRoundTrip(t *testing.T) {
 		}
 	}
 	t.Run("folder", func(t *testing.T) { check(t, open(t, out)) })
-	t.Run("file URL", func(t *testing.T) { check(t, open(t, "file://"+filepath.ToSlash(out))) })
+	t.Run("file URL", func(t *testing.T) { check(t, open(t, fileURL(out))) })
 	t.Run("http", func(t *testing.T) {
 		// a host that says another type and compresses what it serves: the client reads JSON anyway (L-21.3-1)
 		web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -711,4 +711,13 @@ func TestReadingOverHTTP(t *testing.T) {
 	if _, err := lib.Handshake(cancelled); !errors.Is(err, context.Canceled) {
 		t.Errorf("a cancelled read: %v", err)
 	}
+}
+
+// fileURL is the file:// URL of a folder: C:\x is file:///C:/x on Windows, /x is file:///x elsewhere.
+func fileURL(dir string) string {
+	p := filepath.ToSlash(dir)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return "file://" + p
 }
