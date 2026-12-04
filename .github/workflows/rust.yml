@@ -4,7 +4,8 @@
 # specification's examples and vectors, the oldest Rust the crate declares
 # (rust-version), the build for WebAssembly, and the dependencies' licences
 # and advisories (cargo-deny), and the readers fuzzed for a short while
-# (cargo-fuzz) and under Miri.
+# (cargo-fuzz) and under Miri, and the specification's conformance suite against
+# the Rust server (the demo, in the tests and as a program).
 # Nothing is published here: release.yml builds, attests and publishes a
 # release (RELEASING.md).
 name: rust
@@ -35,6 +36,8 @@ env:
   RUSTFLAGS: "-D warnings"
   RUSTDOCFLAGS: "-D warnings"
   PYTHONUTF8: "1"
+  PYTHON_VERSION: "3.15"
+  UV_VERSION: 0.13.6
 
 jobs:
   lint:
@@ -77,6 +80,46 @@ jobs:
         run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
       - name: Tests
         run: cargo test --locked --all-features
+
+  conformance:
+    name: the conformance suite against the Rust server
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+      - name: Install the suite's requirements
+        run: uv pip install -r ../spec/tools/requirements.txt
+      - name: The suite, anonymously, over the demo library (a library served to everyone, LAN discovery answered)
+        env:
+          LANTERN_PYTHON: python
+        shell: bash
+        run: cargo test --locked --all-features --test server_conformance -- --nocapture 2>&1 | tee "$RUNNER_TEMP/conformance.txt"
+      - name: The levels reached
+        run: grep -A1 'Levels reached' "$RUNNER_TEMP/conformance.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: The demo server, as a program, answers the suite from outside
+        run: |
+          set -o pipefail
+          cargo build --locked --example demo --features axum,os-entropy
+          target/debug/examples/demo --addr 127.0.0.1:8090 --discovery 127.0.0.1:47115 &
+          pid=$!
+          for _ in $(seq 50); do
+            curl -fsS http://127.0.0.1:8090/.well-known/lantern >/dev/null && break
+            sleep 0.2
+          done
+          python ../spec/conformance/run.py http://127.0.0.1:8090/ --origin https://app.example.org \
+            --discover 127.0.0.1 | tee "$RUNNER_TEMP/demo.txt"
+          kill "$pid"
+          grep -q '^Levels reached .*: Lantern Core$' "$RUNNER_TEMP/demo.txt"
 
   msrv:
     name: the oldest Rust (rust-version)

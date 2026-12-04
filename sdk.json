@@ -124,8 +124,8 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
-          "server": "no"
+          "client": "yes",
+          "server": "yes"
         }
       }
     },
@@ -568,7 +568,8 @@
   "levels": {
     "python": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "typescript": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
-    "go": "Lantern Core"
+    "go": "Lantern Core",
+    "rust": "Lantern Core"
   },
   "calls": [
     {
