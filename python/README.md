@@ -326,6 +326,12 @@ each file a document points at by a path relative to the root and checked
 by its size and SHA-256; what is missing and the homebrew to update are
 computed from the pages, by the server's rules.
 
+Given an address that may be a server or a static library, `find_library()`
+looks in § 21.3's order (L-21.3-3): the origin's `/.well-known/lantern` first,
+where a handshake without `static` is a server, then `<address>/lantern.json`.
+It gives a `FoundServer(root, handshake)`, a `FoundStatic(root, library)` or
+`None`; an error or a document it cannot read is passed over.
+
 ### On the LAN
 
 ```python
