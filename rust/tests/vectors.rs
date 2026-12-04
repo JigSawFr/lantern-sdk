@@ -196,3 +196,33 @@ fn app_install_vectors() {
     );
     assert!(prefer_variant(&[]).is_none());
 }
+
+#[test]
+fn rating_cap_vectors() {
+    use lantern_protocol::generated::models::{Rating, RatingCap};
+    use lantern_protocol::ratings::{age_of, hidden_by_cap, rating_age};
+    let file = vectors("rating-caps");
+    for (system, table) in file["ages"].as_object().unwrap() {
+        for (rating, age) in table.as_object().unwrap() {
+            assert_eq!(
+                rating_age(system, rating),
+                age.as_i64(),
+                "{system} {rating}"
+            );
+        }
+    }
+    assert_eq!(rating_age("PEGI", "RP"), None);
+    assert_eq!(rating_age("Unknown", "12"), None);
+    for case in file["cases"].as_array().unwrap() {
+        let name = text(case, "name");
+        let ratings: Vec<Rating> = serde_json::from_value(case["ratings"].clone()).unwrap();
+        let cap: RatingCap = serde_json::from_value(case["cap"].clone()).unwrap();
+        assert_eq!(age_of(&ratings, Some(&cap)), case["age"].as_i64(), "{name}");
+        assert_eq!(
+            hidden_by_cap(&ratings, Some(&cap)),
+            case["hidden"].as_bool().unwrap(),
+            "{name}"
+        );
+        assert!(!hidden_by_cap(&ratings, None), "{name}");
+    }
+}

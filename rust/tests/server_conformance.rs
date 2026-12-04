@@ -30,14 +30,20 @@ use lantern_protocol::client::Entropy;
 use lantern_protocol::server::axum_adapter::router;
 use lantern_protocol::server::mdns::Responder;
 use lantern_protocol::server::{
-    AccountInfo, Auth, Discovery, MemoryAccounts, MemoryTokens, Options, Server,
+    AccountInfo, Auth, Discovery, MemoryAccounts, MemoryRequests, MemorySaves, MemoryTokens,
+    Options, SaveOptions, Server,
 };
 use lantern_protocol::signatures::{DeviceKey, new_nonce};
 use regex::Regex;
 
-/// The conformance levels the demo server reaches (SPEC.md § 17): `tools/site_data.py`
-/// reads them from here for the site.
-const LEVELS: &str = "Lantern Core +titles +homebrew +cheats";
+/// The conformance levels the demo server reaches (SPEC.md § 17), to a caller with a
+/// token that may use saves, requests and the administration: `tools/site_data.py` reads
+/// them from here for the site. Anonymously, it reaches [`ANONYMOUS_LEVELS`].
+#[rustfmt::skip]
+const LEVELS: &str = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves";
+
+/// The levels reached without a token.
+const ANONYMOUS_LEVELS: &str = "Lantern Core +titles +homebrew +cheats";
 
 /// The checks of what the server offers: each must pass, not be skipped.
 const REQUIRED: &[&str] = &[
@@ -145,6 +151,32 @@ const REQUIRED_WITH_TOKEN: &[&str] = &[
     "discovery.dns-sd",
     "discovery.reply",
     "apps.first-page",
+    "saves.limits",
+    "saves.list",
+    "saves.no-platform",
+    "saves.upload",
+    "saves.read",
+    "saves.upload-digest",
+    "saves.upload-too-large",
+    "saves.single",
+    "saves.cleanup",
+    "e2e.upload",
+    "requests.list",
+    "requests.create",
+    "requests.delete",
+    "admin.refused",
+    "admin.users",
+    "admin.pairings",
+    "admin.rating-cap",
+    "admin.refuse",
+    "admin.devices",
+    "admin.invitations",
+    "admin.requests",
+    "admin.users-write",
+    "admin.users-delete",
+    "invitations.rate-limit",
+    "schema.refused.saves",
+    "schema.refused.requests",
 ];
 
 struct Counter;
@@ -276,7 +308,7 @@ fn the_suite_passes_against_the_demo_server() {
     ]
     .map(str::to_owned)
     .to_vec();
-    run_suite(&args, port, REQUIRED, LEVELS);
+    run_suite(&args, port, REQUIRED, ANONYMOUS_LEVELS);
 }
 
 /// One HTTP/1.1 exchange over loopback, for the test to pair a device.
@@ -316,11 +348,21 @@ fn the_suite_passes_with_a_token_and_its_key_on_a_server_that_pairs() {
         return;
     }
     let accounts = Arc::new(MemoryAccounts::new());
-    accounts.insert(AccountInfo::new("lea", &["library"]));
-    let mut auth = Auth::new(accounts, Arc::new(MemoryTokens::new()), Arc::new(Counter));
+    accounts.insert(AccountInfo::new(
+        "lea",
+        &["library", "saves", "requests", "admin"],
+    ));
+    let mut auth = Auth::new(
+        Arc::clone(&accounts) as _,
+        Arc::new(MemoryTokens::new()),
+        Arc::new(Counter),
+    )
+    .with_admin(accounts);
     auth.public = false;
     let mut options = options();
     options.auth = Some(auth);
+    options.saves = Some(SaveOptions::new(Arc::new(MemorySaves::new())));
+    options.requests = Some(Arc::new(MemoryRequests::new()));
     let server = demo_server(options);
     let port = serve(&server);
     let udp = discover(&server, port);
@@ -330,7 +372,7 @@ fn the_suite_passes_with_a_token_and_its_key_on_a_server_that_pairs() {
     Counter.fill(&mut seed);
     let key = DeviceKey::from_seed(seed);
     let body = serde_json::to_vec(&serde_json::json!({
-        "schema": 1, "device": "Conformance", "scopes": ["library"], "key": key.document()
+        "schema": 1, "device": "Conformance", "scopes": ["library", "saves", "requests", "admin"], "key": key.document()
     }))
     .unwrap();
     let (status, answer) = http(
@@ -388,6 +430,7 @@ fn the_suite_passes_with_a_token_and_its_key_on_a_server_that_pairs() {
     });
 
     let args: Vec<String> = [
+        "--admin-writes",
         "--token",
         &token,
         "--key",

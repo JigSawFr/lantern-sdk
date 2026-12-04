@@ -9,19 +9,21 @@ use std::time::Duration;
 use crate::client::Entropy;
 use crate::digest::{digest_sha256, sha256_hex};
 use crate::generated::models::{RatingCap, SCOPES};
+use crate::ratings::stricter_cap;
 use crate::signatures::{
     NonceCache, RequestHeaders, SKEW, SKEW_RANGE, VerifyOptions, accept_signature, keyid,
     received_uri, verify_request,
 };
 
-use super::{BODY_LIMIT, Problem, Request, Server};
+use super::admin::AccountAdmin;
+use super::{Problem, Request, Server};
 
 /// What a store of accounts or tokens fails with: the server answers 500
 /// `internal` after telling [`Options::on_error`](super::Options::on_error).
 pub type StoreError = Box<dyn StdError + Send + Sync>;
 
 /// An account: who it is, what it may do, whether it is frozen (SPEC.md § 4.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AccountInfo {
     /// The account's name.
@@ -30,6 +32,11 @@ pub struct AccountInfo {
     pub scopes: Vec<String>,
     /// A frozen account may do nothing; its tokens are kept.
     pub frozen: bool,
+    /// When it was made, Unix seconds; `None` when the store does not know.
+    pub created: Option<i64>,
+    /// A cap that holds for every device of the account, whatever the cap its
+    /// token carries: the stricter of the two applies (SPEC.md § 5.6).
+    pub rating_cap: Option<RatingCap>,
 }
 
 impl AccountInfo {
@@ -40,6 +47,8 @@ impl AccountInfo {
             name: name.to_owned(),
             scopes: scopes.iter().map(|s| (*s).to_owned()).collect(),
             frozen: false,
+            created: None,
+            rating_cap: None,
         }
     }
 }
@@ -54,7 +63,8 @@ pub trait Accounts: Send + Sync {
 /// Accounts in memory, for tests, demos and small servers.
 #[derive(Debug, Default)]
 pub struct MemoryAccounts {
-    table: Mutex<BTreeMap<String, AccountInfo>>,
+    pub(super) table: Mutex<BTreeMap<String, AccountInfo>>,
+    pub(super) invitations: Mutex<BTreeMap<String, super::admin::Invitation>>,
 }
 
 impl MemoryAccounts {
@@ -103,6 +113,9 @@ impl Accounts for MemoryAccounts {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct TokenRecord {
+    /// The device's id for the administration (`d_…`, SPEC.md § 5.7): made
+    /// with the token, not derived from it, so that it tells nothing of it.
+    pub id: String,
     /// The account it belongs to.
     pub account: String,
     /// The device's name, as it gave it at pairing.
@@ -117,6 +130,8 @@ pub struct TokenRecord {
     pub key: Option<Vec<u8>>,
     /// The rating cap the token carries (SPEC.md § 5.6).
     pub rating_cap: Option<RatingCap>,
+    /// The id of the invitation (SPEC.md § 5.5) its device paired with, if any.
+    pub invitation: Option<String>,
 }
 
 /// The tokens of a server, kept by the SHA-256 (lower-case hex) of the token
@@ -136,6 +151,13 @@ pub trait Tokens: Send + Sync {
     fn list(&self) -> Vec<(String, TokenRecord)>;
     /// Forgets the token under `hash`; false when there is none.
     fn revoke(&self, hash: &str) -> bool;
+    /// Forgets the token of the device `id` (SPEC.md § 5.7); false when there is none.
+    fn revoke_device(&self, id: &str) -> bool {
+        self.list()
+            .into_iter()
+            .find(|(_, record)| record.id == id)
+            .is_some_and(|(hash, _)| self.revoke(&hash))
+    }
 }
 
 /// Tokens in memory, for tests, demos and small servers.
@@ -255,9 +277,25 @@ pub struct Auth {
     /// Who signs in on the approval page; `None`, the default, leaves the page
     /// without a form (it approves nothing).
     pub approver: Option<Arc<dyn Approver>>,
+    /// The accounts to list, make, change and delete, and the invitations
+    /// (SPEC.md § 5.5, § 5.7): the family `admin`. `None`, the default, offers
+    /// neither, and an invitation is a 410. [`MemoryAccounts`] is one; give it
+    /// with [`Auth::with_admin`].
+    pub admin: Option<Arc<dyn AccountAdmin>>,
+    /// The SHA-256 of the key of the server's TLS certificate, lower-case hex
+    /// (SPEC.md § 5.3): an invitation's link carries it as `spki=`, which the
+    /// application knows and the server does not.
+    pub spki: Option<String>,
 }
 
 impl Auth {
+    /// The same, with the administration of accounts and invitations `admin`.
+    #[must_use]
+    pub fn with_admin(mut self, admin: Arc<dyn AccountAdmin>) -> Self {
+        self.admin = Some(admin);
+        self
+    }
+
     /// Accounts and tokens, and the entropy that makes tokens, with the defaults for the rest.
     #[must_use]
     pub fn new(
@@ -280,6 +318,8 @@ impl Auth {
             pair_rate: (30, 60),
             pair_attempts: (10, 600),
             approver: None,
+            admin: None,
+            spki: None,
         }
     }
 
@@ -305,6 +345,16 @@ impl Auth {
         }
         if self.pair_attempts.1 < 1 {
             return Err(("auth.pair_attempts", "a count and a window above zero"));
+        }
+        if self
+            .spki
+            .as_deref()
+            .is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err((
+                "auth.spki",
+                "the 64 hex digits of a SHA-256 (SPEC.md § 5.3)",
+            ));
         }
         if self.token_lifetime.is_some_and(|d| d.as_secs() == 0) {
             return Err(("auth.token_lifetime", "a lifetime above zero"));
@@ -349,6 +399,8 @@ pub(crate) struct Caller {
     pub(crate) scopes: Vec<String>,
     pub(crate) bound: bool,
     pub(crate) rating_cap: Option<RatingCap>,
+    /// The name of the device the token belongs to.
+    pub(crate) device: Option<String>,
 }
 
 /// The shared state of a server that pairs: the nonces taken, the pairings
@@ -397,6 +449,7 @@ impl Server {
             },
             bound: false,
             rating_cap: None,
+            device: None,
         };
         let header = request
             .headers
@@ -455,7 +508,7 @@ impl Server {
             }
             None => {}
         }
-        check_digest(request)?;
+        check_digest(request, self.body_limit())?;
         let scopes = record
             .scopes
             .iter()
@@ -471,7 +524,8 @@ impl Server {
             name: Some(account.name),
             scopes,
             bound: record.key.is_some(),
-            rating_cap: record.rating_cap,
+            rating_cap: stricter_cap(record.rating_cap, account.rating_cap),
+            device: Some(record.device),
         })
     }
 
@@ -591,8 +645,8 @@ impl Server {
 
 /// A body that does not match its `Content-Digest` is a 422 `digest_mismatch`
 /// (SPEC.md § 5.4, § 9.2); one above the limit is the server's 413, not this.
-fn check_digest(request: &Request) -> Result<(), Problem> {
-    if request.body.is_empty() || request.body.len() > BODY_LIMIT {
+fn check_digest(request: &Request, limit: usize) -> Result<(), Problem> {
+    if request.body.is_empty() || request.body.len() > limit {
         return Ok(());
     }
     let Some(header) = request.headers.get("Content-Digest") else {
