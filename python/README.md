@@ -40,6 +40,8 @@ pip install "lantern-protocol[flask]"     # the Flask adapter
 pip install "lantern-protocol[fastapi]"   # the FastAPI adapter
 pip install "lantern-protocol[crypto]"    # ed25519 by `cryptography`, and encrypted saves (XChaCha20-Poly1305)
 pip install "lantern-protocol[dnssd]"     # DNS-SD discovery and advertising (zeroconf)
+pip install "lantern-protocol[keyring]"   # the device key in the system's keyring
+pip install "lantern-protocol[zstd]"      # zstd before Python 3.14 (3.14 has it already)
 ```
 
 A device that signs its requests should install `crypto`: the pure-Python
@@ -133,7 +135,7 @@ with lantern.LanternClient.paired(store.server(record.uid)) as client:
   (`key_required`). The private key never leaves the device: a
   `ServerStore` keeps it with the token: `FileServerStore` (a file, 0600), or
   `lantern.keyring_store.KeyringServerStore()`, over the system's keyring
-  (Keychain, Credential Manager, Secret Service; `pip install keyring`, SPEC.md
+  (Keychain, Credential Manager, Secret Service; the `keyring` extra, SPEC.md
   § 5.4, L-5.4-5). A machine with no keyring raises `StoreUnavailable`: nothing
   falls back to a file without being asked.
 - The clock: the client takes the offset of the server's `Date` from the
@@ -351,7 +353,7 @@ certificate on a connection of its own, checks its key, and trusts that
 certificate alone.
 
 The client asks for compressed JSON (`Accept-Encoding: zstd, gzip` on Python
-3.14, `gzip` before; § 2.1) and a response decodes it as it is read, in
+3.14 or with the `zstd` extra, `gzip` otherwise; § 2.1) and a response decodes it as it is read, in
 `lantern.client.coding`, whichever transport brought it: a transport gives
 the body as it came, httpx's included. The limits of § 13 apply to the
 document once decompressed, so a body that expands without end stops at its
@@ -709,7 +711,7 @@ pairing, signatures and admin without `accounts`; peers without a grant
 key) are at 0 in the handshake, and their routes answer `404`; those that
 keep an account's own data (saves, requests, sync, admin) answer `401`
 without a token. JSON is compressed as `Accept-Encoding` asks
-(zstd on Python 3.14, gzip before), problems say their `language`, and a
+(zstd on Python 3.14 or with the `zstd` extra, gzip otherwise), problems say their `language`, and a
 body above the adapter's limit is read and answered `413`. Each piece is usable on
 its own: `json_response()`, `problem_response()`, `file_response()`,
 `platform_of()`, `read_document()`, `Cursors` and `SinceTokens` (sealed with
@@ -788,16 +790,12 @@ that a harness checks what its client sent. The TLS scenarios need the
 ## What is not there yet
 
 - Event streams, and the locks of saves and requests, live in one process:
-  a server of several processes gives each its own hub, or shares stores
-  and a hub of its own making (the stores on disk, `SqliteAccounts`,
-  `SqliteRequests`, `SqliteJournal`, `SqliteSyncStore`, are shared by
-  processes; the event hub is not).
+  a server of several processes gives them one `SqliteEventHub` as `events`
+  (and the same `secret`), next to the stores on disk, `SqliteAccounts`,
+  `SqliteRequests`, `SqliteJournal`, `SqliteSyncStore`, which processes share.
 - Drawing the QR code of `verify_complete`: the client gives its text; an
   app draws it with its own toolkit (SPEC.md § 5.2 wants no image from the
   server, and the library takes no drawing dependency for it).
-- Pinning a key through httpx trusts the one certificate it read: a
-  self-signed certificate that has expired fails there, and does not with
-  the standard-library transport.
 - Installing: the library says what to write and where, and checks it; it
   writes nothing on a device.
 

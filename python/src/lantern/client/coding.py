@@ -1,4 +1,4 @@
-"""Content codings of a response (SPEC.md § 2.1): gzip, and zstd where this Python has it.
+"""Content codings of a response (SPEC.md § 2.1): gzip, and zstd where this Python has it (3.14, or the `zstd` extra).
 
 A client MAY ask for a compressed JSON document; the limits of § 13 then apply
 to the document once decompressed, so a body is inflated a piece at a time and
@@ -13,14 +13,12 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any, Protocol
 
 from lantern._base import DocumentError
+from lantern._zstd import zstd
 
 #: What one step of a decoder gives at most, whatever the body inflates to.
 PIECE = 1 << 16
 
-try:  # Python 3.14
-    from compression import zstd as _zstd  # type: ignore[import-not-found, unused-ignore]
-except ImportError:  # pragma: no cover - the other Pythons
-    _zstd = None
+_zstd = zstd  # None on a Python without it (3.14's own, or `lantern-protocol[zstd]`)
 
 
 def accepted() -> str:

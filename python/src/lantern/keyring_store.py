@@ -1,6 +1,6 @@
 """A `ServerStore` in the system's keyring (SPEC.md § 5.4, L-5.4-5: a device key is kept where the system protects
 keys, when it has such a place): the Keychain of macOS, the Credential Manager of Windows, the Secret Service of
-Linux desktops, through the `keyring` package (`pip install keyring`; the library does not depend on it).
+Linux desktops, through the `keyring` package (`pip install "lantern-protocol[keyring]"`; the core needs none).
 
     from lantern.keyring_store import KeyringServerStore
     store = KeyringServerStore()                      # service "lantern-protocol"
@@ -49,7 +49,7 @@ def _module() -> Any:
     try:
         return importlib.import_module("keyring")
     except ImportError as e:
-        raise StoreUnavailable("the keyring is not installed: pip install keyring") from e
+        raise StoreUnavailable('the keyring is not installed: pip install "lantern-protocol[keyring]"') from e
 
 
 class KeyringServerStore:
