@@ -112,6 +112,7 @@
 #include <lantern/error.hpp>
 #include <lantern/http_signature.hpp>
 #include <lantern/memory.hpp>
+#include <lantern/persist.hpp>
 #include <lantern/sha256.hpp>
 #include <lantern/transport.hpp>
 #include <lantern/types.hpp>
@@ -915,6 +916,10 @@ struct ServerOptions
     std::uint32_t default_page_size = 100;
     // How long a cursor lives, in seconds; then 410.
     std::uint32_t cursor_lifetime = 3600;
+    // The secret the cursors and `since` tokens are sealed with, 32 bytes. None: one is drawn at create(),
+    // and every cursor and token the server gave dies with it. Keep one (durable_secret(), persist.hpp) for
+    // them to outlive a restart: a cursor then answers again, and an event id (see `event_log`) resumes.
+    std::optional<std::array<std::uint8_t, 32>> secret;
     // The handshake's `software` and `motd` (whose language is English).
     std::string_view software_name;
     std::string_view software_version;
@@ -974,6 +979,11 @@ struct ServerOptions
     // where they are kept. Needs `accounts`; without it the server offers no
     // `requests`. It must outlive the server.
     RequestStore* requests = nullptr;
+    // Mark `done` the open requests whose title has an app in the library, by itself: at the first request
+    // after create() (the library may have changed while the server was down) and after each change of the
+    // library it learns of (a Library that tells it, or Server::library_changed()). The library is read from
+    // a request or a step of a stream, never from the library's own call. false: only settle_requests().
+    bool settle_requests = true;
 
     // Sync (§ 20), for the accounts with the scopes `sync.read` and `sync.write`: where it is kept. Needs
     // `accounts`; without it the server offers no `sync`. It must outlive the server.
@@ -1013,6 +1023,12 @@ struct ServerOptions
     // The events kept for resuming, 1 to 1,000,000; an id older than the
     // last of them is a 410.
     std::uint32_t events_kept = 10000;
+    // Where the journal of events is kept, so that an event id outlives a restart: the stream and
+    // `changes?since=` resume after it, as long as `secret` is kept too and the library's own journal
+    // (Journal) is. Without it the journal is in memory and an id of a previous run is a 410. The log is
+    // read at create() (Category::storage when it cannot be); one that fails afterwards loses events to
+    // the next restart only. It must outlive the server.
+    EventLog* event_log = nullptr;
     // How long a stream lives before the server ends it (the client resumes
     // with the last id it read), in seconds, 60 at least.
     std::uint32_t stream_lifetime = 3600;
@@ -1058,8 +1074,9 @@ class Server
     [[nodiscard]] Result<bool> refuse_pairing(std::string_view code) const;
 
     // Marks `done` (§ 11) the open requests for a title that has an app in
-    // the library now; the number marked. The library is read when asked, so
-    // the app calls this when its library changes. Needs `requests`.
+    // the library now; the number marked. The library is read when asked;
+    // ServerOptions::settle_requests does it by itself when the library
+    // changes. Needs `requests`.
     [[nodiscard]] Result<std::size_t> settle_requests() const;
 
     // Events (§ 18). The library changed, for a Library that does not tell

@@ -120,6 +120,24 @@ struct EventRecord
         , journal_epoch(allocator)
     {
     }
+    EventRecord(EventRecord&& other, const allocator_type& allocator)
+        : seq(other.seq)
+        , event(std::move(other.event), allocator)
+        , data(std::move(other.data), allocator)
+        , scope(std::move(other.scope), allocator)
+        , user(std::move(other.user), allocator)
+        , platform(std::move(other.platform), allocator)
+        , title_id(std::move(other.title_id), allocator)
+        , changes(std::move(other.changes), allocator)
+        , journal_epoch(std::move(other.journal_epoch), allocator)
+        , journal_position(other.journal_position)
+    {
+    }
+    EventRecord(EventRecord&&)                 = default;
+    EventRecord(const EventRecord&)            = default;
+    EventRecord& operator=(EventRecord&&)      = default;
+    EventRecord& operator=(const EventRecord&) = default;
+    ~EventRecord()                             = default;
 };
 
 // The journal of events, in memory, behind one mutex: the last `keep` events,
@@ -202,6 +220,10 @@ struct ServerState final : LibraryObserver, std::enable_shared_from_this<ServerS
     // title already?) and the change it leads to one step.
     RequestStore* requests = nullptr;
     mutable std::mutex requests_mutex;
+    // Settle the open requests by itself (ServerOptions::settle_requests): set at create() and whenever
+    // the library changes, cleared by the next request or step of a stream that settles.
+    bool auto_settle = false;
+    mutable std::atomic<bool> settle_pending { false };
     // The sync data (§ 20) and its store; this mutex makes a write's checks (generation, If-Match, the
     // limit) and the changes they lead to one step.
     SyncStore* sync = nullptr;
@@ -216,6 +238,7 @@ struct ServerState final : LibraryObserver, std::enable_shared_from_this<ServerS
     // The administration API (§ 5.7) and the invitations (§ 5.5): the account store keeps what they need.
     bool admin = false;
     // Events (§ 18): offered, the limits, and the journal.
+    EventLog* event_log           = nullptr;
     bool events                   = false;
     bool observing                = false; // the library tells this state of its changes
     std::uint32_t heartbeat       = 0;
@@ -586,6 +609,17 @@ void record_event(const ServerState& state, std::string_view event, std::string_
 void record_library_event(const ServerState& state, std::span<const LibraryChange> changes);
 void record_save_event(const ServerState& state, std::string_view user, const Save& save);
 void record_request_event(const ServerState& state, const StoredRequest& request, bool deleted);
+// An event as a line of the event log (persist.hpp).
+[[nodiscard]] String event_line(const EventRecord& record, const Allocator& allocator);
+// Marks `done` the open requests whose title has an app in the library now (Server::settle_requests()).
+[[nodiscard]] Result<std::size_t> settle_open_requests(const ServerState& state);
+// The library changed: a request or a step of a stream settles the open requests
+// (ServerOptions::settle_requests).
+void note_library_changed(const ServerState& state) noexcept;
+void settle_if_pending(const ServerState& state);
+// Reads the events of a previous run from the log (ServerOptions::event_log), or starts the log; the hub's
+// epoch, floor and events are then those of the log.
+[[nodiscard]] Result<void> open_event_log(ServerState& state, RandomSource& random);
 void record_pairing_event(const ServerState& state, const PendingPairing& pairing);
 // The event `sync` (§ 18.2): a collection of the account `user` changed to revision `rev` (0: erased).
 void record_sync_event(

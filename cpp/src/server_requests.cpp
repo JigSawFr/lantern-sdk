@@ -373,11 +373,26 @@ Answer admin_request_route(const ServerState& state, const ServerRequest& reques
 
 } // namespace detail
 
-Result<std::size_t> Server::settle_requests() const
+namespace detail
 {
-    const ServerState& state = *state_;
-    if (state.requests == nullptr)
-        return fail(Category::usage, "the server keeps no requests");
+
+void note_library_changed(const ServerState& state) noexcept
+{
+    if (state.auto_settle)
+        state.settle_pending.store(true);
+}
+
+void settle_if_pending(const ServerState& state)
+{
+    if (!state.auto_settle || !state.settle_pending.exchange(false))
+        return;
+    // A library that fails now is asked again at the next request
+    if (auto settled = settle_open_requests(state); !settled)
+        state.settle_pending.store(true);
+}
+
+Result<std::size_t> settle_open_requests(const ServerState& state)
+{
     const AppsFilter filter {};
     auto apps = state.library->apps(filter, state.allocator);
     if (!apps)
@@ -409,6 +424,15 @@ Result<std::size_t> Server::settle_requests() const
         }
     }
     return settled;
+}
+
+} // namespace detail
+
+Result<std::size_t> Server::settle_requests() const
+{
+    if (state_->requests == nullptr)
+        return fail(Category::usage, "the server keeps no requests");
+    return detail::settle_open_requests(*state_);
 }
 
 } // namespace lantern

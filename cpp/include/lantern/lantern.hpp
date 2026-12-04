@@ -3,6 +3,7 @@
 #pragma once
 
 #include <lantern/accounts.hpp>
+#include <lantern/durable_stores.hpp>
 #include <lantern/canonical.hpp>
 #include <lantern/chunks.hpp>
 #include <lantern/client.hpp>
@@ -27,6 +28,7 @@
 #include <lantern/memory.hpp>
 #include <lantern/paths.hpp>
 #include <lantern/peers.hpp>
+#include <lantern/persist.hpp>
 #include <lantern/pinning.hpp>
 #include <lantern/profiles.hpp>
 #include <lantern/requests.hpp>
