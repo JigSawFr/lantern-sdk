@@ -610,6 +610,10 @@ class LanternApp:
         ]
         if not matched:
             raise not_found("No such route on this server.")
+        # A literal segment beats a wildcard one: GET /homebrew/updates is the POST route's, not an entry named
+        # "updates", so it answers 405 (SPEC.md § 2.4) rather than 404.
+        literal = max(sum(p != "{}" for p in r.pattern) for r, _ in matched)
+        matched = [(r, a) for r, a in matched if sum(p != "{}" for p in r.pattern) == literal]
         if not any(self.offered(self._family(r, request)) for r, _ in matched):
             raise not_found("This server does not offer it.")
         account = self.account(request)
