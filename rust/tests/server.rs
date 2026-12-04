@@ -62,6 +62,7 @@ fn request(method: &str, target: &str, headers: &[(&str, &str)], body: &[u8]) ->
         headers: set,
         body: body.to_vec(),
         secure: false,
+        remote: None,
     }
 }
 
@@ -776,6 +777,7 @@ impl Transport for InMemory {
             headers,
             body: request.body.clone(),
             secure: true,
+            remote: None,
         });
         Ok(Response {
             status: reply.status,

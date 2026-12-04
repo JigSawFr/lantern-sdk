@@ -14,6 +14,7 @@
 
 import { fromUtf8, utf8 } from "./bytes.ts";
 import type { Found } from "./discovery.ts";
+import { urlHost } from "./http.ts";
 import { NAME, printable } from "./limits.ts";
 import { type Peer, peerUrl } from "./peers.ts";
 
@@ -23,7 +24,12 @@ export const SERVER_SERVICE = "_lantern._tcp.local.";
 export const PEER_SERVICE = "_lantern-peer._tcp.local.";
 /** The group multicast DNS questions go to, and its port (RFC 6762 § 3). */
 export const MDNS_ADDRESS = "224.0.0.251";
+/** Its IPv6 group (RFC 6762 § 3): link-local, so a zone (an interface) goes with it. */
+export const MDNS_ADDRESS6 = "ff02::fb";
 export const MDNS_PORT = 5353;
+
+/** Which IP versions DNS-SD uses: both (the default), or one. */
+export type IpVersion = "all" | "v4" | "v6";
 
 const A = 1;
 /** The record type of a service's instances. */
@@ -216,7 +222,7 @@ function baseOk(base: unknown): base is string {
 }
 
 function urlOf(address: string, port: number): string {
-  const host = address.includes(":") ? `[${address}]` : address;
+  const host = urlHost(address);
   return port === 443 ? `https://${host}/` : `https://${host}:${port}/`;
 }
 
@@ -300,19 +306,44 @@ interface Seen {
   txt?: Map<string, Uint8Array | undefined>;
 }
 
+/** Whether `address` is an IPv6 one (an IPv4 address has no colon; a zone is no part of it). */
+function isV6(address: string): boolean {
+  return address.includes(":");
+}
+
+/** Whether an address of this family is one `ipVersion` takes. */
+export function takes(ipVersion: IpVersion, address: string): boolean {
+  return ipVersion === "all" || (ipVersion === "v6") === isV6(address);
+}
+
+/** Whether `address` is link-local IPv6 (`fe80::/10`), the kind that only means something with its zone. */
+function linkLocal(address: string): boolean {
+  return /^fe[89ab][0-9a-f]:/i.test(address);
+}
+
+/** The zone of `address` (`eth0` of `fe80::1%eth0`), if it carries one. */
+function zoneOf(address: string): string | undefined {
+  const at = address.indexOf("%");
+  return at < 0 ? undefined : address.slice(at + 1);
+}
+
 /**
  * What the answers to a browse say, gathered: each is added with the address
  * it came from, which stands for a server whose answer holds no address of its
- * own. A goodbye (a TTL of 0) forgets an instance.
+ * own. A goodbye (a TTL of 0) forgets an instance. `ipVersion` says which
+ * addresses count: an IPv6 link-local address of an answer comes with the zone
+ * of the address the answer came from (`fe80::1%eth0`), when that one has it.
  */
 export class Browse {
   readonly service: string;
+  readonly ipVersion: IpVersion;
   readonly #instances = new Map<string, Seen>();
   readonly #addresses = new Map<string, { v4: string[]; v6: string[] }>();
   readonly #suffix: string;
 
-  constructor(service: string) {
+  constructor(service: string, ipVersion: IpVersion = "all") {
     this.service = service;
+    this.ipVersion = ipVersion;
     this.#suffix = key(service.split(".").filter((l) => l.length > 0));
   }
 
@@ -340,8 +371,10 @@ export class Browse {
         const seen = this.#instances.get(owner);
         if (seen !== undefined) seen.txt = readTxt(record.rdata);
       } else if (record.type === A || record.type === AAAA) {
-        const address = record.type === A ? ipv4(record.rdata) : ipv6(record.rdata);
+        let address = record.type === A ? ipv4(record.rdata) : ipv6(record.rdata);
         if (address === undefined) continue;
+        const zone = zoneOf(from);
+        if (record.type === AAAA && linkLocal(address) && zone !== undefined) address = `${address}%${zone}`;
         const kept = this.#addresses.get(owner) ?? { v4: [], v6: [] };
         const list = record.type === A ? kept.v4 : kept.v6;
         if (!list.includes(address) && list.length < 8) list.push(address);
@@ -357,31 +390,217 @@ export class Browse {
       .map((s) => s.labels);
   }
 
-  #addressOf(seen: Seen): string {
+  /** The addresses of an instance `ipVersion` takes, IPv4 first; the one its answer came from when its host gave none. */
+  #addressesOf(seen: Seen): string[] {
     const kept = seen.target === undefined ? undefined : this.#addresses.get(seen.target);
-    return kept?.v4[0] ?? kept?.v6[0] ?? seen.from;
+    const own = [...(kept?.v4 ?? []), ...(kept?.v6 ?? [])].filter((a) => takes(this.ipVersion, a));
+    if (own.length > 0) return own;
+    return takes(this.ipVersion, seen.from) ? [seen.from] : [];
   }
 
-  /** The servers found: one a uid, by the first instance that says it. */
+  /** The servers found: one for each uid and address, by the first instance that says it. */
   servers(): Found[] {
     const found = new Map<string, Found>();
     for (const seen of this.#instances.values()) {
       if (seen.port === undefined || seen.txt === undefined) continue;
-      const server = fromTxt(this.#addressOf(seen), seen.port, seen.txt, seen.labels[0] ?? "");
-      if (server !== undefined && !found.has(server.uid)) found.set(server.uid, server);
+      for (const address of this.#addressesOf(seen)) {
+        const server = fromTxt(address, seen.port, seen.txt, seen.labels[0] ?? "");
+        if (server !== undefined && !found.has(`${server.uid} ${address}`))
+          found.set(`${server.uid} ${address}`, server);
+      }
     }
     return [...found.values()];
   }
 
-  /** The peers found: one for each instance, which names it. */
+  /** The peers found: one for each instance and address, which names it. */
   peers(): Peer[] {
     const found = new Map<string, Peer>();
     for (const seen of this.#instances.values()) {
       if (seen.port === undefined || seen.txt === undefined) continue;
-      const peer = peerFromTxt(this.#addressOf(seen), seen.port, seen.txt, seen.labels[0] ?? "");
-      if (peer !== undefined && !found.has(`${peer.name} ${peer.address}`))
-        found.set(`${peer.name} ${peer.address}`, peer);
+      for (const address of this.#addressesOf(seen)) {
+        const peer = peerFromTxt(address, seen.port, seen.txt, seen.labels[0] ?? "");
+        if (peer !== undefined && !found.has(`${peer.name} ${peer.address}`))
+          found.set(`${peer.name} ${peer.address}`, peer);
+      }
     }
     return [...found.values()];
   }
+}
+
+// What an advertisement writes: the answers a responder gives, with no socket.
+
+/** An IP address as DNS-SD advertises it (4 bytes for IPv4, 16 for IPv6); a zone (`%eth0`) is dropped, a record carries none. RangeError when it is not an IP address. */
+export function packAddress(address: string): Uint8Array {
+  const bare = address.split("%")[0] as string;
+  const four = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare);
+  if (four !== null) {
+    const bytes = four.slice(1).map(Number);
+    if (bytes.every((n) => n <= 255)) return Uint8Array.from(bytes);
+  } else if (bare.includes(":")) {
+    const packed = packV6(bare);
+    if (packed !== undefined) return packed;
+  }
+  throw new RangeError(`${address}: not an IP address`);
+}
+
+function packV6(text: string): Uint8Array | undefined {
+  // A tail written as an IPv4 address (`::ffff:192.0.2.1`) is two groups
+  const tail = /^(.*:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(text);
+  let body = text;
+  if (tail !== null) {
+    const v4 = tail[2]?.split(".").map(Number) as number[];
+    if (v4.some((n) => n > 255)) return undefined;
+    body = `${tail[1]}${(((v4[0] as number) << 8) | (v4[1] as number)).toString(16)}:${(((v4[2] as number) << 8) | (v4[3] as number)).toString(16)}`;
+  }
+  const halves = body.split("::");
+  if (halves.length > 2) return undefined;
+  const groups = (part: string | undefined): string[] => (part === undefined || part === "" ? [] : part.split(":"));
+  const head = groups(halves[0]);
+  const rest = groups(halves[1]);
+  const missing = 8 - head.length - rest.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return undefined;
+  const all = [...head, ...Array<string>(halves.length === 2 ? missing : 0).fill("0"), ...rest];
+  const out = new Uint8Array(16);
+  for (let i = 0; i < 8; i++) {
+    const group = all[i] as string;
+    if (!/^[0-9a-f]{1,4}$/i.test(group)) return undefined;
+    const n = Number.parseInt(group, 16);
+    out[2 * i] = n >> 8;
+    out[2 * i + 1] = n & 0xff;
+  }
+  return out;
+}
+
+/** A question a responder reads: what is asked, and whether the asker wants a unicast answer (RFC 6762 § 5.4). */
+export interface Question {
+  name: string;
+  type: number;
+  unicast: boolean;
+}
+
+/** The questions of a query (a message that is not a response), or undefined when it is not one a responder reads. */
+export function readQuery(message: Uint8Array): { id: number; questions: Question[]; section: Uint8Array } | undefined {
+  if (message.length < 12 || message.length > MAX_MESSAGE) return undefined;
+  const view = new DataView(message.buffer, message.byteOffset, message.byteLength);
+  const flags = view.getUint16(2);
+  if ((flags & 0x8000) !== 0 || (flags & 0x7800) !== 0) return undefined;
+  const count = view.getUint16(4);
+  if (count > 16) return undefined;
+  const questions: Question[] = [];
+  let at = 12;
+  for (let i = 0; i < count; i++) {
+    const name = readName(message, at);
+    if (name === undefined || name.next + 4 > message.length) return undefined;
+    const cls = view.getUint16(name.next + 2);
+    if ((cls & 0x7fff) === 1)
+      questions.push({ name: key(name.name), type: view.getUint16(name.next), unicast: (cls & 0x8000) !== 0 });
+    at = name.next + 4;
+  }
+  return { id: view.getUint16(0), questions, section: message.subarray(12, at) };
+}
+
+/** What a service says of itself: its instance, where it is, and how it is reached. */
+export interface Advertised {
+  /** The service type (`_lantern._tcp.local.`). */
+  service: string;
+  /** The instance's label (`Living room shelf`). */
+  instance: string;
+  /** The host's name (`shelf.local.`). */
+  host: string;
+  port: number;
+  /** The TXT pairs. */
+  txt: Readonly<Record<string, string>>;
+  /** The host's addresses, IPv4 and IPv6 alike (a zone is dropped). */
+  addresses: readonly string[];
+}
+
+/** One name, written as labels, with no compression. */
+function writeName(labels: readonly string[]): number[] {
+  const out: number[] = [];
+  for (const label of labels) {
+    const bytes = utf8(label);
+    if (bytes.length > 63) throw new RangeError(`${label}: a DNS label is at most 63 bytes`);
+    out.push(bytes.length, ...bytes);
+  }
+  return [...out, 0];
+}
+
+function u16(n: number): number[] {
+  return [(n >> 8) & 0xff, n & 0xff];
+}
+
+function u32(n: number): number[] {
+  return [...u16(Math.floor(n / 65536)), ...u16(n % 65536)];
+}
+
+function record(
+  owner: readonly string[],
+  type: number,
+  ttl: number,
+  rdata: readonly number[],
+  flush: boolean,
+): number[] {
+  return [...writeName(owner), ...u16(type), ...u16(flush ? 0x8001 : 1), ...u32(ttl), ...u16(rdata.length), ...rdata];
+}
+
+function labelsOf(name: string): string[] {
+  return name.split(".").filter((l) => l.length > 0);
+}
+
+/** The records of an advertisement: `ptr`, `srv`, `txt` and the addresses (A and AAAA), at `ttl` seconds (0 says goodbye). */
+export function advertisedRecords(
+  ad: Advertised,
+  ttl: number,
+): { ptr: number[]; srv: number[]; txt: number[]; a: number[][]; aaaa: number[][] } {
+  const service = labelsOf(ad.service);
+  const instance = [ad.instance, ...service];
+  const host = labelsOf(ad.host);
+  const pairs = Object.entries(ad.txt).flatMap(([k, v]) => {
+    const bytes = utf8(`${k}=${v}`);
+    if (bytes.length > 255) throw new RangeError(`${k}: a TXT entry is at most 255 bytes`);
+    return [bytes.length, ...bytes];
+  });
+  const packed = ad.addresses.map(packAddress);
+  return {
+    ptr: record(service, PTR, ttl, writeName(instance), false),
+    srv: record(instance, SRV, ttl, [...u16(0), ...u16(0), ...u16(ad.port), ...writeName(host)], true),
+    txt: record(instance, TXT, ttl, pairs.length > 0 ? pairs : [0], true),
+    a: packed.filter((p) => p.length === 4).map((p) => record(host, A, ttl, [...p], true)),
+    aaaa: packed.filter((p) => p.length === 16).map((p) => record(host, AAAA, ttl, [...p], true)),
+  };
+}
+
+/** A response (RFC 6762 § 6) with `records` as its answers; `question` (a query's own) is copied back into a legacy unicast one (§ 6.7). */
+export function respond(id: number, records: readonly number[][], question?: Uint8Array): Uint8Array {
+  const head = [...u16(id), ...u16(0x8400), ...u16(question === undefined ? 0 : 1), ...u16(records.length), 0, 0, 0, 0];
+  return Uint8Array.from([...head, ...(question ?? []), ...records.flat()]);
+}
+
+/**
+ * What a responder answers to `question` for `ad`: the records, or none when
+ * the question is not about it. A service type asks for its instances (the
+ * answer carries the rest, as RFC 6763 § 12 has it); an instance, for its SRV
+ * and TXT; the host, for its addresses.
+ */
+export function answerTo(ad: Advertised, question: Question, ttl = 120): number[][] {
+  const r = advertisedRecords(ad, ttl);
+  const wants = (type: number, wanted: number): boolean => type === wanted || type === ANY;
+  const service = key(labelsOf(ad.service));
+  const instance = key([ad.instance, ...labelsOf(ad.service)]);
+  const host = key(labelsOf(ad.host));
+  const addresses = [...r.a, ...r.aaaa];
+  if (question.name === service && wants(question.type, PTR)) return [r.ptr, r.srv, r.txt, ...addresses];
+  if (question.name === instance) {
+    const out: number[][] = [];
+    if (wants(question.type, SRV)) out.push(r.srv);
+    if (wants(question.type, TXT)) out.push(r.txt);
+    return out.length > 0 ? [...out, ...addresses] : [];
+  }
+  if (question.name === host) {
+    const out: number[][] = [];
+    if (wants(question.type, A)) out.push(...r.a);
+    if (wants(question.type, AAAA)) out.push(...r.aaaa);
+    return out;
+  }
+  return [];
 }
