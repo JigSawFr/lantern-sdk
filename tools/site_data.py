@@ -74,6 +74,7 @@ EXAMPLES = {"cpp": ("cpp/examples", {".cpp"}), "c": ("c/examples", {".c"}), "pyt
 LEVEL_FILES = {
     "python": ("python/tests/test_conformance.py", r'^LEVELS = "(.*)"$'),
     "typescript": ("typescript/test/integration/conformance.test.ts", r'^const LEVELS =\s*"(.*)";$'),
+    "go": ("go/server/conformance_test.go", r'^const LEVELS = "(.*)"$'),
 }
 SUPPORT = {"✓": "yes", "◐": "partial", "–": "no"}
 COLUMN_ID = {"C++": "cpp", "C": "c", "Python": "python", "TypeScript": "typescript", "Go": "go", "Rust": "rust"}
