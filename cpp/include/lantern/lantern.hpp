@@ -4,6 +4,7 @@
 
 #include <lantern/accounts.hpp>
 #include <lantern/canonical.hpp>
+#include <lantern/caseless.hpp>
 #include <lantern/chunks.hpp>
 #include <lantern/client.hpp>
 #include <lantern/credentials.hpp>
@@ -36,6 +37,7 @@
 #include <lantern/saves.hpp>
 #include <lantern/server.hpp>
 #include <lantern/sha256.hpp>
+#include <lantern/static_export.hpp>
 #include <lantern/static_library.hpp>
 #include <lantern/sync.hpp>
 #include <lantern/sync_store.hpp>

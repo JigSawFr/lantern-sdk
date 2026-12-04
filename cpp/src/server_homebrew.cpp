@@ -608,6 +608,16 @@ bool is_cheat_source(std::string_view source) noexcept
 
 } // namespace
 
+void write_homebrew_document_members(json::Writer& w, const Homebrew& entry, bool with_manifest)
+{
+    write_homebrew_members(w, entry, with_manifest);
+}
+
+void write_cheat_document_members(json::Writer& w, const CheatSet& set)
+{
+    write_cheat_members(w, set);
+}
+
 std::string_view cheat_problem(const CheatWrite& set)
 {
     if (!is_served_platform(set.platform))

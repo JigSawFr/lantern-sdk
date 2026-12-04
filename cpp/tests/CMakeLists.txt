@@ -33,6 +33,7 @@ endif ()
 if (LANTERN_BUILD_TESTS)
     add_executable(lantern_unit_tests
         unit/main.cpp
+        unit/caseless_tests.cpp
         unit/client_tests.cpp
         unit/coding_tests.cpp
         unit/crypto_tests.cpp
@@ -56,6 +57,7 @@ if (LANTERN_BUILD_TESTS)
         unit/server_sync_tests.cpp
         unit/server_tests.cpp
         unit/signing_tests.cpp
+        unit/static_export_tests.cpp
         unit/v04_client_tests.cpp
         unit/v05_client_tests.cpp
         unit/v05_vectors_tests.cpp

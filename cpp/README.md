@@ -103,6 +103,21 @@ for peers and the sync: see
   for one at an address in § 21.3's order: the origin's
   `/.well-known/lantern` (a server's handshake, not a static library's),
   then `<address>/lantern.json`.
+- **Writing a static library** (§ 21, `static_export.hpp`):
+  `export_static_library()` writes any `Library` (what a server would
+  serve: apps, titles, homebrew, cheat sets, and their files) as
+  `lantern.json` and `v1/` into a `StaticSink`, the app's own storage (a
+  USB key, an SD card; `adapters/posix/posix_static.hpp` has a folder).
+  The documents are a server's, the listings sorted by name as § 2.3
+  compares names (`caseless.hpp`: NFD, case folding, NFD, Unicode's own
+  tables, checked against Python's `unicodedata` over every code point),
+  cut into pages with their cursors fixed; every file is copied and checked
+  again by its SHA-256, and never left in the library when it fails. An
+  export replaces an earlier one and nothing else of the folder, keeps the
+  members of its `lantern.json` it does not know, and writes nothing over a
+  `lantern.json` of a newer schema. The same library gives the same
+  files each time, in the order and the pages of the Python and Go
+  generators.
 - **Variants and packages a device cannot use** (§ 6.1 to § 6.3,
   `variants.hpp`): an app's `requires` tokens and `includes`; the listing's
   `format` filter (`AppsQuery::format`); `formats` and `satisfies` of what
@@ -649,6 +664,7 @@ The CI (`.github/workflows/cpp.yml`, through `ci.yml`) checks all of these; run 
 cd cpp
 cmake --preset dev -DLANTERN_WERROR=ON && cmake --build --preset dev && ctest --preset dev
 python3 tools/gen_types.py --check     # the generated types match spec/schemas
+python3 tools/gen_unicode.py --check   # the Unicode tables match Python's unicodedata (same Unicode version only)
 git ls-files '*.cpp' '*.hpp' ':!:third_party/**' ':!:src/generated/**' ':!:include/lantern/types.hpp' \
   | xargs clang-format --dry-run --Werror   # clang-format 18 (pip install clang-format==18.1.8)
 run-clang-tidy -p build/dev 'cpp/src/[^g].*\.cpp$' 'cpp/adapters/.*\.cpp$'   # clang-tidy 22 (pip install clang-tidy)
@@ -899,6 +915,20 @@ const auto page    = (*library)->apps("switch");        // then its `next`: "2",
 const auto missing = (*library)->missing("switch", request);   // § 6.3, computed here
 ```
 
+Writing one, from any `Library` (a `MemoryLibrary`, or the app's own):
+
+```cpp
+auto folder = lantern::posix::DirectoryStaticSink::open("out/");   // or the app's own StaticSink
+lantern::StaticExportOptions options;
+options.uid       = "3d5c7e1a-0b2f-4c6d-9e8a-1f2b3c4d5e6f";   // never changes
+options.name      = "Shelf on a stick";
+options.generated = "2026-12-04T10:00:00Z";                    // the core has no clock
+const auto done   = lantern::export_static_library(library, *folder, options);
+```
+
+`examples/export_static.cpp` does it for the demo's library, and `ctest`
+reads what it wrote with the conformance suite (`run.py --static`).
+
 ## Errors
 
 Nothing throws: the library builds and runs with `-fno-exceptions
@@ -990,6 +1020,12 @@ if (done)
   committed; the CI fails when they are stale. Values a later version may
   add (a `kind`, a genre, a GPU name) are kept as strings; `requires.min`
   and unknown members of `requires` are kept raw, for § 8.7.
+- **Unicode tables.** `tools/gen_unicode.py` writes `src/generated/unicode_tables.cpp`
+  from Python's `unicodedata` (the full canonical decompositions, the case
+  foldings and the combining classes): what `caseless()` needs to sort
+  and compare names as § 2.3 says, the same tables the conformance suite
+  uses. The table says which Unicode version it is; the CI check only
+  compares when its Python has the same one.
 - **doctest** for the tests: one header, vendored, fast to build, and it
   runs with `-fno-exceptions`, which the CI tests.
 - **A push transport** (a handler called as the answer comes) rather than
@@ -1031,12 +1067,12 @@ if (done)
 | Path | What |
 |---|---|
 | `include/lantern/` | The public headers; `lantern.hpp` includes them all |
-| `src/` | The library; `src/generated/` from `tools/gen_types.py` |
+| `src/` | The library; `src/generated/` from `tools/gen_types.py` and `tools/gen_unicode.py` |
 | `adapters/curl/`, `adapters/mbedtls/` | The TLS transports, `Lantern::curl` and `Lantern::mbedtls` |
 | `adapters/http1/` | HTTP/1.1 over a byte stream, and POSIX TCP, for the mbedTLS and loopback adapters |
-| `adapters/posix/` | The loopback HTTP adapter, `/dev/urandom`, a UDP socket and the demo's HTTP listener (`server_posix.hpp`), tests and examples only |
+| `adapters/posix/` | The loopback HTTP adapter, `/dev/urandom`, a UDP socket, the demo's HTTP listener (`server_posix.hpp`) and a folder as a static library's sink (`posix_static.hpp`), tests and examples only |
 | `third_party/` | Monocypher and doctest, as published (`THIRD_PARTY_NOTICES.md`) |
 | `tests/unit/`, `tests/integration/` | doctest; the integration tests start `spec/server`, its peer and a static export, over HTTPS too for the adapters, and every scenario of `python/tools/hostile_server.py` |
 | `tests/fuzz/` | libFuzzer targets and their seed corpus |
 | `tests/consumer/` | An app using the library, both ways |
-| `examples/` | `read_library` and `pair_device`, the examples above; `lantern_demo_server`, the server core over a fictional library |
+| `examples/` | `read_library`, `pair_device` and `export_static`, the examples above; `lantern_demo_server`, the server core over a fictional library |

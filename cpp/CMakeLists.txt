@@ -56,6 +56,7 @@ add_library(lantern
     src/persist.cpp
     src/admin.cpp
     src/byte_range.cpp
+    src/caseless.cpp
     src/canonical.cpp
     src/chunks.cpp
     src/coding.cpp
@@ -74,6 +75,7 @@ add_library(lantern
     src/event_stream.cpp
     src/events.cpp
     src/generated/types.cpp
+    src/generated/unicode_tables.cpp
     src/hkdf.cpp
     src/deflate.cpp
     src/inflate.cpp
@@ -108,6 +110,7 @@ add_library(lantern
     src/server_sync.cpp
     src/sha256.cpp
     src/sharing.cpp
+    src/static_export.cpp
     src/static_library.cpp
     src/sync.cpp
     src/sync_client.cpp
@@ -178,6 +181,18 @@ if (LANTERN_BUILD_TESTS AND TARGET lantern_demo_server)
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run_conformance.py
                 --demo $<TARGET_FILE:lantern_demo_server> --suite ${LANTERN_SPEC_DIR}/conformance/run.py ${LANTERN_CONFORMANCE_COMPRESSED})
         set_tests_properties(conformance PROPERTIES TIMEOUT 300)
+    endif ()
+endif ()
+
+# What the library writes as a static library (SPEC.md § 21), read by the suite's --static: the demo's library
+# in pages of 100 and of 2, and an export over an export
+if (LANTERN_BUILD_TESTS AND TARGET lantern_export_static)
+    find_package(Python3 COMPONENTS Interpreter)
+    if (Python3_FOUND AND EXISTS "${LANTERN_SPEC_DIR}/conformance/run.py")
+        add_test(NAME static_export
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run_static_export.py
+                --exporter $<TARGET_FILE:lantern_export_static> --suite ${LANTERN_SPEC_DIR}/conformance/run.py)
+        set_tests_properties(static_export PROPERTIES TIMEOUT 300)
     endif ()
 endif ()
 
