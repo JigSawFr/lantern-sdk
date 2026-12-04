@@ -115,6 +115,24 @@ pub trait Transport: Send + Sync {
     fn pin_seen(&self, _spki: &str) {}
 }
 
+impl<T: Transport + ?Sized> Transport for &T {
+    fn send(&self, request: &Request, timeout: Duration) -> Result<Response> {
+        (**self).send(request, timeout)
+    }
+    fn pin_seen(&self, spki: &str) {
+        (**self).pin_seen(spki);
+    }
+}
+
+impl<T: Transport + ?Sized> Transport for std::sync::Arc<T> {
+    fn send(&self, request: &Request, timeout: Duration) -> Result<Response> {
+        (**self).send(request, timeout)
+    }
+    fn pin_seen(&self, spki: &str) {
+        (**self).pin_seen(spki);
+    }
+}
+
 /// Reads `source` whole, `limit` bytes at most.
 ///
 /// # Errors

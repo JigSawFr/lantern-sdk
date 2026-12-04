@@ -58,6 +58,7 @@ use crate::generated::models::{
 };
 use crate::homebrew::caseless_key;
 use crate::limits::{NAME, PAGE_ITEMS, clip, load_json};
+use crate::missing::missing;
 use crate::transport::Headers;
 use crate::variants::{FORMAT_WORD, REQUIRES_TOKEN, WORDS_MAX};
 use crate::vocabulary::{CORE_ID, FAMILIES, WORD, is_platform};
@@ -68,7 +69,6 @@ mod cors;
 mod discovery;
 mod files;
 mod library;
-mod missing;
 mod paging;
 mod problem;
 mod respond;
@@ -76,7 +76,6 @@ mod time;
 
 pub use discovery::Discovery;
 pub use library::{File, Library, MemoryLibrary, Source, file_path};
-pub use missing::missing;
 pub use problem::{LibraryError, PROBLEM_LANGUAGE, Problem};
 
 use paging::{Cursors, Key, Sealer, SortKey, page_size, scope};

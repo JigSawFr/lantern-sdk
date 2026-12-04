@@ -93,6 +93,19 @@ pub fn plain_http_allowed(url: &str) -> Result<bool> {
     Ok(o.scheme == "https" || is_loopback(&o.host))
 }
 
+/// `bytes S-E/T` of a `Content-Range`: the first byte, the last and the file's size.
+#[must_use]
+pub(crate) fn content_range(value: &str) -> Option<(u64, u64, u64)> {
+    let rest = value.trim().strip_prefix("bytes ")?;
+    let (range, total) = rest.split_once('/')?;
+    let (start, end) = range.split_once('-')?;
+    Some((
+        start.trim().parse().ok()?,
+        end.trim().parse().ok()?,
+        total.trim().parse().ok()?,
+    ))
+}
+
 /// The media type of a `Content-Type`, in lower case, without its parameters.
 #[must_use]
 pub fn media_type(content_type: Option<&str>) -> String {

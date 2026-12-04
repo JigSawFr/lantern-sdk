@@ -24,6 +24,7 @@ pub mod http;
 #[cfg(feature = "http")]
 pub mod http_transport;
 pub mod limits;
+pub mod missing;
 pub mod pairing;
 pub mod peers;
 pub mod problem;
@@ -32,6 +33,7 @@ pub mod profiles;
 pub mod server;
 pub mod signatures;
 pub mod spki;
+pub mod static_library;
 pub mod sync;
 pub mod transport;
 pub mod uid;
