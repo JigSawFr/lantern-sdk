@@ -13,8 +13,8 @@ use std::sync::Arc;
 use lantern_protocol::client::Entropy;
 use lantern_protocol::generated::models::Handshake;
 use lantern_protocol::server::{
-    AccountInfo, Auth, MemoryAccounts, MemoryRequests, MemorySaves, MemoryTokens, Options, Request,
-    SaveOptions, Server,
+    AccountInfo, Auth, EventOptions, MemoryAccounts, MemoryRequests, MemorySaves, MemoryTokens,
+    Options, Request, SaveOptions, Server,
 };
 use lantern_protocol::signatures::{DeviceKey, new_nonce};
 use lantern_protocol::transport::Headers;
@@ -85,6 +85,7 @@ fn main() -> Result<(), String> {
     options.auth = Some(auth);
     options.saves = Some(SaveOptions::new(Arc::new(MemorySaves::new())));
     options.requests = Some(Arc::new(MemoryRequests::new()));
+    options.events = Some(EventOptions::new(entropy.as_ref()));
     let server = Server::new(Arc::new(library), options).map_err(|e| e.to_string())?;
 
     let mut seed = [0u8; 32];

@@ -76,6 +76,7 @@ pub mod axum_adapter;
 mod caps;
 mod cors;
 mod discovery;
+mod events;
 mod families;
 mod files;
 mod library;
@@ -94,6 +95,7 @@ pub use auth::{
     Tokens, token_hash,
 };
 pub use discovery::Discovery;
+pub use events::{ChangeListener, EventOptions, LibraryChange};
 pub use library::{
     CheatDraft, File, Journal, Library, MemoryLibrary, Source, file_path, media_path,
 };
@@ -103,6 +105,7 @@ pub use requests::{MemoryRequests, RequestStore, StoredRequest};
 pub use saves::{MemorySaves, SAVE_SCHEME, SaveLimits, SaveOptions, SaveStore, UploadSession};
 
 use auth::{Caller, Gate};
+use events::Hub;
 use paging::{Cursors, Key, Sealer, Since, SortKey, page_size, scope};
 use respond::{json_reply, platform_of, problem_reply, query};
 
@@ -163,6 +166,17 @@ pub enum Body {
     Empty,
     /// A body in memory.
     Bytes(Vec<u8>),
+    /// A body that is not over until the reader says so, and that may wait for its
+    /// bytes: a stream of events (SPEC.md § 18.1). It has no length; whatever sends it
+    /// reads it on a thread that may wait. When the caller is gone, it calls `close` (and
+    /// drops the reader once it can): the stream frees what it held, such as its slot of
+    /// [`EventOptions::streams`], and its reader ends.
+    Stream {
+        /// The bytes, as they come.
+        reader: Box<dyn Read + Send>,
+        /// Told that nobody reads any more; callable more than once.
+        close: Arc<dyn Fn() + Send + Sync>,
+    },
     /// A body read as it is sent: a file, or a range of one.
     Reader {
         /// The bytes.
@@ -177,6 +191,7 @@ impl std::fmt::Debug for Body {
         match self {
             Self::Empty => f.write_str("Empty"),
             Self::Bytes(bytes) => write!(f, "Bytes({} bytes)", bytes.len()),
+            Self::Stream { .. } => f.write_str("Stream"),
             Self::Reader { length, .. } => write!(f, "Reader({length} bytes)"),
         }
     }
@@ -203,7 +218,7 @@ impl Reply {
         match self.body {
             Body::Empty => Ok(Vec::new()),
             Body::Bytes(bytes) => Ok(bytes),
-            Body::Reader { mut reader, .. } => {
+            Body::Stream { mut reader, .. } | Body::Reader { mut reader, .. } => {
                 let mut out = Vec::new();
                 reader.read_to_end(&mut out)?;
                 Ok(out)
@@ -261,6 +276,11 @@ pub struct Options {
     /// Where the requests for games are kept (SPEC.md § 11); `None`, the
     /// default, serves none. They need [`Options::auth`].
     pub requests: Option<Arc<dyn RequestStore>>,
+    /// Events (SPEC.md § 18): what changed, pushed on a stream at `<base>/v1/events` and
+    /// read by long polling at `changes?wait=`; `None`, the default, serves none. The server
+    /// keeps them in memory: [`Server::library_changed`] tells it of changes a library does
+    /// not tell by itself ([`Library::on_change`]), [`Server::shutdown`] ends the streams.
+    pub events: Option<EventOptions>,
     /// The clock, in Unix seconds, for the cursors, the signatures and the
     /// pairings; the system's by default.
     pub clock: Arc<dyn Fn() -> i64 + Send + Sync>,
@@ -293,6 +313,7 @@ impl Options {
             auth: None,
             saves: None,
             requests: None,
+            events: None,
             clock: Arc::new(|| {
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -333,6 +354,7 @@ pub struct Server {
     saves: Option<SaveOptions>,
     saves_lock: std::sync::Mutex<()>,
     requests: Option<requests::Requests>,
+    events: Option<Arc<Hub>>,
     pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -398,6 +420,11 @@ impl Server {
                 ));
             }
         }
+        if let Some(events) = &options.events
+            && let Err((field, expected)) = events.valid()
+        {
+            return Err(Error::field(expected, field));
+        }
         let mut fixed = None;
         if let Some(platforms) = &options.platforms {
             if let Some(bad) = platforms.iter().find(|p| !is_platform(p)) {
@@ -422,6 +449,16 @@ impl Server {
             origins.insert(origin.clone());
         }
         let lifetime = i64::try_from(options.cursor_lifetime.as_secs()).unwrap_or(i64::MAX);
+        let events = options.events.map(|opts| {
+            Arc::new(Hub::new(
+                opts,
+                Since::new(Sealer::new(options.secret.clone())),
+            ))
+        });
+        if let Some(hub) = &events {
+            let epoch = library.journal().map(Journal::epoch).unwrap_or_default();
+            library.on_change(events::listener(hub, epoch));
+        }
         Ok(Self {
             lib: library,
             uid: options.uid,
@@ -457,6 +494,7 @@ impl Server {
                 store,
                 lock: std::sync::Mutex::new(()),
             }),
+            events,
             clock: options.clock,
         })
     }
@@ -595,7 +633,12 @@ impl Server {
         };
         // A route of a family the server does not have is not one; so a method
         // of a family it has not (writing cheat sets) is one the route does not take.
-        routes.retain(|(family, _, _)| self.offers(family));
+        // `changes` with a `wait` is a long poll (SPEC.md § 18.3), a route of the family events.
+        let long_poll = segments.as_slice() == ["changes"] && self.long_poll(request);
+        routes.retain(|(family, _, _)| {
+            self.offers(family)
+                && (segments.as_slice() != ["changes"] || (*family == "events") == long_poll)
+        });
         if routes.is_empty() {
             return Err(not_found());
         }
@@ -608,7 +651,11 @@ impl Server {
             allowed.dedup();
             return Err(Problem::method_not_allowed(&allowed));
         };
-        Self::allow(&caller, families::scope_of(family))?;
+        if *family == "events" {
+            Self::allow_events(&caller)?;
+        } else {
+            Self::allow(&caller, families::scope_of(family))?;
+        }
         handler(self, request, &caller, &segments)
     }
 
@@ -703,6 +750,9 @@ impl Server {
                 features.insert(family.to_owned(), SCHEMA);
             }
         }
+        if self.events.is_some() && Self::allow_events(caller).is_ok() {
+            features.insert("events".to_owned(), SCHEMA);
+        }
         // Whoever reaches the server may pair, with a key (SPEC.md § 4.2).
         if self.gate.is_some() {
             features.insert("pairing".to_owned(), SCHEMA);
@@ -749,6 +799,12 @@ impl Server {
                     .saves
                     .as_ref()
                     .map(|s| i64::try_from(s.limits.kept).unwrap_or(i64::MAX)),
+                heartbeat: self.events.as_ref().map(|h| i64::from(h.opts.heartbeat)),
+                event_streams: self
+                    .events
+                    .as_ref()
+                    .map(|h| i64::try_from(h.opts.streams).unwrap_or(i64::MAX)),
+                wait: self.events.as_ref().map(|h| i64::from(h.opts.wait)),
                 ..Limits::default()
             }),
             language: self.motd.as_ref().map(|(_, language)| language.clone()),

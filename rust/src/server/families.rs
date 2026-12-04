@@ -103,6 +103,7 @@ impl Server {
                 .as_ref()
                 .is_some_and(|gate| gate.auth.admin.is_some()),
             "admin.requests" => self.offers("admin") && self.requests.is_some(),
+            "events" => self.events.is_some(),
             other => self.lib.offers(other),
         }
     }
@@ -113,7 +114,13 @@ impl Server {
         let route =
             |family, methods, handler: super::Handler| -> Route { (family, methods, handler) };
         match segments {
-            ["changes"] => vec![route("changes", READ, |s, r, c, _| s.handle_changes(r, c))],
+            ["changes"] => vec![
+                route("changes", READ, |s, r, c, _| s.handle_changes(r, c)),
+                route("events", READ, |s, r, c, _| s.handle_long_poll(r, c)),
+            ],
+            ["events"] => vec![route("events", &["GET"], |s, r, c, _| {
+                s.handle_events(r, c)
+            })],
             ["media", name] if !name.is_empty() => {
                 vec![route("titles", READ, |s, r, _, a| {
                     s.handle_media(r, arg(a, 1))

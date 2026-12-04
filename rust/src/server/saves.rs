@@ -575,6 +575,18 @@ impl Server {
         Ok(())
     }
 
+    /// Tells the account's streams that a backup was kept (SPEC.md § 18.2): the device it
+    /// names, else the paired device that sent it.
+    fn save_event(&self, owner: &str, save: &Save, caller: &Caller) {
+        self.emit(
+            super::events::save_data(save, caller.device.as_deref()).about(
+                Some(owner),
+                Some(&save.platform),
+                Some(&save.title_id),
+            ),
+        );
+    }
+
     fn owner(caller: &Caller) -> Result<&str, Problem> {
         caller
             .name
@@ -722,6 +734,7 @@ impl Server {
             self.prune(owner, &save)
                 .map_err(|e| self.saves_failed(request, &e))?;
         }
+        self.save_event(owner, &save, caller);
         let mut save = save;
         save.schema = Some(SCHEMA);
         json_reply(request, 201, &save)
@@ -861,7 +874,7 @@ impl Server {
                     .set("Lantern-Chunk-Size", saves.limits.chunk.to_string()); // SPEC.md § 9.3
                 Ok(reply)
             }
-            _ => self.upload_chunk(request, saves, &session),
+            _ => self.upload_chunk(request, saves, &session, caller),
         }
     }
 
@@ -870,6 +883,7 @@ impl Server {
         request: &Request,
         saves: &super::SaveOptions,
         session: &UploadSession,
+        caller: &Caller,
     ) -> Result<Reply, Problem> {
         query(request)?;
         let content_type = request
@@ -957,6 +971,7 @@ impl Server {
             .keep_upload(&session.id, save.clone())
             .map_err(fail)?;
         self.prune(&session.user, &save).map_err(fail)?;
+        self.save_event(&session.user, &save, caller);
         save.schema = Some(SCHEMA);
         let mut reply = json_reply(request, 201, &save)?;
         reply.headers.set("Upload-Offset", received.to_string());

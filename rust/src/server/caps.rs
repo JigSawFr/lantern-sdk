@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use super::auth::Caller;
-use super::{Problem, Request, Server};
+use super::{Library, LibraryError, Problem, Request, Server};
 use crate::generated::models::{App, Homebrew, Rating, RatingCap};
 use crate::ratings::hidden_by_cap;
 
@@ -38,20 +38,26 @@ impl Hider {
     }
 }
 
-impl Server {
-    /// The cap of `caller` as a filter, read from the library's titles.
-    pub(super) fn hider(&self, request: &Request, caller: &Caller) -> Result<Hider, Problem> {
-        let cap = caller.rating_cap.clone();
+impl Hider {
+    /// The cap as a filter, read from the library's titles.
+    pub(super) fn read(lib: &dyn Library, cap: Option<RatingCap>) -> Result<Self, LibraryError> {
         let mut rated = HashMap::new();
-        if cap.is_some() && self.lib.offers("titles") {
-            for title in self.lib.titles(&[]).map_err(|e| self.fail(request, e))? {
+        if cap.is_some() && lib.offers("titles") {
+            for title in lib.titles(&[])? {
                 rated.insert(
                     (title.platform, title.title_id),
                     title.ratings.unwrap_or_default(),
                 );
             }
         }
-        Ok(Hider { cap, rated })
+        Ok(Self { cap, rated })
+    }
+}
+
+impl Server {
+    /// The cap of `caller` as a filter, read from the library's titles.
+    pub(super) fn hider(&self, request: &Request, caller: &Caller) -> Result<Hider, Problem> {
+        Hider::read(self.lib.as_ref(), caller.rating_cap.clone()).map_err(|e| self.fail(request, e))
     }
 
     /// The library's apps but those of a title the caller's cap hides.
