@@ -119,7 +119,7 @@ jobs:
           python ../spec/conformance/run.py http://127.0.0.1:8090/ --origin https://app.example.org \
             --discover 127.0.0.1 | tee "$RUNNER_TEMP/demo.txt"
           kill "$pid"
-          grep -q '^Levels reached .*: Lantern Core +titles +homebrew +cheats +peers$' "$RUNNER_TEMP/demo.txt"
+          grep -q '^Levels reached .*: Lantern Core +titles +homebrew +cheats +peers +deltas$' "$RUNNER_TEMP/demo.txt"
 
   msrv:
     name: the oldest Rust (rust-version)
