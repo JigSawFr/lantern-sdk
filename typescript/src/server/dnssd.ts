@@ -73,13 +73,13 @@ export function instanceLabel(name: string, fallback: string): string {
 }
 
 function hostLabel(name: string): string {
-  const label = clip(
-    name
-      .split(".")[0]
-      ?.replace(/[^A-Za-z0-9-]/g, "-")
-      .replace(/^-+|-+$/g, "") ?? "",
-    63,
-  );
+  const mapped = (name.split(".")[0] ?? "").replace(/[^A-Za-z0-9-]/g, "-");
+  // Hyphens trimmed by hand: a regular expression on a name of the device's own is no need
+  let start = 0;
+  let end = mapped.length;
+  while (start < end && mapped[start] === "-") start++;
+  while (end > start && mapped[end - 1] === "-") end--;
+  const label = clip(mapped.slice(start, end), 63);
   return label === "" ? "lantern" : label;
 }
 
