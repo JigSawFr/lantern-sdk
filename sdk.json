@@ -105,7 +105,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -134,7 +134,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -153,7 +153,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -163,7 +163,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -182,7 +182,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -192,7 +192,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -211,7 +211,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -221,7 +221,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -240,7 +240,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -250,7 +250,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -269,7 +269,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -279,7 +279,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -298,7 +298,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -308,7 +308,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -327,7 +327,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -337,7 +337,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -356,7 +356,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -366,7 +366,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -385,7 +385,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -395,7 +395,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -414,7 +414,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -424,7 +424,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -453,7 +453,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -482,7 +482,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -511,7 +511,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -530,7 +530,7 @@
           "server": "yes"
         },
         "rust": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -540,7 +540,7 @@
       "support": {
         "cpp": {
           "client": "yes",
-          "server": "partial"
+          "server": "yes"
         },
         "c": {
           "client": "yes",
@@ -712,7 +712,7 @@
       "where": {
         "cpp": "cpp/include/lantern/events.hpp",
         "python": "python/src/lantern/server/__init__.py",
-        "typescript": "typescript/src/server/accounts.ts"
+        "typescript": "typescript/src/node/sqlite-accounts.ts"
       }
     },
     {
@@ -734,12 +734,13 @@
       "spec": "21",
       "calls": {
         "cpp": "StaticLibrary",
-        "c": null,
+        "c": "lantern_static_files_create",
         "python": "StaticLibrary",
         "typescript": "StaticLibrary"
       },
       "where": {
         "cpp": "cpp/include/lantern/static_library.hpp",
+        "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/static.py",
         "typescript": "typescript/src/client/delta.ts"
       }

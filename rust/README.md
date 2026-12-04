@@ -134,6 +134,27 @@ README says what is there.
   `vectors/sync-merge.json`, with the times of items (`parse_sync_time`,
   `format_sync_time`).
 
+- **Differential updates** (SPEC.md § 22, feature `deltas`): `chunks` is the
+  chunker `lantern-cdc-1` (`cut_file`, `gear`, `chunk_bounds`), a file's chunk
+  index (`build_chunk_index`, `chunks_ref_for`, `chunk_size_for`), the checks a
+  client makes before it uses one (`read_chunk_index`: bytes of the size and
+  SHA-256 `chunks` gives, `schema` 1, a chunker it knows, its file's `sha256` and
+  `size`, chunks of 1 byte to the chunker's most, 100,000 at most, their sizes
+  adding up to the file's: L-22.3-1), the plan of what to take from the bytes
+  the client holds (`delta_plan`, `ranges_of`) and `assemble`, which checks each
+  chunk and then the whole file as it goes and writes nothing past the file's
+  size (L-22.3-2, L-22.3-3). All of it is checked against
+  `vectors/chunks.json`. `Client::download_with_seeds` (and
+  `download_app_with_seeds`, `download_package_with_seeds`, which first checks
+  the package as `check_package` does) takes each chunk it finds in the seeds
+  and reads the rest as `Range` requests of the server, each answer checked
+  (`206`, the `Content-Range` asked for, no encoding, no byte more); the sink
+  commits only once the file's `sha256` is right. It reads the whole file
+  instead, and gives `None`, when the app has no index, the server withdrew
+  the family, the index cannot be used, no chunk is in the seeds, or a range or
+  a chunk fails (L-22.3-4). The ranges are read from the server alone; a mirror
+  or a peer is read through `assemble`'s own `read` callback.
+
 - **The server, first slice** (feature `server`, SPEC.md § 4 to § 6): a
   `Server` over a `Library` the application implements (or the `MemoryLibrary`
   for demos and small servers) answers a `Request` with a `Reply`, without
@@ -154,7 +175,7 @@ README says what is there.
   CI, in the tests and as a program (`tests/server_conformance.rs`, `Lantern
   Core`).
 
-What follows, a slice at a time, the same as the other languages: deltas and the
+What follows, a slice at a time, the same as the other languages: the
 static library for the client, and the rest of the server (tokens and pairing, signed
 requests, `titles`, `homebrew`, `saves`, `admin`, `events`, zstd and br for its JSON). The
 table of families in the repository's README says where each stands.

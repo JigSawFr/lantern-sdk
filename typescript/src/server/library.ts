@@ -185,8 +185,25 @@ export async function checkHomebrew(entry: Homebrew): Promise<string[]> {
   return problems;
 }
 
+/**
+ * The log of a library's own changes that a `MemoryLibrary` records in and answers /v1/changes from: each change
+ * of kind `added`, `removed` or `title` with its key and platform, at a growing position. `SqliteJournal`
+ * (`lantern-protocol/node`) keeps it in a file, so that positions and `epoch` survive a restart.
+ */
+export interface ChangeLog {
+  /** Changes when the log starts over (a token of another epoch is too old). */
+  readonly epoch: string;
+  /** The position of the last change. */
+  readonly seq: number;
+  /** The position below which the changes are gone. */
+  readonly floor: number;
+  record(kind: string, key: string, platform: string): void;
+  /** The `[kind, key]` of the changes after `after`, of these kinds, of `platform` when given, in order. */
+  since(after: number, kinds: readonly string[], platform: string | undefined): [string, string][];
+}
+
 /** A journal kept in memory, of the last `keep` changes. */
-export class MemoryJournal {
+export class MemoryJournal implements ChangeLog {
   readonly epoch = token(4);
   readonly keep: number;
   events: [number, string, string, string][] = []; // [position, kind, key, platform]
@@ -231,7 +248,7 @@ export class MemoryLibrary implements Library, Journal {
   readonly #cheatFiles = new Map<string, FileRef>();
   readonly #media = new Map<string, FileRef>();
   readonly #sections = new Map<string, Section>();
-  readonly #journal: MemoryJournal | undefined;
+  readonly #journal: ChangeLog | undefined;
   readonly #listeners: ((changes: LibraryChange[]) => void)[] = [];
 
   /**
@@ -242,7 +259,8 @@ export class MemoryLibrary implements Library, Journal {
     options: {
       base?: string;
       families?: Iterable<string>;
-      journal?: boolean;
+      /** `false`: no journal (the family `changes` is not offered); a `ChangeLog` to record in it (default: in memory). */
+      journal?: boolean | ChangeLog;
       deltas?: false | { min?: number; max?: number };
     } = {},
   ) {
@@ -251,7 +269,12 @@ export class MemoryLibrary implements Library, Journal {
     const families = new Set(options.families ?? LIBRARY_FAMILIES);
     if (this.#deltas === undefined) families.delete("deltas");
     this.families = families;
-    this.#journal = options.journal === false ? undefined : new MemoryJournal();
+    this.#journal =
+      options.journal === false
+        ? undefined
+        : typeof options.journal === "object"
+          ? options.journal
+          : new MemoryJournal();
   }
 
   readonly #deltas: { min: number; max: number } | undefined;

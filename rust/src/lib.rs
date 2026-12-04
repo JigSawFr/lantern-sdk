@@ -8,6 +8,7 @@
 
 pub mod bytes;
 pub mod canonical;
+pub mod chunks;
 pub mod client;
 pub mod digest;
 pub mod discovery;

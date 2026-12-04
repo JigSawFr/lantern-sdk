@@ -404,9 +404,13 @@ export interface LanternAppOptions {
    * Events (SPEC.md § 18), on by default: `heartbeat` (5 to 60 seconds, 15 by
    * default), `streams` a token holds at once (2), the longest `wait` of a long
    * poll (30 to 300, 60), `retry` (ms, 5000) and a stream's longest life
-   * (`maxSeconds`, an hour). false turns the family off.
+   * (`maxSeconds`, an hour). false turns the family off. `hub`: the journal of
+   * events, in memory by default (`SqliteEventHub` of `lantern-protocol/node`
+   * shares one between the processes of a server).
    */
-  events?: false | { heartbeat?: number; streams?: number; wait?: number; retry?: number; maxSeconds?: number };
+  events?:
+    | false
+    | { hub?: EventHub; heartbeat?: number; streams?: number; wait?: number; retry?: number; maxSeconds?: number };
   /**
    * Grants (SPEC.md § 19.3): the seed (32 bytes) of the server's grant key,
    * kept with its secrets (a new key when absent, its grants then void at a
@@ -561,7 +565,7 @@ export class LanternApp {
     if (st.heartbeat < 5 || st.heartbeat > 60) throw new RangeError("heartbeat is 5 to 60 seconds (SPEC.md § 18.4)");
     if (st.wait < 30 || st.wait > 300) throw new RangeError("wait is 30 to 300 seconds (SPEC.md § 18.4)");
     if (!Number.isInteger(st.streams) || st.streams < 1) throw new RangeError("streams is 1 or more");
-    this.hub = ev !== undefined ? new EventHub() : undefined;
+    this.hub = ev !== undefined ? (ev.hub ?? new EventHub()) : undefined;
     this.syncStore = options.sync === true ? new MemorySyncStore() : options.sync;
     this.syncItems = options.syncItems ?? 10000;
     if (this.syncItems < 1 || this.syncItems > 100000) throw new RangeError("syncItems is 1 to 100,000 (SPEC.md § 13)");

@@ -12,6 +12,6 @@
     { "id": "events", "spec": "18", "calls": { "cpp": "events", "c": "lantern_client_events", "python": "events", "typescript": "events" } },
     { "id": "serve", "spec": "17", "calls": { "cpp": "Server", "c": null, "python": "LanternApp", "typescript": "LanternApp" } },
     { "id": "static_write", "spec": "21", "calls": { "cpp": null, "c": null, "python": "export", "typescript": "writeStatic" } },
-    { "id": "static_read", "spec": "21", "calls": { "cpp": "StaticLibrary", "c": null, "python": "StaticLibrary", "typescript": "StaticLibrary" } }
+    { "id": "static_read", "spec": "21", "calls": { "cpp": "StaticLibrary", "c": "lantern_static_files_create", "python": "StaticLibrary", "typescript": "StaticLibrary" } }
   ]
 }
