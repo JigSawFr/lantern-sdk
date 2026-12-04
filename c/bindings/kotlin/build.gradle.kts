@@ -1,5 +1,5 @@
 plugins {
-    kotlin("jvm") version "2.0.21"
+    kotlin("jvm") version "2.2.21"
 }
 
 repositories {
@@ -10,9 +10,16 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
+// The runner's JDK is the newest one; the bytecode is Java 17's, as Android's
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
 kotlin {
     // Warnings are errors, as the C and C++ builds' are
     compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         allWarningsAsErrors.set(true)
     }
 }
