@@ -86,6 +86,7 @@ from lantern.http import Headers, plain_http_allowed
 from lantern.limits import CHEAT_SET, JSON_DOCUMENT, load_json
 from lantern.missing import homebrew_updates, missing
 from lantern.store import NewerOnDisk
+from lantern.text import caseless
 from lantern.uid import check_uid
 from lantern.vocabulary import FAMILIES, HOMEBREW_ID, PLATFORM
 
@@ -518,7 +519,7 @@ def export(
 
     for p in chosen:
         mine = []
-        for a in sorted((a for a in apps if a.platform == p), key=lambda a: ((a.name or "").casefold(), a.id)):
+        for a in sorted((a for a in apps if a.platform == p), key=lambda a: (caseless(a.name or ""), a.id)):
             doc = a.to_json()
             doc["file"] = blob(a.file, a.sha256, a.size)
             chunked(doc, a.sha256)
@@ -529,7 +530,7 @@ def export(
         ):
             docs[layout_path("apps", p, page=n)] = _dump(page)
         tdocs = []
-        for t in sorted((t for t in titles if t.platform == p), key=lambda t: (t.name.casefold(), t.title_id)):
+        for t in sorted((t for t in titles if t.platform == p), key=lambda t: (caseless(t.name), t.title_id)):
             doc = t.to_json()
             doc.pop("schema", None)
             _images(doc)
@@ -543,7 +544,7 @@ def export(
         ):
             docs[layout_path("titles", p, page=n)] = _dump(page)
         listed = []
-        for e in sorted((e for e in entries if e.platform == p), key=lambda e: (e.name.casefold(), e.id)):
+        for e in sorted((e for e in entries if e.platform == p), key=lambda e: (caseless(e.name), e.id)):
             full = e.to_json()
             full.pop("schema", None)
             _images(full)

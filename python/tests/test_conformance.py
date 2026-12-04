@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import re
 import socket
 import threading
@@ -25,12 +26,25 @@ from types import ModuleType
 import pytest
 
 from conftest import SPEC
-from demo import DEMO_KEY, DEMO_ORIGIN, DEMO_TOKEN, GRANT_SEED, UID, build_library, demo_accounts, make_lantern, serve
+from demo import (
+    BASE,
+    DEMO_KEY,
+    DEMO_ORIGIN,
+    DEMO_TOKEN,
+    GRANT_SEED,
+    UID,
+    blob,
+    build_library,
+    demo_accounts,
+    make_lantern,
+    serve,
+)
 from lantern import ed25519, static
 from lantern.peer import Peer
 from lantern.server.discovery import DiscoveryResponder
 from lantern.server.files import FileRef
 from lantern.server.http import content_coding
+from lantern.server.library import MemoryLibrary
 from lantern.spki import spki_sha256
 
 pytestmark = pytest.mark.conformance
@@ -314,6 +328,30 @@ def test_the_generators_static_library(tmp_path: Path) -> None:
     ):
         assert re.search(rf"^PASS\s+§ \S+\s+static\.{re.escape(check)}\s", report, re.M), f"{check}\n{report}"
     assert "Levels reached (SPEC.md § 17, draft 0.11): Lantern Static" in report
+
+
+def test_the_generator_orders_names_as_the_text_does(tmp_path: Path) -> None:
+    """SPEC.md § 2.3, § 21.1: a listing is sorted by the canonical caseless match of its names, so `É` is an `e`."""
+    lib = MemoryLibrary(base=BASE)
+    names = ["Zephyr Cove", "Éclat du Verger", "Frostline", "Ärger im Hafen"]
+    for i, name in enumerate(names):
+        lib.add_app_file(
+            data=blob(name, 100),
+            platform="switch",
+            title_id=f"0100AB12000{i}0000",
+            app_id=f"0100AB12000{i}0000",
+            type="base",
+            version_code=0,
+            version_name="1.0.0",
+            name=name,
+            format="nsp",
+            added=f"2026-10-{10 + i:02d}T12:00:00Z",
+        )
+    static.export(lib, tmp_path / "library", uid=UID, name="Shelf", page_size=10)
+    page = json.loads((tmp_path / "library/v1/apps/switch/pages/1.json").read_text())
+    assert [a["name"] for a in page["items"]] == ["Ärger im Hafen", "Éclat du Verger", "Frostline", "Zephyr Cove"]
+    out = io.StringIO()
+    assert suite().main(["--static", str(tmp_path / "library")], out=out) == 0, out.getvalue()
 
 
 def zstd_available() -> bool:

@@ -126,6 +126,7 @@ from lantern.server.saves import (
 from lantern.server.sync import SyncStore
 from lantern.server.title_requests import OPEN_LIMIT, STATUSES, RequestStore, StoredRequest, new_request_id
 from lantern.spki import short as spki_short
+from lantern.text import caseless
 from lantern.uid import check_uid
 from lantern.vocabulary import (
     BUILD_ID,
@@ -871,7 +872,7 @@ class LanternApp:
                 return (0, -day, a.id) if day is not None else (1, 0, a.id)
 
             return release
-        return lambda a: ((a.name or "").casefold(), a.id)
+        return lambda a: (caseless(a.name or ""), a.id)
 
     def releases(self) -> dict[tuple[str, str], int]:
         if "titles" not in self.library.families:
@@ -916,7 +917,7 @@ class LanternApp:
             and (kind is None or a.type == kind)
             and (fmt is None or a.format == fmt)
             and (title_id is None or a.title_id == title_id)
-            and (not text or text.casefold() in (a.name or "").casefold())
+            and (not text or caseless(text) in caseless(a.name or ""))
         ]
         scope = self.cursors.scope("apps", platform, kind, fmt, title_id, text, sort)
         return self._apps_page(request, apps, scope, sort)
@@ -1505,7 +1506,7 @@ class LanternApp:
 
     @staticmethod
     def homebrew_key(e: Homebrew) -> SortKey:
-        return (e.name.casefold(), e.platform, e.id)
+        return (caseless(e.name), e.platform, e.id)
 
     def h_homebrew_list(self, request: ServerRequest, account: Account, args: Sequence[str]) -> ServerResponse:
         platform = platform_of(request)
@@ -1524,7 +1525,7 @@ class LanternApp:
             and (platform is None or e.platform == platform)
             and (kind is None or e.effective_kind == kind)
             and (genre is None or genre in (e.genres or ()))
-            and (not text or text.casefold() in e.name.casefold())
+            and (not text or caseless(text) in caseless(e.name))
         ]
         scope = self.cursors.scope("homebrew", platform, text, kind, genre)
         page = self.cursors.page(

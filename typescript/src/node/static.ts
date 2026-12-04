@@ -19,6 +19,7 @@ import type { App, CheatSet, ChunksRef, Homebrew, Image, Package, Title } from "
 import type { Library } from "../server/library.ts";
 import { sha256Hex } from "../sha256.ts";
 import { HANDSHAKE, layoutPath, relativeOk, type StaticSource } from "../static.ts";
+import { caseless } from "../text.ts";
 import { FAMILIES } from "../vocabulary.ts";
 import { FileSink, sha256File } from "./index.ts";
 
@@ -103,7 +104,7 @@ export interface StaticInput {
   chunkIndex?(doc: { sha256: string; chunks: ChunksRef }): Promise<Uint8Array | undefined>;
 }
 
-const fold = (text: string | undefined): string => (text ?? "").toLowerCase();
+const fold = (text: string | undefined): string => (text ?? "").toLowerCase(); // a cheat set's source (no order in the text)
 const byKeys = (a: (string | number)[], b: (string | number)[]): number => {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const x = a[i] ?? "";
@@ -217,7 +218,7 @@ export class StaticWriter {
     for (const p of platforms) {
       const apps = input.apps
         .filter((a) => a.platform === p)
-        .sort((a, b) => byKeys([fold(a.name), a.id], [fold(b.name), b.id]));
+        .sort((a, b) => byKeys([caseless(a.name), a.id], [caseless(b.name), b.id]));
       const docs: App[] = [];
       for (const a of apps) {
         const { schema: _s, ...rest } = a as App & { schema?: number };
@@ -234,7 +235,7 @@ export class StaticWriter {
       }
       const titles = input.titles
         .filter((t) => t.platform === p)
-        .sort((a, b) => byKeys([fold(a.name), a.title_id], [fold(b.name), b.title_id]))
+        .sort((a, b) => byKeys([caseless(a.name), a.title_id], [caseless(b.name), b.title_id]))
         .map(titleImages);
       for (const t of titles)
         await this.#put(layoutPath("title", { platform: p, id: t.title_id }), { schema: SCHEMA, ...t });
@@ -249,7 +250,7 @@ export class StaticWriter {
       }
       const entries = input.homebrew
         .filter((e) => e.platform === p)
-        .sort((a, b) => byKeys([fold(a.name), a.id], [fold(b.name), b.id]));
+        .sort((a, b) => byKeys([caseless(a.name), a.id], [caseless(b.name), b.id]));
       const listed: Homebrew[] = [];
       for (const e of entries) {
         const { schema: _s, ...rest } = e as Homebrew & { schema?: number };
