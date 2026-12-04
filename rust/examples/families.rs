@@ -12,7 +12,9 @@ use std::sync::Arc;
 
 use lantern_protocol::client::Entropy;
 use lantern_protocol::generated::models::Handshake;
-use lantern_protocol::server::{Options, Request, Server};
+use lantern_protocol::server::{
+    Auth, MemoryAccounts, MemoryTokens, Options, Request, Server,
+};
 use lantern_protocol::transport::Headers;
 use lantern_protocol::vocabulary::FAMILIES;
 
@@ -32,6 +34,14 @@ fn main() -> Result<(), String> {
     let library = demo::library(entropy.clone())?;
     let mut options = Options::new(demo::UID, "Demo shelf", entropy.as_ref());
     options.base = demo::BASE.to_owned();
+    // A public library that pairs: what the one caller with no token is offered.
+    let mut auth = Auth::new(
+        Arc::new(MemoryAccounts::new()),
+        Arc::new(MemoryTokens::new()),
+        entropy.clone(),
+    );
+    auth.public = true;
+    options.auth = Some(auth);
     let server = Server::new(Arc::new(library), options).map_err(|e| e.to_string())?;
     let reply = server.handle(&Request {
         method: "GET".to_owned(),
@@ -40,6 +50,7 @@ fn main() -> Result<(), String> {
         headers: Headers::new(),
         body: Vec::new(),
         secure: false,
+        remote: None,
     });
     let hello: Handshake = serde_json::from_slice(&reply.into_bytes().map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;

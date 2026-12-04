@@ -123,6 +123,10 @@ impl Server {
     /// (L-2.5-2), errors included, and `Strict-Transport-Security` (L-2-11).
     /// Never a credential: no `Access-Control-Allow-Credentials` (L-2.5-5).
     pub(crate) fn decorate(&self, request: &Request, reply: &mut Reply) {
+        // Every answer carries `Date`, for the client whose clock is wrong (SPEC.md § 5.4, L-5.4-7).
+        reply
+            .headers
+            .set("Date", super::time::format_http_date(self.now()));
         if let Some(allow) = self.cors_allow(request) {
             reply.headers.set("Access-Control-Allow-Origin", allow);
             if !(reply.status == 204 && request.method == "OPTIONS") {
