@@ -128,7 +128,7 @@ func (s *Server) findCheat(r *http.Request, id string) (*lantern.CheatSet, *Prob
 
 // handleCheatText is GET <base>/v1/cheats/{id}: the set's text, as a file (SPEC.md § 6.6, § 10).
 func (s *Server) handleCheatText(w http.ResponseWriter, r *http.Request) *Problem {
-	id, _ := r.Context().Value(argKey{}).(string)
+	id := argsOf(r)[0]
 	if _, p := s.findCheat(r, id); p != nil {
 		return p
 	}
@@ -246,7 +246,7 @@ func (s *Server) handleCheatPost(w http.ResponseWriter, r *http.Request) *Proble
 
 // handleCheatWrite is PUT and DELETE <base>/v1/cheats/{id} (SPEC.md § 10, scope cheats.write).
 func (s *Server) handleCheatWrite(w http.ResponseWriter, r *http.Request) *Problem {
-	id, _ := r.Context().Value(argKey{}).(string)
+	id := argsOf(r)[0]
 	s.cheatsMu.Lock()
 	defer s.cheatsMu.Unlock()
 	found, p := s.findCheat(r, id)

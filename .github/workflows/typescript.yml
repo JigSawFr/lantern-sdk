@@ -1,11 +1,13 @@
 # The TypeScript library (typescript/): the generated types against the
 # specification's schemas, Biome, tsc in strict mode, the build and its
 # package (and its lantern-static command); the unit tests and the
-# specification's vectors on Node 22, 24 and 26 (every LTS); the client against the malicious
+# specification's vectors on Node 22.18 (the least package.json's engines
+# takes), 22, 24 and 26 (every LTS); the client against the malicious
 # test server (every scenario its --list gives) and against the
 # specification's reference server (over TLS, with a token bound to its key;
 # draft 0.5's events, sync, encrypted saves, grants and its peer, static
-# libraries); the conformance suite against the toolkit's demo server
+# libraries; the SQLite files of the stores, read by the Python library's and
+# the other way round); the conformance suite against the toolkit's demo server
 # (node:http and fetchHandler, with the levels it reaches, a peer of the
 # toolkit's, and lantern-static's output checked by --static); and the library
 # in Chromium (events and decryption included).
@@ -83,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [ "22", "24", "26" ]
+        node: [ "22.18", "22", "24", "26" ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -193,6 +195,10 @@ jobs:
         env:
           PYTHON: python
         run: node --test --test-concurrency=1 --test-reporter=spec test/integration/reference-v05.test.ts
+      - name: The SQLite files of the stores, written by one side and read by the other (TypeScript and Python)
+        env:
+          PYTHON: python
+        run: node --test --test-concurrency=1 --test-reporter=spec test/integration/sqlite-cross.test.ts
 
   conformance:
     name: the conformance suite against the demo server

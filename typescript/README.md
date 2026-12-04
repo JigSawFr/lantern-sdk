@@ -405,7 +405,11 @@ a peer with `peer.advertiseDnssd()`: a responder of multicast DNS with no
 dependency, which answers on IPv4 and IPv6 (`ipVersion`) with every address of
 the device on a local network, or the `addresses` given, so that a dual-stack
 device is found on both. It announces itself when it starts and says goodbye
-when it stops. It does not probe for a name another device holds, and keeps no
+when it stops. Before it announces, it probes for its name (RFC 6762 § 8.1):
+a name another device answers for with other records is not taken, and the
+instance becomes `Name (2)`, `Name (3)`… (`advert.advertised.instance` says
+which; `probe: false` skips it). It does not settle two devices that start
+together on one name, nor watch for a conflict once announced, and keeps no
 list of the answers a querier knows already.
 
 ```ts
@@ -415,6 +419,13 @@ const advert = await advertiseDnssd(app, { httpsPort: 443 });
 // …
 await advert.stop();
 ```
+
+A server found at a link-local address is reached with its zone: give the
+client `https://[fe80::1%25eth0]:8443/` (`%eth0` unescaped reads too). A URL
+has no zone, so the client keeps `client.zone` apart, hands it to
+`NodeTransport` (which connects to `fe80::1%eth0`), and writes it back in the
+record (`client.serverUrl()`); a transport that cannot, `FetchTransport` for
+one, refuses such an address with `Unsupported`.
 
 Multicast is not testable in CI: the tests cover the logic (addresses, zones,
 versions, the fallback to IPv4), the responder's answers read back by the
@@ -536,7 +547,12 @@ createServer(nodeHandler(app)).listen(8080);
 
 A server implements `Library` over what it has (its database, its scan),
 and `Accounts` over its own store; `MemoryLibrary` and `MemoryAccounts` are
-complete ones, in memory. Every method may be async. Without `accounts`, an
+complete ones, in memory. Every method may be async. An account has a
+`ratingCap` (`updateUser(name, { ratingCap })`; `null` removes it), and a
+device a cap of its own and a suspension (`updateDevice(id, { device, scopes,
+ratingCap, suspended })`): a token's caller holds the stricter of the two caps
+(`ratings.stricter`), and a suspended device is answered as a frozen account
+until it is lifted. Without `accounts`, an
 `authenticate(request)` hook resolves the server's own tokens to an
 `Account` (one with a `key` is still checked for its signature).
 
@@ -765,8 +781,9 @@ and `GenerationChanged` (sync). All derive from `LanternError`.
 
 - `PeerServer` over TLS (it speaks plain HTTP on a private network, as
   § 19.4 allows).
-- DNS-SD in a browser, which has no UDP; and, on the responder, the probing
-  for a taken name (RFC 6762 § 8.1).
+- DNS-SD in a browser, which has no UDP; and, on the responder, the
+  tie-break of two probers of one name (RFC 6762 § 8.2) and the watch for a
+  conflict once announced (§ 9).
 - Pinning in a browser: impossible (above).
 - Images of a library's folder served on the server's own origin (SPEC.md
   § 7.1's `media` route): a title's `icon` and the like stay external.

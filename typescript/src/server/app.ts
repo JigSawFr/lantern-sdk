@@ -1017,12 +1017,13 @@ export class LanternApp {
     if (device === undefined || user === undefined) return undefined;
     const account: Account = {
       scopes: new Set(device.scopes.filter((s) => user.scopes.includes(s))),
-      state: user.state === "frozen" ? "frozen" : "active",
+      state: user.state === "frozen" || device.suspended === true ? "frozen" : "active",
       name: user.name,
       device: device.id,
     };
     if (device.key !== undefined) account.key = device.key;
-    if (device.ratingCap !== undefined) account.ratingCap = device.ratingCap;
+    const cap = ratings.stricter(device.ratingCap, user.ratingCap);
+    if (cap !== undefined) account.ratingCap = cap;
     account.deviceName = device.device;
     return account;
   }

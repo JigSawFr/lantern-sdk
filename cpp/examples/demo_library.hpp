@@ -522,7 +522,9 @@ inline Result<void> fill_cheats(MemoryLibrary& library)
 
 // Adds the demo's apps, titles, sections, homebrew and cheat sets to `library`, and a journal of
 // its changes; false, and the reason, if one is refused.
-inline Result<void> fill(MemoryLibrary& library)
+// `mirror`: where the android app's bytes are also served (§ 19.2), by another server that asks for no
+// credential; empty: an address that no one serves, which is enough to be announced.
+inline Result<void> fill(MemoryLibrary& library, std::string_view mirror_url = {})
 {
     if (auto kept = library.keep_journal(); !kept)
         return kept;
@@ -534,9 +536,9 @@ inline Result<void> fill(MemoryLibrary& library)
     std::vector<App> listed;
     static constexpr std::array<std::string_view, 1> compression { "fs-compression" };
     static constexpr std::array<std::string_view, 2> compression_and_patch { "fs-compression", "sigpatch" };
-    static constexpr std::array<std::string_view, 1> mirror {
-        "https://mirror.example.org/lumen-drift-1.2.0.apk"
-    };
+    const std::array<std::string_view, 1> mirror { mirror_url.empty()
+            ? std::string_view { "https://mirror.example.org/lumen-drift-1.2.0.apk" }
+            : mirror_url };
     std::array<AppInclude, 1> includes {};
     includes[0].app_id       = "0100CD3400020800";
     includes[0].version_code = 196608;

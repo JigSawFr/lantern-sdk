@@ -1000,20 +1000,34 @@ Result<AppChanges> MemoryLibrary::app_changes(
 Result<TitleDelta> MemoryLibrary::title_changes(std::uint64_t after, std::string_view platform,
     std::string_view /*languages*/, const Allocator& allocator)
 {
-    // The titles touched since, once each, in order of platform and id
+    // The titles touched since, once each, in order of the journal; at most `title_changes_limit_` of them
     Vector<const Entry*> touched(allocator);
+    TitleDelta out(allocator);
     for (const Entry& entry : entries_)
     {
         if (entry.kind != Entry::Kind::title || entry.position <= after
             || (!platform.empty() && entry.platform != platform))
             continue;
-        if (std::ranges::none_of(touched, [&](const Entry* other)
-                { return other->platform == entry.platform && other->key == entry.key; }))
-            touched.push_back(&entry);
+        const bool seen = std::ranges::any_of(touched,
+            [&](const Entry* other) { return other->platform == entry.platform && other->key == entry.key; });
+        if (seen)
+        {
+            if (out.more)
+                continue;
+            out.through = entry.position;
+            continue;
+        }
+        if (title_changes_limit_ != 0 && touched.size() >= title_changes_limit_)
+        {
+            // Part of them: the client asks again from the last entry taken
+            out.more = true;
+            continue;
+        }
+        touched.push_back(&entry);
+        out.through = entry.position;
     }
     std::ranges::sort(touched, [](const Entry* a, const Entry* b)
         { return a->platform != b->platform ? a->platform < b->platform : a->key < b->key; });
-    TitleDelta out(allocator);
     for (const Entry* entry : touched)
     {
         if (const Title* title = find_title(entry->platform, entry->key))

@@ -5,6 +5,7 @@
 // the conformance suite plays the same against the demo server.
 #include <doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstddef>
@@ -366,6 +367,8 @@ struct Fixture
         REQUIRE(store.add_account("root", all, false, start));
         REQUIRE(store.add_account("lea", only_library, false, start));
         REQUIRE(store.add_account("nolib", only_saves, false, start));
+        constexpr std::array<std::string_view, 3> cheaters { "library", "cheats", "cheats.write" };
+        REQUIRE(store.add_account("kai", cheaters, false, start));
         REQUIRE(store.add_token(root, "root", "Root's console", all, std::nullopt, start));
         REQUIRE(store.add_token(lea, "lea", "Lea's console", only_library, std::nullopt, start));
         REQUIRE(store.add_token(nolib, "nolib", "A tablet", only_saves, std::nullopt, start));
@@ -409,16 +412,18 @@ struct Fixture
     }
 
     // The token of a device paired and approved by the admin with `cap`, for `lea`, the scope library.
-    [[nodiscard]] std::string capped_token(std::string_view cap) const
+    // `user` kai holds the scopes cheats and cheats.write too, which `scopes` then asks for.
+    [[nodiscard]] std::string capped_token(
+        std::string_view cap, std::string_view user = "lea", std::string_view scopes = R"(["library"])") const
     {
-        const ServerResponse pairing
-            = send("POST", "/pairing", R"({"schema":1,"device":"Lea's tablet","scopes":["library"]})", {});
+        const ServerResponse pairing = send("POST", "/pairing",
+            R"({"schema":1,"device":"Lea's tablet","scopes":)" + std::string(scopes) + "}", {});
         REQUIRE(pairing.status == 200);
         const std::string poll = text_of(pairing.body, "poll").substr(base.size());
         const std::string id   = text_of(get("/admin/pairings", root).body, "id");
         REQUIRE(send("POST", "/admin/pairings/" + id,
-                    R"({"schema":1,"decision":"approve","user":"lea","scopes":["library"],"rating_cap":)"
-                        + std::string(cap) + "}")
+                    R"({"schema":1,"decision":"approve","user":")" + std::string(user) + R"(","scopes":)"
+                        + std::string(scopes) + R"(,"rating_cap":)" + std::string(cap) + "}")
                     .status
             == 204);
         const std::string token = text_of(get(poll, {}).body, "token");
@@ -494,6 +499,53 @@ TEST_CASE("deltas: a rating cap hides the index of what it hides (SPEC.md 5.6)")
         = text_of(f.get("/apps?title_id=" + std::string(mature), lea).body, "file").substr(base.size());
     CHECK(f.get(file, lea, "switch", "bytes=0-9").status == 206);
     refused(f.get(file, token, "switch", "bytes=0-9"), 404, "not_found");
+}
+
+TEST_CASE("caps: an image, and the writing of a cheat set, of a title the cap hides give 404 (SPEC.md 5.6)")
+{
+    Fixture f;
+    const std::string png = "\x89PNG fictional image";
+    const auto view       = std::as_bytes(std::span(png.data(), png.size()));
+    auto image            = f.library.add_media(view, "png");
+    REQUIRE(image);
+    Title adult = title_of(mature, "Mature", "18");
+    adult.icon  = *image;
+    REQUIRE(f.library.add_title(adult));
+    f.library.offer_cheats();
+    f.library.accept_cheat_writes(true);
+    f.server.emplace(server_of(f.library, f.random, f.clock, true, &f.store));
+
+    const std::string token
+        = f.capped_token(R"({"age":12})", "kai", R"(["library","cheats","cheats.write"])");
+    // The image is the title's, which the cap hides; the account sees it
+    const std::string media = std::string(image->url).substr(base.size());
+    refused(f.get(media, token), 404, "not_found");
+    CHECK(f.get(media, lea).status == 200);
+
+    const auto cheat = [&](std::string_view title_id)
+    {
+        return std::string(R"({"schema":1,"platform":"switch","title_id":")") + std::string(title_id)
+            + R"(","build_id":"0123456789ABCDEF","source":"Lantern tests","text":"[Lamp]\n04000000 0011A0B0 00000063\n"})";
+    };
+    refused(f.send("POST", "/cheats", cheat(mature), token), 404, "not_found");
+    CHECK(f.send("POST", "/cheats", cheat(gentle), token).status == 201);
+
+    // A set of the hidden title, written by the library: a capped token neither reads, replaces nor deletes
+    // it
+    CheatWrite hidden;
+    hidden.platform   = "switch";
+    hidden.title_id   = mature;
+    hidden.build_id   = "0123456789ABCDEF";
+    hidden.source     = "Community list";
+    hidden.text       = "[Moon]\n04000000 00ABC010 0000FFFF\n";
+    const auto stored = f.library.add_cheat(hidden);
+    REQUIRE(stored);
+    const std::string route = "/cheats/" + std::string(stored->id);
+    refused(f.send("DELETE", route, {}, token), 404, "not_found");
+    refused(f.send("PUT", route, cheat(mature), token), 404, "not_found");
+    const auto kept = f.library.cheats(Allocator {});
+    REQUIRE(kept);
+    CHECK(std::ranges::any_of(*kept, [&](const CheatSet& set) { return set.id == stored->id; }));
 }
 
 TEST_CASE("deltas: a server that does not offer them says so, and has no route")

@@ -320,7 +320,7 @@ type Credentials struct {
 // User is the demo's account: it holds the scopes `library`, `cheats` and `cheats.write`.
 const User = "lea"
 
-var demoScopes = []string{"library", "cheats", "cheats.write"}
+var demoScopes = []string{"library", "saves", "cheats", "cheats.write", "requests", "admin"}
 
 // Accounts is a store with the demo's account and one device of it, whose token is bound to a key
 // made now, for the conformance suite's `--token` and `--key`.

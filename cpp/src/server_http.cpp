@@ -246,6 +246,11 @@ std::string_view status_text(std::uint16_t status) noexcept
 namespace detail
 {
 
+bool etag_matches(std::string_view header, std::string_view etag) noexcept
+{
+    return matches(header, etag);
+}
+
 ServerState::~ServerState()
 {
     // The library keeps no pointer to a state that is gone
