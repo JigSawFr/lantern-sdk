@@ -193,13 +193,26 @@ pub fn token_hash(token: &str) -> String {
     sha256_hex(token.as_bytes())
 }
 
+/// Who signs in on the approval page (SPEC.md § 5.2, § 5.3): the application's
+/// own sign-in, which the server never sees the secret of. Given what that
+/// sign-in left on a request (a session cookie, a header a reverse proxy
+/// sets), it names the account; the page then shows the form that approves or
+/// refuses a pairing for that account. Without one the page only shows the
+/// device and the key's fingerprint, and the application approves elsewhere.
+pub trait Approver: Send + Sync {
+    /// The account whose user sent `request`, or `None` for no one signed in.
+    fn account(&self, request: &Request) -> Option<String>;
+}
+
 /// How a server knows who calls and pairs the devices that ask (SPEC.md § 5):
 /// give it to [`Options::auth`](super::Options::auth). Without it, a server
 /// takes no token and pairs nobody (a public library).
 ///
-/// The approval of a pairing is the application's (SPEC.md § 5.2): its page,
-/// or an administration it builds, calls [`Server::pairing_by_code`],
-/// [`Server::approve_pairing`] and [`Server::refuse_pairing`].
+/// The approval of a pairing is the application's (SPEC.md § 5.2): with an
+/// [`Approver`], the server's own page asks the user to approve or refuse the
+/// device; otherwise its page or an administration the application builds
+/// calls [`Server::pairing_by_code`], [`Server::approve_pairing`] and
+/// [`Server::refuse_pairing`].
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct Auth {
@@ -239,6 +252,9 @@ pub struct Auth {
     /// Failed attempts at a code one address may make: `(count, seconds)`
     /// (10 in ten minutes by default).
     pub pair_attempts: (usize, i64),
+    /// Who signs in on the approval page; `None`, the default, leaves the page
+    /// without a form (it approves nothing).
+    pub approver: Option<Arc<dyn Approver>>,
 }
 
 impl Auth {
@@ -263,6 +279,7 @@ impl Auth {
             pair_expires: 600,
             pair_rate: (30, 60),
             pair_attempts: (10, 600),
+            approver: None,
         }
     }
 

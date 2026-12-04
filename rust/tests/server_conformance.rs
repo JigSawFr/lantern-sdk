@@ -37,7 +37,7 @@ use regex::Regex;
 
 /// The conformance levels the demo server reaches (SPEC.md § 17): `tools/site_data.py`
 /// reads them from here for the site.
-const LEVELS: &str = "Lantern Core";
+const LEVELS: &str = "Lantern Core +titles +homebrew +cheats";
 
 /// The checks of what the server offers: each must pass, not be skipped.
 const REQUIRED: &[&str] = &[
@@ -101,6 +101,20 @@ const REQUIRED: &[&str] = &[
     "discovery.rate",
     "platforms.web",
     "budget.cold-start",
+    "titles.known",
+    "titles.unknown",
+    "titles.bulk",
+    "titles.bulk-limit",
+    "titles.images",
+    "titles.changes",
+    "homebrew.entries",
+    "homebrew.pages",
+    "homebrew.filters",
+    "homebrew.packages",
+    "homebrew.manifests",
+    "homebrew.updates",
+    "cheats.sets",
+    "cheats.text",
 ];
 
 /// What the suite checks besides those, on a server that pairs and takes a token.

@@ -212,6 +212,83 @@ impl Cursors {
     }
 }
 
+/// The `since` tokens of the change routes (SPEC.md § 6.4, § 7.3): a position
+/// in the journal of an epoch, sealed so that the server reads back only what
+/// it gave. The same position gives the same token.
+pub(crate) struct Since {
+    sealer: Sealer,
+}
+
+impl Since {
+    pub(crate) fn new(sealer: Sealer) -> Self {
+        Self { sealer }
+    }
+
+    /// The token of `position` in the journal of `epoch`, of a `kind` (`s` for
+    /// apps, `t` for titles): a token of one kind is not read as another's.
+    pub(crate) fn give(&self, kind: &str, epoch: &str, position: u64) -> String {
+        self.sealer.seal(kind, &json!({"e": epoch, "n": position}))
+    }
+
+    /// The token of an approval form (SPEC.md § 5.2): it names the pairing and
+    /// the account the page was shown to, and when, so that a form sent from
+    /// another site, to another account or after the code lived is refused.
+    pub(crate) fn give_form(&self, pairing: &str, account: &str, now: i64) -> String {
+        self.sealer
+            .seal("a", &json!({"p": pairing, "a": account, "t": now}))
+    }
+
+    /// The pairing an approval form's token names, for `account`, when the
+    /// token is one this server gave to that account at most `lifetime`
+    /// seconds before `now`.
+    pub(crate) fn form_pairing(
+        &self,
+        token: &str,
+        account: &str,
+        now: i64,
+        lifetime: i64,
+    ) -> Option<String> {
+        let raw = self.sealer.open("a", token)?;
+        let payload: Value = serde_json::from_slice(&raw).ok()?;
+        let given = payload.get("t").and_then(Value::as_i64)?;
+        (payload.get("a").and_then(Value::as_str) == Some(account)
+            && given <= now
+            && now - given <= lifetime)
+            .then(|| payload.get("p").and_then(Value::as_str).map(str::to_owned))
+            .flatten()
+    }
+
+    /// The position a token names: 400 when the server never gave it, 410
+    /// when it is too old for the journal (another epoch, before `oldest`, or after `current`).
+    pub(crate) fn position(
+        &self,
+        kind: &str,
+        token: &str,
+        epoch: &str,
+        oldest: u64,
+        current: u64,
+    ) -> Result<u64, Problem> {
+        let raw = self.sealer.open(kind, token).ok_or_else(|| {
+            Problem::bad_request("Unknown since token: one this server never gave.")
+        })?;
+        let payload: Value = serde_json::from_slice(&raw)
+            .map_err(|_| Problem::bad_request("Unknown since token."))?;
+        let position = payload
+            .get("n")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| Problem::bad_request("Unknown since token."))?;
+        if payload.get("e").and_then(Value::as_str) != Some(epoch)
+            || position < oldest
+            || position > current
+        {
+            return Err(Problem::gone(
+                "Token too old for this server: read them all again.",
+            ));
+        }
+        Ok(position)
+    }
+}
+
 /// A listing's identity, from its route and its filters: a cursor of another listing is refused.
 pub(crate) fn scope(parts: &Value) -> String {
     let raw = serde_json::to_vec(parts).unwrap_or_default();

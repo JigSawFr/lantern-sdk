@@ -55,7 +55,13 @@ pub const CHUNK_INDEX: usize = 8 << 20;
 pub const IJSON_INTEGER: u64 = 9_007_199_254_740_991;
 
 /// The string fields whose bound is not [`STRING`], by name.
-const STRING_CAPS: &[(&str, usize)] = &[("name", NAME), ("note", NOTE), ("profile", PROFILE)];
+const STRING_CAPS: &[(&str, usize)] = &[
+    ("name", NAME),
+    ("note", NOTE),
+    ("profile", PROFILE),
+    // A cheat set's text is the set itself, 1 MiB: the writer checks it and answers 413 (SPEC.md § 13).
+    ("text", usize::MAX),
+];
 
 const LIST_BOUNDS: &[(&str, usize)] = &[
     ("items", PAGE_ITEMS),

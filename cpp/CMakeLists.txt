@@ -52,10 +52,13 @@ set_target_properties(lantern_monocypher PROPERTIES
 
 add_library(lantern
     src/accounts.cpp
+    src/durable_stores.cpp
+    src/persist.cpp
     src/admin.cpp
     src/byte_range.cpp
     src/canonical.cpp
     src/chunks.cpp
+    src/coding.cpp
     src/client.cpp
     src/device_key.cpp
     src/delta.cpp
@@ -137,6 +140,9 @@ if (LANTERN_NO_EXCEPTIONS)
     lantern_no_exceptions(lantern)
 endif ()
 
+# zstd and br for the server's JSON, optional (cmake/LanternCompression.cmake)
+include(cmake/LanternCompression.cmake)
+
 # The TLS adapters, optional (cmake/LanternAdapters.cmake)
 include(cmake/LanternAdapters.cmake)
 
@@ -162,10 +168,15 @@ endif ()
 # Lantern Core); the suite is Python 3, and the spec/ submodule's
 if (LANTERN_BUILD_TESTS AND TARGET lantern_demo_server)
     find_package(Python3 COMPONENTS Interpreter)
+    # With libzstd or libbrotli the demo must offer zstd or br (no warning)
+    set(LANTERN_CONFORMANCE_COMPRESSED "")
+    if (LANTERN_HAS_ZSTD OR LANTERN_HAS_BROTLI)
+        set(LANTERN_CONFORMANCE_COMPRESSED --compressed)
+    endif ()
     if (Python3_FOUND AND EXISTS "${LANTERN_SPEC_DIR}/conformance/run.py")
         add_test(NAME conformance
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run_conformance.py
-                --demo $<TARGET_FILE:lantern_demo_server> --suite ${LANTERN_SPEC_DIR}/conformance/run.py)
+                --demo $<TARGET_FILE:lantern_demo_server> --suite ${LANTERN_SPEC_DIR}/conformance/run.py ${LANTERN_CONFORMANCE_COMPRESSED})
         set_tests_properties(conformance PROPERTIES TIMEOUT 300)
     endif ()
 endif ()

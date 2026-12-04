@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <lantern/byte_range.hpp>
+#include <lantern/coding.hpp>
 #include <lantern/lantern.hpp>
 
 using namespace lantern;
@@ -1211,11 +1212,47 @@ TEST_CASE("server: JSON goes out as gzip when the client asks, with Vary and an 
     CHECK(header(headed, "ETag") == header(zipped, "ETag"));
 }
 
+TEST_CASE("server: JSON goes out as br or zstd when the client weighs it highest, gzip otherwise (§ 2.1)")
+{
+    Fixture f;
+    const std::string target   = "/api/lantern/v1/apps?page_size=50";
+    const ServerResponse plain = get(f, target);
+    REQUIRE(plain.status == 200);
+    const auto sent_as = [&](std::string_view accept)
+    {
+        const ServerResponse r = get(f, target, { { "Accept-Encoding", std::string(accept) } });
+        CHECK(r.status == 200);
+        CHECK(header(r, "Vary").find("Accept-Encoding") != std::string_view::npos);
+        return has_header(r, "Content-Encoding") ? std::string(header(r, "Content-Encoding")) : std::string();
+    };
+    const std::string best_of_all = coding_available(ContentCoding::br) ? "br"
+        : coding_available(ContentCoding::zstd)                         ? "zstd"
+                                                                        : "gzip";
+    // a tie goes to br, then zstd, then gzip; a higher weight wins
+    CHECK(sent_as("gzip, zstd, br") == best_of_all);
+    CHECK(sent_as("*") == best_of_all);
+    CHECK(sent_as("gzip;q=0.5, *;q=0.1") == "gzip");
+    CHECK(sent_as("gzip, br;q=0") != "br");
+    CHECK(sent_as("zstd;q=0.9, gzip;q=0.8") == (coding_available(ContentCoding::zstd) ? "zstd" : "gzip"));
+    CHECK(sent_as("br;q=0.9, gzip;q=0.8") == (coding_available(ContentCoding::br) ? "br" : "gzip"));
+    CHECK(sent_as("br;q=0.2, zstd;q=0.3")
+        == (coding_available(ContentCoding::zstd)     ? "zstd"
+                : coding_available(ContentCoding::br) ? "br"
+                                                      : ""));
+    // each coding has an ETag of its own, which answers If-None-Match
+    const ServerResponse first = get(f, target, { { "Accept-Encoding", "gzip, zstd, br" } });
+    const ServerResponse again = get(f, target,
+        { { "Accept-Encoding", "gzip, zstd, br" }, { "If-None-Match", std::string(header(first, "ETag")) } });
+    CHECK(again.status == 304);
+    CHECK(header(first, "ETag") != header(plain, "ETag"));
+    CHECK(header(first, "ETag").ends_with(std::string(best_of_all) + "\""));
+}
+
 TEST_CASE("server: nothing is compressed that should not be, or when the client does not allow it")
 {
     Fixture f;
     const std::string target = "/api/lantern/v1/apps?page_size=50";
-    for (const std::string_view not_gzip : { "gzip;q=0", "br, zstd", "identity", "*;q=0", "" })
+    for (const std::string_view not_gzip : { "gzip;q=0", "deflate, compress", "identity", "*;q=0", "" })
     {
         INFO(not_gzip);
         const ServerResponse r = get(f, target, { { "Accept-Encoding", std::string(not_gzip) } });

@@ -7,7 +7,7 @@
 #include <span>
 #include <system_error>
 
-#include <lantern/deflate.hpp>
+#include <lantern/coding.hpp>
 #include <lantern/hkdf.hpp>
 #include <lantern/json.hpp>
 #include <lantern/server.hpp>
@@ -491,13 +491,12 @@ ServerResponse json_response(const ServerState& state, const ServerRequest& requ
     caching_headers(response.headers, request);
     response.headers.set("Vary", "Authorization, Lantern-Platform, Accept-Language, Accept-Encoding");
     response.headers.set("Content-Type", "application/json");
-    // gzip (§ 2.1), when the server offers it, the body is not small and the client allows it
-    bool zip = false;
+    // br, zstd or gzip (§ 2.1), when the server offers it, the body is not small and the client
+    // allows one: the one it weighs highest, br then zstd then gzip on a tie
+    ContentCoding coding = ContentCoding::identity;
     if (state.compression && body.size() >= state.compression_min)
-    {
-        const auto accepted = request.header("Accept-Encoding");
-        zip                 = accepted && accepts_gzip(*accepted);
-    }
+        if (const auto accepted = request.header("Accept-Encoding"))
+            coding = choose_coding(*accepted);
     if (status == 200 && validators && (request.method == "GET" || request.method == "HEAD"))
     {
         const auto tag = short_hex(Sha256::of(std::string_view(body)));
@@ -505,8 +504,12 @@ ServerResponse json_response(const ServerState& state, const ServerRequest& requ
         etag.push_back('"');
         etag.append(tag.data(), tag.size());
         // not the uncompressed one's (L-2.1-3)
-        if (zip)
-            etag.append("-gzip");
+        if (coding != ContentCoding::identity)
+        {
+            etag.push_back('-');
+            const auto name = coding_name(coding);
+            etag.append(name.data(), name.size());
+        }
         etag.push_back('"');
         response.headers.set("ETag", etag);
         if (const auto given = request.header("If-None-Match"); given && matches(*given, etag))
@@ -517,14 +520,15 @@ ServerResponse json_response(const ServerState& state, const ServerRequest& requ
             return response;
         }
     }
-    if (zip)
+    if (coding != ContentCoding::identity)
     {
         String packed(state.allocator);
-        gzip(std::as_bytes(std::span(body.data(), body.size())), packed);
-        if (packed.size() < body.size())
+        if (compress(coding, std::as_bytes(std::span(body.data(), body.size())), packed)
+            && packed.size() < body.size())
         {
-            body = std::move(packed);
-            response.headers.set("Content-Encoding", "gzip");
+            body            = std::move(packed);
+            const auto name = coding_name(coding);
+            response.headers.set("Content-Encoding", std::string_view(name));
         }
     }
     set_length(response.headers, body.size());

@@ -474,11 +474,12 @@ class AccountStore
     }
 };
 
-// Accounts, devices and pairings held in memory, behind a mutex. The
+// Accounts, devices and pairings held in memory, behind a mutex (DurableAccountStore keeps them across a
+// restart). The
 // accounts are the app's to set up (add_account, add_token); the server
 // adds the devices and the pairings. Tokens are looked up by their hash
 // with a comparison that does not stop at the first differing byte.
-class MemoryAccountStore final : public AccountStore
+class MemoryAccountStore : public AccountStore
 {
   public:
     explicit MemoryAccountStore(const Allocator& allocator = {}, std::size_t max_pairings = 1000);
@@ -538,11 +539,18 @@ class MemoryAccountStore final : public AccountStore
         std::string_view code, std::int64_t now, const Allocator& allocator) override;
 
   private:
+    friend class DurableAccountStore;
+
     struct StoredDevice
     {
         PairedDevice device;
         Digest token_hash {};
     };
+
+    // Called with the lock held after a change to what outlives a restart: the accounts, the devices and
+    // the invitations (not the pairings, which live a few minutes). A durable store saves them here; a
+    // failure fails the call whose change it was, which stays made in memory.
+    [[nodiscard]] virtual Result<void> changed() { return {}; }
 
     void purge(std::int64_t now);
     PendingPairing* find_poll(std::string_view poll);

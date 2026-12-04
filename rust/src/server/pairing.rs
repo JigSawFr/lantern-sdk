@@ -649,66 +649,27 @@ impl Server {
 
     /// The page `verify` opens (SPEC.md § 5.2, § 5.3): it shows the code's
     /// device and the short fingerprint of the server's key, so that the user
-    /// compares it with the console's. It approves nothing (L-5.2-11): the
-    /// application approves, with its own sign-in, through [`Server::approve_pairing`]
-    /// (its own page, mounted before this server's, takes this one's place).
-    #[allow(clippy::format_push_string, clippy::too_many_lines)]
+    /// compares it with the console's. Opening it approves nothing (L-5.2-11).
+    ///
+    /// With an [`Approver`](super::Approver) that names the account signed in,
+    /// the page also has the form that approves or refuses the device, which a
+    /// `POST` to the same address carries out; without one it is the
+    /// application's to approve, with its own sign-in, through
+    /// [`Server::approve_pairing`] (its own page, mounted before this
+    /// server's, takes this one's place).
     pub(crate) fn handle_pair_page(&self, request: &Request) -> Reply {
         let result = (|| {
             let gate = self.pairing_gate()?;
-            if request.method != "GET" && request.method != "HEAD" {
-                return Err(Problem::method_not_allowed(&["GET", "HEAD"]));
+            let approver = gate.auth.approver.is_some();
+            match request.method.as_str() {
+                "GET" | "HEAD" => self.pair_view(request, gate),
+                "POST" if approver => self.pair_decide(request, gate),
+                _ => Err(Problem::method_not_allowed(if approver {
+                    &["GET", "HEAD", "POST"]
+                } else {
+                    &["GET", "HEAD"]
+                })),
             }
-            let q = query(request)?;
-            let code = q.get("code").map_or("", String::as_str);
-            let found = if typed(code).is_empty() {
-                None
-            } else {
-                Some(self.pairing_by_code(code, request.remote)?)
-            };
-            let mut body = String::from(
-                "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
-<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-<meta name=\"referrer\" content=\"no-referrer\"><title>Pair a device</title>\
-<style>body{font:1rem/1.5 system-ui,sans-serif;max-width:34rem;margin:2rem auto;padding:0 1rem}\
-code,dd{font-family:ui-monospace,monospace}dt{font-weight:600;margin-top:.75rem}</style>\
-</head><body><main><h1>Pair a device</h1>",
-            );
-            match &found {
-                Some(Some(pairing)) => {
-                    body.push_str(&format!(
-                        "<dl><dt>Code</dt><dd>{}</dd><dt>Device</dt><dd>{}</dd>\
-<dt>Asks for</dt><dd>{}</dd>",
-                        html_escape(&pairing.code),
-                        html_escape(&pairing.device),
-                        html_escape(&pairing.scopes.join(", ")),
-                    ));
-                    if let Some(key) = &pairing.key_fingerprint {
-                        body.push_str(&format!("<dt>Device key</dt><dd>{}</dd>", html_escape(key)));
-                    }
-                }
-                Some(None) => body.push_str(
-                    "<p>No device waits with this code: it may have expired. \
-Start again on the device.</p>",
-                ),
-                None => {}
-            }
-            match &gate.auth.fingerprint {
-                Some(fingerprint) => body.push_str(&format!(
-                    "<dl><dt>This server's key</dt><dd>{}</dd></dl>\
-<p>Approve the device only if this fingerprint is the one the device shows.</p>",
-                    html_escape(fingerprint)
-                )),
-                None => body.push_str(
-                    "<p>Approve the device only if the code and the device name are the ones it shows.</p>",
-                ),
-            }
-            body.push_str(
-                "<p>Opening this page approves nothing: approve the device where you sign in to this server.</p>\
-<form method=\"get\"><label>Code <input name=\"code\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" maxlength=\"40\"></label> \
-<button type=\"submit\">Show the device</button></form></main></body></html>\n",
-            );
-            Ok(body)
         })();
         match result {
             Err(problem) => problem_reply(request, &problem),
@@ -733,6 +694,188 @@ Start again on the device.</p>",
                     },
                 }
             }
+        }
+    }
+
+    /// The page around `inner`.
+    fn pair_html(inner: &str) -> String {
+        format!(
+            "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+<meta name=\"referrer\" content=\"no-referrer\"><title>Pair a device</title>\
+<style>body{{font:1rem/1.5 system-ui,sans-serif;max-width:34rem;margin:2rem auto;padding:0 1rem}}\
+code,dd{{font-family:ui-monospace,monospace}}dt{{font-weight:600;margin-top:.75rem}}\
+fieldset{{margin:1rem 0}}button{{font:inherit;margin-right:.5rem}}</style>\
+</head><body><main><h1>Pair a device</h1>{inner}</main></body></html>\n"
+        )
+    }
+
+    /// The account signed in on this page, when the application has an approver and one is.
+    fn pair_account(gate: &super::auth::Gate, request: &Request) -> Option<String> {
+        gate.auth
+            .approver
+            .as_ref()
+            .and_then(|approver| approver.account(request))
+            .filter(|name| gate.auth.accounts.account(name).is_some())
+    }
+
+    #[allow(clippy::format_push_string)]
+    fn pair_view(&self, request: &Request, gate: &super::auth::Gate) -> Result<String, Problem> {
+        let q = query(request)?;
+        let code = q.get("code").map_or("", String::as_str);
+        let found = if typed(code).is_empty() {
+            None
+        } else {
+            Some(self.pairing_by_code(code, request.remote)?)
+        };
+        let account = Self::pair_account(gate, request);
+        let mut body = String::new();
+        match &found {
+            Some(Some(pairing)) => {
+                body.push_str(&format!(
+                    "<dl><dt>Code</dt><dd>{}</dd><dt>Device</dt><dd>{}</dd>\
+<dt>Asks for</dt><dd>{}</dd>",
+                    html_escape(&pairing.code),
+                    html_escape(&pairing.device),
+                    html_escape(&pairing.scopes.join(", ")),
+                ));
+                if let Some(key) = &pairing.key_fingerprint {
+                    body.push_str(&format!("<dt>Device key</dt><dd>{}</dd>", html_escape(key)));
+                }
+                body.push_str("</dl>");
+            }
+            Some(None) => body.push_str(
+                "<p>No device waits with this code: it may have expired. \
+Start again on the device.</p>",
+            ),
+            None => {}
+        }
+        match &gate.auth.fingerprint {
+            Some(fingerprint) => body.push_str(&format!(
+                "<dl><dt>This server's key</dt><dd>{}</dd></dl>\
+<p>Approve the device only if this fingerprint is the one the device shows.</p>",
+                html_escape(fingerprint)
+            )),
+            None => body.push_str(
+                "<p>Approve the device only if the code and the device name are the ones it shows.</p>",
+            ),
+        }
+        match (&account, &found) {
+            (Some(account), Some(Some(pairing))) => {
+                let held = gate
+                    .auth
+                    .accounts
+                    .account(account)
+                    .map(|a| a.scopes)
+                    .unwrap_or_default();
+                let token = self.since.give_form(&pairing.id, account, self.now());
+                body.push_str(&format!(
+                    "<p>Signed in as <b>{}</b>. Opening this page approved nothing.</p>\
+<form method=\"post\"><input type=\"hidden\" name=\"form\" value=\"{}\">\
+<fieldset><legend>Let this device use</legend>",
+                    html_escape(account),
+                    html_escape(&token),
+                ));
+                let mut offered = 0;
+                for scope in pairing.scopes.iter().filter(|s| held.contains(s)) {
+                    offered += 1;
+                    body.push_str(&format!(
+                        "<label><input type=\"checkbox\" name=\"scope\" value=\"{0}\" checked> {0}</label><br>",
+                        html_escape(scope)
+                    ));
+                }
+                if offered == 0 {
+                    body.push_str("<p>This account holds none of what the device asks for.</p>");
+                }
+                body.push_str("</fieldset>");
+                if offered > 0 {
+                    body.push_str("<button name=\"action\" value=\"approve\">Approve</button>");
+                }
+                body.push_str(
+                    "<button name=\"action\" value=\"refuse\">Refuse</button></form>",
+                );
+            }
+            (Some(account), _) => body.push_str(&format!(
+                "<p>Signed in as <b>{}</b>. Opening this page approves nothing.</p>",
+                html_escape(account)
+            )),
+            (None, _) if gate.auth.approver.is_some() => body.push_str(
+                "<p>Opening this page approves nothing: sign in to this server to approve the device.</p>",
+            ),
+            (None, _) => body.push_str(
+                "<p>Opening this page approves nothing: approve the device where you sign in to this server.</p>",
+            ),
+        }
+        body.push_str(
+            "<form method=\"get\"><label>Code <input name=\"code\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" maxlength=\"40\"></label> \
+<button type=\"submit\">Show the device</button></form>",
+        );
+        Ok(Self::pair_html(&body))
+    }
+
+    /// The form of the page, sent: approves or refuses the pairing its token names.
+    fn pair_decide(&self, request: &Request, gate: &super::auth::Gate) -> Result<String, Problem> {
+        let essence = request
+            .headers
+            .get("Content-Type")
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if essence != "application/x-www-form-urlencoded" {
+            return Err(Problem::bad_request(
+                "The body is application/x-www-form-urlencoded.",
+            ));
+        }
+        if request.body.len() > 8192 {
+            return Err(Problem::new(413, "too_large", "At most 8192 bytes here."));
+        }
+        let account = Self::pair_account(gate, request).ok_or_else(|| {
+            Problem::new(
+                401,
+                "unauthorized",
+                "Sign in to this server to approve a device.",
+            )
+        })?;
+        let (mut form, mut action) = (String::new(), String::new());
+        let mut scopes: Vec<String> = Vec::new();
+        for (key, value) in url::form_urlencoded::parse(&request.body) {
+            match key.as_ref() {
+                "form" => form = value.into_owned(),
+                "action" => action = value.into_owned(),
+                "scope" => scopes.push(value.into_owned()),
+                _ => {}
+            }
+        }
+        let lifetime = i64::from(gate.auth.pair_expires);
+        let id = self
+            .since
+            .form_pairing(&form, &account, self.now(), lifetime)
+            .ok_or_else(|| {
+                Problem::new(
+                    403,
+                    "forbidden",
+                    "This form is not one this server gave you, or it is too old: open the page again.",
+                )
+            })?;
+        match action.as_str() {
+            "approve" => {
+                let granted = self.approve_pairing(&id, &account, Some(&scopes), None)?;
+                Ok(Self::pair_html(&format!(
+                    "<p>Approved: the device may use {}. It collects its token by itself.</p>",
+                    html_escape(&granted.join(", "))
+                )))
+            }
+            "refuse" => {
+                if self.refuse_pairing(&id) {
+                    Ok(Self::pair_html("<p>Refused: the device is told so.</p>"))
+                } else {
+                    Err(Problem::not_found("No such pairing is waiting."))
+                }
+            }
+            _ => Err(Problem::bad_request("The action is approve or refuse.")),
         }
     }
 }

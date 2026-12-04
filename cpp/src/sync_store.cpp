@@ -42,11 +42,23 @@ Result<MemorySyncStore::Account*> MemorySyncStore::account(std::string_view user
     const auto found = accounts_.find(key);
     if (found != accounts_.end())
         return &found->second;
+    Account recalled(allocator_);
+    auto kept = recall(user, recalled);
+    if (!kept)
+        return std::unexpected(kept.error());
+    if (*kept)
+    {
+        const auto at = accounts_.try_emplace(key, std::move(recalled)).first;
+        return &at->second;
+    }
     auto generation = fresh_generation();
     if (!generation)
         return std::unexpected(generation.error());
     const auto at         = accounts_.try_emplace(key).first;
     at->second.generation = std::move(*generation);
+    // A client that has seen the generation must see it again after a restart
+    if (auto saved = changed(user, &at->second); !saved)
+        return std::unexpected(saved.error());
     return &at->second;
 }
 
@@ -132,6 +144,8 @@ Result<void> MemorySyncStore::write(std::string_view user, std::string_view coll
         slot->second.at   = now;
     }
     kept.rev = std::max(kept.rev, rev);
+    if (auto saved = changed(user, mine); !saved)
+        return std::unexpected(saved.error());
     return {};
 }
 
@@ -151,6 +165,8 @@ Result<String> MemorySyncStore::erase(
     if (!generation)
         return std::unexpected(generation.error());
     mine->generation = *generation;
+    if (auto saved = changed(user, mine); !saved)
+        return std::unexpected(saved.error());
     return String(*generation, allocator);
 }
 
@@ -158,6 +174,8 @@ Result<void> MemorySyncStore::forget(std::string_view user)
 {
     const std::scoped_lock lock(mutex_);
     accounts_.erase(String(user, allocator_));
+    if (auto saved = changed(user, nullptr); !saved)
+        return std::unexpected(saved.error());
     return {};
 }
 

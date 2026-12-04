@@ -556,18 +556,19 @@ TEST_CASE("events: a pairing waiting, a backup kept, a request decided or settle
         == 200);
     CHECK(step(*lea_stream, 4).text.contains(R"("status":"declined")"));
 
-    // The library gains the title: settle_requests() marks the open request done, and says so
+    // The library gains the title: the server marks the open request done by itself (the step of the
+    // stream settles it), and says so
     const ServerResponse again = f.ask(absent, lea);
     const std::string next     = text_of(again.body, "id");
     CHECK(step(*lea_stream, 5).text.contains(R"("status":"open")"));
     REQUIRE(f.library.add_app(draft_of(absent, "Absent"), bytes("absent")));
-    CHECK(step(*lea_stream, 6).text.contains("event: library"));
-    const auto settled = f.server->settle_requests();
-    REQUIRE(settled);
-    CHECK(*settled == 1);
-    const std::string done = step(*lea_stream, 7).text;
+    const std::string done = step(*lea_stream, 6).text;
+    CHECK(done.contains("event: library"));
     CHECK(done.contains(R"("status":"done")"));
     CHECK(done.contains(next));
+    const auto settled = f.server->settle_requests();
+    REQUIRE(settled);
+    CHECK(*settled == 0);
 }
 
 TEST_CASE("events: the long poll answers at once, or is held until its time, whatever the clock")

@@ -116,8 +116,8 @@ class RequestStore
     [[nodiscard]] virtual Result<void> forget(std::string_view user) = 0;
 };
 
-// Requests held in memory, behind a mutex.
-class MemoryRequestStore final : public RequestStore
+// Requests held in memory, behind a mutex (DurableRequestStore keeps them across a restart).
+class MemoryRequestStore : public RequestStore
 {
   public:
     explicit MemoryRequestStore(const Allocator& allocator = {});
@@ -134,6 +134,12 @@ class MemoryRequestStore final : public RequestStore
     [[nodiscard]] Result<void> forget(std::string_view user) override;
 
   private:
+    friend class DurableRequestStore;
+
+    // Called with the lock held after a change: a durable store saves the requests here; a failure fails
+    // the call whose change it was, which stays made in memory.
+    [[nodiscard]] virtual Result<void> changed() { return {}; }
+
     Allocator allocator_;
     std::mutex mutex_;
     Vector<StoredRequest> kept_;
