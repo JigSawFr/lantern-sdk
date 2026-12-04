@@ -55,6 +55,8 @@ export class NodeTransport implements Transport {
   pin: string | undefined;
   readonly #http: http.Agent;
   readonly #https: https.Agent;
+  /** The interface a link-local address is reached over, by `URL.hostname` (`[fe80::1]`): a URL has no zone. */
+  readonly #zones = new Map<string, string>();
 
   constructor(options: NodeTransportOptions = {}) {
     if (options.pin !== undefined && !SHA256_HEX.test(options.pin.toLowerCase())) {
@@ -113,8 +115,13 @@ export class NodeTransport implements Transport {
     if (!this.verify && this.pin === undefined) this.pin = spki.toLowerCase();
   }
 
+  useZone(host: string, zone: string): void {
+    this.#zones.set(host.toLowerCase(), zone);
+  }
+
   send(request: TransportRequest, options: SendOptions): Promise<TransportResponse> {
     const url = new URL(request.url);
+    const zone = this.#zones.get(url.hostname);
     const secure = url.protocol === "https:";
     const headers: Record<string, string> = {};
     request.headers.forEach((value, key) => {
@@ -123,11 +130,28 @@ export class NodeTransport implements Transport {
     if (request.body !== undefined) headers["content-length"] = String(request.body.length);
     const ms = Math.max(1, options.timeout * 1000);
     return new Promise((resolve, reject) => {
-      const req = (secure ? https : http).request(url, {
-        method: request.method,
-        headers,
-        agent: secure ? this.#https : this.#http,
-      });
+      const agent = secure ? this.#https : this.#http;
+      // An address with a zone goes to the socket as `fe80::1%eth0`, which a URL cannot hold; the Host header and the
+      // certificate's check keep the address without it.
+      const plain = url.hostname.slice(1, -1);
+      const req =
+        zone === undefined
+          ? (secure ? https : http).request(url, { method: request.method, headers, agent })
+          : (secure ? https : http).request({
+              protocol: url.protocol,
+              host: `${plain}%${zone}`,
+              port: url.port === "" ? (secure ? 443 : 80) : Number(url.port),
+              path: `${url.pathname}${url.search}`,
+              method: request.method,
+              headers: { host: url.host, ...headers },
+              agent,
+              ...(secure
+                ? {
+                    checkServerIdentity: (_host: string, cert: tls.PeerCertificate) =>
+                      tls.checkServerIdentity(plain, cert),
+                  }
+                : {}),
+            });
       req.setTimeout(ms, () =>
         req.destroy(new TransportError(`${request.method} ${request.url}: no answer within ${options.timeout} s`)),
       );

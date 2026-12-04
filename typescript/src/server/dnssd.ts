@@ -13,10 +13,16 @@
  * so that a dual-stack server is found on both families. It announces itself
  * when it starts and says goodbye when it stops (RFC 6762 § 8.3, § 10.1), and
  * answers a question on the group, a question that wants a unicast answer
- * (§ 5.4) and a question from a port that is not 5353 (§ 6.7). It does not
- * probe for a name taken by another (§ 8.1), nor keep the answers a querier
- * knows already (§ 7.1): an instance's label is the app's own name, which a
- * device shares with no other of its kind.
+ * (§ 5.4) and a question from a port that is not 5353 (§ 6.7).
+ *
+ * Before it announces, it probes for its instance's name (§ 8.1): three
+ * questions, 250 ms apart, and a name another answers for with other records
+ * is not taken: the instance becomes `Name (2)`, `Name (3)`… (§ 9), and is
+ * probed in turn; `advertised.instance` is the name it ended with. It answers
+ * nothing while it probes. It does not settle two probers that start together
+ * on one name by their records (§ 8.2) — each sees the other's answer once
+ * announced, not its probe — nor watch for a conflict once announced (§ 9),
+ * nor keep the answers a querier knows already (§ 7.1).
  */
 
 import type * as dgram from "node:dgram";
@@ -25,10 +31,12 @@ import {
   type Advertised,
   advertisedRecords,
   answerTo,
+  conflictsWith,
   type IpVersion,
   MDNS_ADDRESS,
   MDNS_ADDRESS6,
   MDNS_PORT,
+  probe,
   readQuery,
   respond,
   SERVER_SERVICE,
@@ -56,6 +64,12 @@ export interface DnssdOptions {
   hostname?: string;
   /** How long an answer is good for, in seconds (120). */
   ttl?: number;
+  /**
+   * Probes for the instance's name before announcing it (RFC 6762 § 8.1; true by default when it announces at
+   * all): `interval` ms between the three probes (250), and at most `renames` new names tried (8) before it
+   * fails with an Error. `false` announces at once.
+   */
+  probe?: boolean | { interval?: number; renames?: number };
   /** Where to listen (RFC 6762's 5353, `0.0.0.0` and `::`), and the groups; a test moves them. */
   mdnsPort?: number;
   host?: string;
@@ -70,6 +84,12 @@ export interface DnssdOptions {
 export function instanceLabel(name: string, fallback: string): string {
   const label = clip(name.replace(/[^\p{L}\p{N} -]/gu, "-"), 63).trim();
   return label === "" ? fallback : label;
+}
+
+/** The label of an instance's `n`th name (RFC 6762 § 9): `Name (2)`, the name cut short enough to keep its number. */
+function renamed(name: string, n: number): string {
+  const suffix = ` (${n})`;
+  return `${clip(instanceLabel(name, "Lantern"), 63 - suffix.length).trim()}${suffix}`;
 }
 
 function hostLabel(name: string): string {
@@ -96,7 +116,8 @@ export function localAddresses(ipVersion: IpVersion = "all"): string[] {
 
 /** A responder advertising one service instance. */
 export class DnssdAdvertiser {
-  readonly advertised: Advertised;
+  /** What it advertises; its `instance` is the name it settled on, which probing may have changed. */
+  advertised: Advertised;
   readonly ipVersion: IpVersion;
   readonly #sockets: { family: "v4" | "v6"; socket: dgram.Socket }[];
   readonly #zones: Zone[];
@@ -104,8 +125,11 @@ export class DnssdAdvertiser {
   readonly #mdnsPort: number;
   readonly #groups: { v4: string; v6: string };
   readonly #multicast: boolean;
+  readonly #name: string;
   #timer: NodeJS.Timeout | undefined;
   #stopped = false;
+  #probing = false;
+  #conflict = false;
 
   private constructor(
     advertised: Advertised,
@@ -121,6 +145,7 @@ export class DnssdAdvertiser {
     this.#mdnsPort = options.mdnsPort ?? MDNS_PORT;
     this.#groups = { v4: options.address ?? MDNS_ADDRESS, v6: options.address6 ?? MDNS_ADDRESS6 };
     this.#multicast = options.multicast ?? true;
+    this.#name = options.name;
   }
 
   /** The families it listens on: IPv4 alone on a host with no IPv6 stack, when `ipVersion` is `"all"`. */
@@ -156,8 +181,25 @@ export class DnssdAdvertiser {
     }
     const advertiser = new DnssdAdvertiser(advertised, ipVersion, opened, options);
     if (multicast) advertiser.#join();
-    for (const { socket } of opened) socket.on("message", (data, remote) => advertiser.#answer(socket, data, remote));
-    if (multicast) await advertiser.#announce();
+    for (const { socket } of opened) {
+      socket.on("message", (data, remote) => {
+        if (advertiser.#probing) {
+          if (conflictsWith(advertiser.advertised, new Uint8Array(data))) advertiser.#conflict = true;
+          return;
+        }
+        advertiser.#answer(socket, data, remote);
+      });
+    }
+    if (multicast) {
+      try {
+        if (options.probe !== false) await advertiser.#claim(options.probe === true ? {} : (options.probe ?? {}));
+      } catch (error) {
+        // Not announced, so no goodbye either: it would wipe what the other holder of the name says
+        await advertiser.#close();
+        throw error;
+      }
+      await advertiser.#announce();
+    }
     return advertiser;
   }
 
@@ -172,6 +214,33 @@ export class DnssdAdvertiser {
       } catch {
         // An interface that takes no group is not the others lost
       }
+    }
+  }
+
+  /**
+   * Probes for the instance's name (RFC 6762 § 8.1) and, when another answers for it, takes the next one of
+   * `Name (2)`, `Name (3)`… until one is free or `renames` are used (§ 9).
+   */
+  async #claim(options: { interval?: number; renames?: number }): Promise<void> {
+    const interval = options.interval ?? 250;
+    const renames = options.renames ?? 8;
+    for (let n = 1; ; n++) {
+      this.#probing = true;
+      this.#conflict = false;
+      try {
+        // A first wait of a random part of an interval keeps hosts that start together apart (§ 8.1)
+        await sleep(Math.random() * interval);
+        for (let i = 0; i < 3 && !this.#conflict; i++) {
+          const message = probe(this.advertised);
+          await Promise.all(this.#sockets.map(({ socket, family }) => this.#send(socket, family, message)));
+          await sleep(interval);
+        }
+      } finally {
+        this.#probing = false;
+      }
+      if (!this.#conflict) return;
+      if (n > renames) throw new Error(`${this.#name}: the name is taken, and so are the ${renames} that follow`);
+      this.advertised = { ...this.advertised, instance: renamed(this.#name, n + 1) };
     }
   }
 
@@ -231,6 +300,10 @@ export class DnssdAdvertiser {
     if (this.#stopped) return;
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     if (this.#multicast) await this.#unsolicited(0);
+    await this.#close();
+  }
+
+  async #close(): Promise<void> {
     this.#stopped = true;
     await Promise.all(this.#sockets.map(({ socket }) => new Promise<void>((resolve) => socket.close(() => resolve()))));
   }
@@ -253,4 +326,8 @@ export function advertiseDnssd(
     port: httpsPort,
     txt: { uid: app.uid, path: app.base, v: "1" },
   });
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

@@ -105,6 +105,61 @@ for (const [kind, make] of accountStores) {
       await assert.rejects(async () => accounts.updateUser("nobody", { state: "frozen" }), { status: 404 });
     });
 
+    test("an account has a rating cap", async () => {
+      const accounts = make();
+      await accounts.createUser("lea", ["library"]);
+      assert.equal((await accounts.user("lea"))?.ratingCap, undefined);
+      const capped = await accounts.updateUser("lea", { ratingCap: { age: 7, unrated: "hide" } });
+      assert.deepEqual(capped.ratingCap, { age: 7, unrated: "hide" });
+      const kept = await accounts.updateUser("lea", { state: "frozen" }); // not named: left as it is
+      assert.deepEqual(kept.ratingCap, capped.ratingCap);
+      assert.equal(kept.state, "frozen");
+      assert.deepEqual((await accounts.user("lea"))?.ratingCap, capped.ratingCap);
+      const cleared = await accounts.updateUser("lea", { ratingCap: null });
+      assert.equal(cleared.ratingCap, undefined);
+      assert.equal(cleared.state, "frozen");
+      assert.equal((await accounts.createUser("ada", ["library"])).ratingCap, undefined);
+      await assert.rejects(async () => accounts.updateUser("nobody", { ratingCap: { age: 7 } }), { status: 404 });
+    });
+
+    test("changing a device", async () => {
+      const accounts = make();
+      await accounts.createUser("lea", ["library", "saves", "cheats"]);
+      await accounts.createUser("ada", ["library"]);
+      const key = new Uint8Array(32).fill(107);
+      const [token, device] = await accounts.issue("lea", "console", ["library", "saves"], {
+        key,
+        ratingCap: { age: 12 },
+      });
+      const [, other] = await accounts.issue("ada", "other", ["library"]);
+      assert.notEqual(device.suspended, true);
+      const renamed = await accounts.updateDevice(device.id, { device: "Salon" });
+      assert.equal(renamed.device, "Salon");
+      assert.deepEqual(renamed.scopes, ["library", "saves"]);
+      const held = await accounts.updateDevice(device.id, { suspended: true });
+      assert.equal(held.suspended, true);
+      assert.equal(held.device, "Salon");
+      const found = await accounts.deviceOf(token); // still paired: the token, its key and its id are the same
+      assert.equal(found?.suspended, true);
+      assert.equal(found?.id, device.id);
+      assert.deepEqual(found?.key, key);
+      assert.deepEqual(found?.ratingCap, { age: 12 });
+      const cut = await accounts.updateDevice(device.id, { scopes: ["library", "cheats"] }); // only what it has
+      assert.deepEqual(cut.scopes, ["library"]);
+      assert.deepEqual((await accounts.updateDevice(device.id, { ratingCap: { age: 7 } })).ratingCap, { age: 7 });
+      assert.equal((await accounts.updateDevice(device.id, { ratingCap: null })).ratingCap, undefined);
+      const lifted = await accounts.updateDevice(device.id, { suspended: false });
+      assert.notEqual(lifted.suspended, true);
+      assert.deepEqual(lifted.scopes, ["library"]);
+      assert.equal(lifted.device, "Salon");
+      const [ada] = await accounts.devices("ada");
+      assert.equal(ada?.id, other.id);
+      assert.equal(ada?.device, "other");
+      await assert.rejects(async () => accounts.updateDevice("d_0000000000000000", { device: "x" }), { status: 404 });
+      assert.equal(await accounts.revoke(device.id), true);
+      await assert.rejects(async () => accounts.updateDevice(device.id, { suspended: true }), { status: 404 });
+    });
+
     test("deleting an account takes its devices and invitations", async () => {
       const accounts = make();
       await accounts.createUser("lea", ["library"]);

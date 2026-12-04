@@ -88,12 +88,17 @@ export function orderedScopes(scopes: Iterable<string>): string[] {
   return SCOPES.filter((s) => wanted.has(s));
 }
 
-/** An account (SPEC.md § 5.7): its name, state and scopes. No password: a server's own means may give it one. */
+/**
+ * An account (SPEC.md § 5.7): its name, state and scopes. No password: a server's own means may give it one.
+ * Its `ratingCap` holds for every device of the account, whatever the cap a device carries: the stricter of
+ * the two applies (`ratings.stricter`).
+ */
 export interface User {
   name: string;
   scopes: string[];
   state: "active" | "frozen";
   created: string;
+  ratingCap?: RatingCap;
 }
 
 /** A paired device and its token (SPEC.md § 5.1, § 5.7), as kept: the token's hash, never the token. */
@@ -108,6 +113,11 @@ export interface Device {
   ratingCap?: RatingCap;
   invitation?: string;
   expires?: string;
+  /**
+   * Held back by the server's owner: the device stays paired, and is answered as a frozen account until it is
+   * lifted. Not in the specification; the wire shows it as `frozen` (SPEC.md § 5.1, § 5.7). Absent is false.
+   */
+  suspended?: boolean;
 }
 
 /** An invitation (SPEC.md § 5.5). */
@@ -152,6 +162,25 @@ export class AccountError extends Error {
 
 type Maybe<T> = T | Promise<T>;
 
+/** What changes in an account: what is not named is left as it is; a `ratingCap` of `null` removes the cap. */
+export interface UserChange {
+  state?: "active" | "frozen";
+  scopes?: readonly string[];
+  ratingCap?: RatingCap | null;
+}
+
+/**
+ * What changes in a device: its name, the scopes it keeps (never more than it has: the others are ignored),
+ * its own cap (`null` removes it: its account's still holds) and whether it is held back. What is not named
+ * is left as it is.
+ */
+export interface DeviceChange {
+  device?: string;
+  scopes?: readonly string[];
+  ratingCap?: RatingCap | null;
+  suspended?: boolean;
+}
+
 export interface IssueOptions {
   key?: Uint8Array;
   ratingCap?: RatingCap;
@@ -167,7 +196,7 @@ export interface Accounts {
   /** A new account; AccountError 409 `conflict` when the name is taken. */
   createUser(name: string, scopes: readonly string[], state?: "active" | "frozen"): Maybe<User>;
   /** An account changed; AccountError 404 when there is none. Its devices' scopes are cut back with its own. */
-  updateUser(name: string, change: { state?: "active" | "frozen"; scopes?: readonly string[] }): Maybe<User>;
+  updateUser(name: string, change: UserChange): Maybe<User>;
   /**
    * Deletes an account, at once and whole (SPEC.md § 5.7): its devices (their
    * tokens give 401 from their next request) and invitations; false when there
@@ -180,6 +209,8 @@ export interface Accounts {
   /** A new token for a device, and the device as kept (its hash only). */
   issue(user: string, device: string, scopes: readonly string[], options?: IssueOptions): Maybe<[string, Device]>;
   devices(user?: string): Maybe<Device[]>;
+  /** A device changed, at once, its token, key and id kept; AccountError 404 when there is none. */
+  updateDevice(deviceId: string, change: DeviceChange): Maybe<Device>;
   /** Revokes a device's token, at once; false when there is none. */
   revoke(deviceId: string): Maybe<boolean>;
   createInvitation(
@@ -233,11 +264,13 @@ export class MemoryAccounts implements Accounts {
     return user;
   }
 
-  updateUser(name: string, change: { state?: "active" | "frozen"; scopes?: readonly string[] }): User {
+  updateUser(name: string, change: UserChange): User {
     const found = this.#users.get(name);
     if (found === undefined) throw new AccountError(404, "not_found", "No such account.");
     const user: User = { ...found };
     if (change.state !== undefined) user.state = change.state;
+    if (change.ratingCap === null) delete user.ratingCap;
+    else if (change.ratingCap !== undefined) user.ratingCap = change.ratingCap;
     if (change.scopes !== undefined) {
       user.scopes = orderedScopes(change.scopes);
       for (const [h, d] of this.#devices) {
@@ -294,6 +327,21 @@ export class MemoryAccounts implements Accounts {
     return [...this.#devices.values()]
       .filter((d) => live(d) && (user === undefined || d.user === user))
       .sort((a, b) => (a.user + a.created + a.id < b.user + b.created + b.id ? -1 : 1));
+  }
+
+  updateDevice(deviceId: string, change: DeviceChange): Device {
+    for (const [h, d] of this.#devices) {
+      if (d.id !== deviceId) continue;
+      const record: Device = { ...d };
+      if (change.device !== undefined) record.device = change.device;
+      if (change.scopes !== undefined) record.scopes = d.scopes.filter((s) => change.scopes?.includes(s));
+      if (change.ratingCap === null) delete record.ratingCap;
+      else if (change.ratingCap !== undefined) record.ratingCap = change.ratingCap;
+      if (change.suspended !== undefined) record.suspended = change.suspended;
+      this.#devices.set(h, record);
+      return record;
+    }
+    throw new AccountError(404, "not_found", "No such device.");
   }
 
   revoke(deviceId: string): boolean {

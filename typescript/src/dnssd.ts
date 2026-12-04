@@ -604,3 +604,64 @@ export function answerTo(ad: Advertised, question: Question, ttl = 120): number[
   }
   return [];
 }
+
+/**
+ * A probe (RFC 6762 § 8.1): a question for the instance's name, of any type and asking for a unicast answer,
+ * with the SRV and TXT records proposed in its authority section, which is how another prober of the same name
+ * is told from a responder that holds it.
+ */
+export function probe(ad: Advertised): Uint8Array {
+  const r = advertisedRecords(ad, 120);
+  const name = writeName([ad.instance, ...labelsOf(ad.service)]);
+  const authority = [r.srv, r.txt].flat();
+  return Uint8Array.from([
+    ...u16(0),
+    ...u16(0),
+    ...u16(1),
+    ...u16(0),
+    ...u16(2),
+    ...u16(0),
+    ...name,
+    ...u16(ANY),
+    ...u16(0x8001),
+    ...authority.flat(),
+  ]);
+}
+
+/** The SRV of an answer: its port and its target's name as a key, or undefined when it is cut. */
+function readSrv(answer: Answer): { port: number; target: string } | undefined {
+  if (answer.rdata.length < 7) return undefined;
+  const view = new DataView(answer.rdata.buffer, answer.rdata.byteOffset, answer.rdata.byteLength);
+  const target = readName(answer.message, answer.start + 6);
+  return target === undefined ? undefined : { port: view.getUint16(4), target: key(target.name) };
+}
+
+/**
+ * Whether `message` is another's answer for the instance name `ad` is about to take (RFC 6762 § 8.1): a response
+ * with a SRV or a TXT of that name that is not the one `ad` would give (another port or host, other TXT pairs).
+ * What says the same as `ad` is `ad` itself, looped back or a twin, and is no conflict.
+ */
+export function conflictsWith(ad: Advertised, message: Uint8Array): boolean {
+  const answers = readMessage(message);
+  if (answers === undefined) return false;
+  const instance = key([ad.instance, ...labelsOf(ad.service)]);
+  const host = key(labelsOf(ad.host));
+  const mine = new Map([...Object.entries(ad.txt)].map(([k, v]) => [k.toLowerCase(), v]));
+  for (const a of answers) {
+    if (a.ttl === 0 || key(a.name) !== instance) continue;
+    if (a.type === SRV) {
+      const srv = readSrv(a);
+      if (srv === undefined || srv.port !== ad.port || srv.target !== host) return true;
+    } else if (a.type === TXT) {
+      const theirs = readTxt(a.rdata);
+      const same =
+        theirs.size === mine.size &&
+        [...mine].every(([k, v]) => {
+          const got = theirs.get(k);
+          return got !== undefined && fromUtf8(got) === v;
+        });
+      if (!same) return true;
+    }
+  }
+  return false;
+}

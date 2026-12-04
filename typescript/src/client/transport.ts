@@ -46,6 +46,11 @@ export interface SendOptions {
 export interface Transport {
   send(request: TransportRequest, options: SendOptions): Promise<TransportResponse>;
   pinSeen?(spki: string): void;
+  /**
+   * Connects to `host` (an IPv6 address, as `URL.hostname` writes it: `[fe80::1]`) over the interface `zone`
+   * names, which a URL cannot say. Without it, an address with a zone is refused by the client.
+   */
+  useZone?(host: string, zone: string): void;
   close?(): void | Promise<void>;
 }
 
