@@ -33,9 +33,11 @@ import { join } from "node:path";
 import { isObject } from "../base.ts";
 import { fromUtf8, utf8 } from "../bytes.ts";
 import type { LanternClient } from "../client/client.ts";
+import { PEER_SERVICE } from "../dnssd.ts";
 import { DATAGRAM, NAME, printable } from "../limits.ts";
 import { GRANT_HEADER, grantKey, plainHttpToPeer, verifyGrant } from "../peers.ts";
 import { isLocalAddress } from "./discovery.ts";
+import { DnssdAdvertiser, type DnssdOptions } from "./dnssd.ts";
 import { FileRef, fileResponse } from "./files.ts";
 import { checkUid, HttpProblem, isStream, problemResponse, ServerRequest, type ServerResponse } from "./http.ts";
 import { Limiter, slowDown } from "./pairing.ts";
@@ -235,6 +237,27 @@ export class PeerServer {
           server.closeAllConnections();
         }),
     };
+  }
+
+  /**
+   * Advertises the peer as `_lantern-peer._tcp` (SPEC.md § 19.5), with the TXT
+   * keys `servers`, `path`, `v` and `tls`, at the addresses of the device on
+   * local networks, IPv4 and IPv6 (or `addresses`); the `port` of `listen()`
+   * unless one is given. An advertisement says no `slots`.
+   */
+  advertiseDnssd(
+    options: Omit<DnssdOptions, "service" | "name" | "port" | "txt"> & { port?: number } = {},
+  ): Promise<DnssdAdvertiser> {
+    const { port, ...rest } = options;
+    const served = port ?? this.#port;
+    if (served === 0) throw new RangeError("advertiseDnssd() needs a port: listen() first, or give one");
+    return DnssdAdvertiser.start({
+      ...rest,
+      service: PEER_SERVICE,
+      name: this.name,
+      port: served,
+      txt: { servers: Object.keys(this.keys).sort().join(","), path: this.base, v: "1", tls: this.#tls ? "1" : "0" },
+    });
   }
 
   /** Its reply to a discovery datagram (§ 19.5): only to one that asks for peers, from its own networks. */

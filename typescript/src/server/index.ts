@@ -37,6 +37,7 @@ export { type AdapterOptions, fetchHandler, listen, nodeHandler } from "./adapte
 export { CHEAT_BODY, checkContentDigest, LanternApp, type LanternAppOptions } from "./app.ts";
 export { Deprecated, type DeprecatedOptions } from "./deprecation.ts";
 export { DiscoveryResponder, discoveryReply, isLocalAddress } from "./discovery.ts";
+export { advertiseDnssd, DnssdAdvertiser, type DnssdOptions, instanceLabel, localAddresses } from "./dnssd.ts";
 export {
   type Audience,
   EVENT_SCOPES,
