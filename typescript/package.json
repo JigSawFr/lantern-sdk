@@ -70,8 +70,9 @@
     "check": "node tools/generate.ts --check && biome ci . && tsc -p tsconfig.json && npm test"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
+    "@biomejs/biome": "2.6.9",
     "@types/node": "22.20.5",
+    "hono": "4.13.23",
     "playwright-core": "1.64.1",
     "typescript": "7.0.2"
   }

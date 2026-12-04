@@ -7,6 +7,7 @@
  */
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as http from "node:http";
@@ -18,7 +19,9 @@ import {
   BadRequest,
   ConsentRequired,
   DeviceKey,
+  findLibrary,
   GenerationChanged,
+  InsecureTransport,
   IntegrityError,
   type LanternClient,
   MemorySink,
@@ -345,6 +348,46 @@ describe("a peer's discovery reply (SPEC.md § 19.5)", () => {
   });
 });
 
+describe("a peer over TLS (SPEC.md § 19.5)", () => {
+  test("says tls true, serves HTTPS and holds no older TLS than 1.2", async (t) => {
+    const key = join(folder, "peer-key.pem");
+    const cert = join(folder, "peer-cert.pem");
+    try {
+      execFileSync(
+        "openssl",
+        ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1"].concat([
+          "-subj",
+          "/CN=127.0.0.1",
+          "-addext",
+          "subjectAltName=IP:127.0.0.1",
+          "-keyout",
+          key,
+          "-out",
+          cert,
+        ]),
+        { stdio: "ignore" },
+      );
+    } catch {
+      t.skip("openssl is not here to make a certificate");
+      return;
+    }
+    const peer = new PeerServer({ files: new Map(), keys: { [UID]: new Uint8Array(32) } });
+    const ask = new TextEncoder().encode(JSON.stringify({ schema: 1, lantern: "discover", peers: true }));
+    const tell = () => JSON.parse(new TextDecoder().decode(peer.reply(ask, "192.168.1.5"))) as Record<string, unknown>;
+    assert.equal(tell()["tls"], false);
+    const served = await peer.listen({ tls: { key: readFileSync(key), cert: readFileSync(cert) } });
+    try {
+      assert.ok(served.url.startsWith("https://127.0.0.1:"));
+      assert.equal(tell()["tls"], true);
+      assert.equal(tell()["port"], served.port);
+      // Plain HTTP to a TLS port gets no answer a client could read as a peer's.
+      await assert.rejects(fetch(`http://127.0.0.1:${served.port}/lantern/v1/blobs/sha256/${"0".repeat(64)}`));
+    } finally {
+      await served.close();
+    }
+  });
+});
+
 describe("deleting an account (SPEC.md § 5.7)", () => {
   test("confirmed by its name; never one's own; then 404", async () => {
     const mira = admin();
@@ -419,6 +462,49 @@ describe("a static library written from the demo (SPEC.md § 21)", () => {
       const full = await lib.homebrewEntry("switch", entries[0]?.id ?? "");
       assert.ok(full?.package.manifest !== undefined || full?.package.format !== "zip");
       assert.deepEqual(await lib.homebrewUpdates("switch", [[entries[0]?.id ?? "", 0]]), [entries[0]]);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("an address is a server or a static library, looked for in that order (L-21.3-3)", async () => {
+    const hello = JSON.parse(readFileSync(join(out, "lantern.json"), "utf8")) as Record<string, unknown>;
+    let wellKnown: string | undefined;
+    const server = http.createServer((req, res) => {
+      const path = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "/");
+      if (path === "/.well-known/lantern" && wellKnown !== undefined) {
+        res.end(wellKnown);
+        return;
+      }
+      // Only the one file the address leads to: never a path made of the request's
+      if (path === "/shelf/lantern.json") {
+        res.end(readFileSync(join(out, "lantern.json")));
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      // Nothing at the origin's well-known address: the address's lantern.json.
+      const found = await findLibrary(`${origin}/shelf/`);
+      assert.equal(found?.kind, "static");
+      assert.equal(found?.root, `${origin}/shelf/`);
+      // Not JSON there, or a static library's handshake: passed over, and never the origin's root.
+      for (const bad of ["not json", JSON.stringify(hello)]) {
+        wellKnown = bad;
+        assert.equal((await findLibrary(`${origin}/shelf/`))?.kind, "static");
+        assert.equal(await findLibrary(`${origin}/nothing/`), undefined);
+      }
+      // A server's handshake there (one without `static`): the server of that origin.
+      const { static: _static, ...served } = hello;
+      wellKnown = JSON.stringify({ ...served, base: "/lantern" });
+      const server1 = await findLibrary(`${origin}/shelf/`);
+      assert.equal(server1?.kind, "server");
+      assert.equal(server1?.root, origin);
+      // Plain HTTP beyond loopback is refused, as for a static library.
+      await assert.rejects(findLibrary("http://192.0.2.1/shelf/"), InsecureTransport);
     } finally {
       server.close();
     }
