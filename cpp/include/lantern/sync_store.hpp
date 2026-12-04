@@ -136,9 +136,9 @@ class SyncStore
     [[nodiscard]] virtual Result<void> forget(std::string_view user) = 0;
 };
 
-// Sync data held in memory, behind a mutex (DurableSyncStore keeps it across a restart). The generations are drawn from
-// `random`, which must outlive the store; deletions are dropped after
-// `retention` seconds (30 days by default, the least the protocol allows).
+// Sync data held in memory, behind a mutex (DurableSyncStore keeps it across a restart). The generations are
+// drawn from `random`, which must outlive the store; deletions are dropped after `retention` seconds (30 days
+// by default, the least the protocol allows).
 class MemorySyncStore : public SyncStore
 {
   public:
@@ -253,7 +253,10 @@ class MemorySyncStore : public SyncStore
     // Called with the lock held after a change to an account's data (a new generation included), or when
     // the account is forgotten (`mine` null): a durable store saves it. A failure fails the call whose
     // change it was, which stays made in memory.
-    [[nodiscard]] virtual Result<void> changed(std::string_view /*user*/, const Account* /*mine*/) { return {}; }
+    [[nodiscard]] virtual Result<void> changed(std::string_view /*user*/, const Account* /*mine*/)
+    {
+        return {};
+    }
 
     // The account's entry, with a first generation when it is new; under the lock.
     [[nodiscard]] Result<Account*> account(std::string_view user);

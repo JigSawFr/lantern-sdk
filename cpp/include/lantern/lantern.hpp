@@ -3,7 +3,6 @@
 #pragma once
 
 #include <lantern/accounts.hpp>
-#include <lantern/durable_stores.hpp>
 #include <lantern/canonical.hpp>
 #include <lantern/chunks.hpp>
 #include <lantern/client.hpp>
@@ -15,6 +14,7 @@
 #include <lantern/dnssd.hpp>
 #include <lantern/document.hpp>
 #include <lantern/download.hpp>
+#include <lantern/durable_stores.hpp>
 #include <lantern/ed25519.hpp>
 #include <lantern/encoding.hpp>
 #include <lantern/encrypted_save.hpp>
