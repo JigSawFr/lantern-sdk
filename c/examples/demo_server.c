@@ -546,10 +546,11 @@ static int listen_on(unsigned port, unsigned* bound)
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
     struct sockaddr_in address;
     memset(&address, 0, sizeof(address));
-    address.sin_family      = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port        = htons((uint16_t)port);
-    socklen_t length        = sizeof(address);
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr
+        = htonl(0x7f000001u); /* 127.0.0.1; INADDR_LOOPBACK is hidden by _POSIX_C_SOURCE on macOS */
+    address.sin_port = htons((uint16_t)port);
+    socklen_t length = sizeof(address);
     if (bind(fd, (struct sockaddr*)&address, sizeof(address)) != 0 || listen(fd, 64) != 0
         || getsockname(fd, (struct sockaddr*)&address, &length) != 0)
     {
