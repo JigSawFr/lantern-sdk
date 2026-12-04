@@ -65,7 +65,7 @@ fn call(
 
 fn main() -> Result<(), String> {
     let entropy = Arc::new(Counter(std::sync::atomic::AtomicU8::new(1)));
-    let library = demo::library(entropy.clone())?;
+    let library = demo::library_with(entropy.clone(), true)?;
     let mut options = Options::new(demo::UID, "Demo shelf", entropy.as_ref());
     options.base = demo::BASE.to_owned();
     // A private library with an account that holds every scope, and a paired device:

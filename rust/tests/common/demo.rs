@@ -2,6 +2,7 @@
     dead_code,
     clippy::too_many_arguments,
     clippy::unwrap_used,
+    clippy::indexing_slicing,
     clippy::assigning_clones,
     clippy::type_complexity,
     clippy::too_many_lines
@@ -68,7 +69,32 @@ fn app(
 /// that need what a device may lack, a package that includes an update, a name with accents) and
 /// an Android app.
 pub fn library(entropy: Arc<dyn Entropy>) -> Result<MemoryLibrary, String> {
+    library_with(entropy, false)
+}
+
+/// Two versions of one update whose bytes are mostly the same (SPEC.md § 22): the newer is the
+/// older with 2,000 bytes inserted at 150,000 and 1,000 replaced at 260,000, so that most chunks
+/// are shared.
+pub fn delta_pair() -> (Vec<u8>, Vec<u8>) {
+    let old = blob("glass-orchard-old", 400_000);
+    let mut new = old[..150_000].to_vec();
+    new.extend(blob("an insertion", 2_000));
+    new.extend_from_slice(&old[150_000..260_000]);
+    new.extend(blob("a change", 1_000));
+    new.extend_from_slice(&old[261_000..]);
+    (old, new)
+}
+
+/// [`library`], with `deltas`: the two versions of an update that share most of their bytes
+/// ([`delta_pair`]), which the server cuts into chunks. The tests that count the apps ask for
+/// none.
+pub fn library_with(entropy: Arc<dyn Entropy>, deltas: bool) -> Result<MemoryLibrary, String> {
     let library = MemoryLibrary::new(BASE, entropy);
+    let library = if deltas {
+        library.with_deltas(None)?
+    } else {
+        library
+    };
     // name, title id, app id, type, version code, version name, format, size
     let games: [(&str, &str, &str, &str, i64, &str, &str, usize); 8] = [
         (
@@ -212,6 +238,24 @@ pub fn library(entropy: Arc<dyn Entropy>) -> Result<MemoryLibrary, String> {
     android.added = Some("2026-10-20T12:00:00Z".to_owned());
     let android = library.add_app_bytes(android, blob("lumen-android", 2048))?;
     add_extras(&library, &android)?;
+    if deltas {
+        let (old, new) = delta_pair();
+        for (code, name, data) in [(65_536, "1.1.0", old), (196_608, "1.3.0", new)] {
+            library.add_app_bytes(
+                app(
+                    "Glass Orchard",
+                    "0100AA7800040000",
+                    "0100AA7800040800",
+                    "update",
+                    code,
+                    Some(name),
+                    "nsz",
+                    "2026-10-18T12:00:00Z",
+                ),
+                data,
+            )?;
+        }
+    }
     Ok(library)
 }
 

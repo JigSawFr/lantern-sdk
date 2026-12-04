@@ -76,6 +76,7 @@ mod auth;
 pub mod axum_adapter;
 mod caps;
 mod cors;
+mod deltas;
 mod discovery;
 mod events;
 mod families;
@@ -89,6 +90,7 @@ mod problem;
 mod requests;
 mod respond;
 mod saves;
+pub mod static_export;
 mod sync;
 mod time;
 
@@ -342,7 +344,7 @@ impl Options {
 }
 
 /// A random UUID of version 4 or 7 in lower case (SPEC.md § 4.2), never one from a hardware address.
-fn valid_uid(uid: &str) -> bool {
+pub(crate) fn valid_uid(uid: &str) -> bool {
     let bytes = uid.as_bytes();
     crate::uid::is_uuid(uid)
         && !uid.bytes().any(|b| b.is_ascii_uppercase())
@@ -786,6 +788,10 @@ impl Server {
             if self.offers(family) && Self::allow(caller, families::scope_of(family)).is_ok() {
                 features.insert(family.to_owned(), SCHEMA);
             }
+        }
+        if self.offers("deltas") && Self::allow(caller, families::scope_of("deltas")).is_ok() {
+            // `deltas` is the `schema` of the indexes it writes (SPEC.md § 4.2).
+            features.insert("deltas".to_owned(), crate::chunks::CHUNK_INDEX_SCHEMA);
         }
         if self.events.is_some() && Self::allow_events(caller).is_ok() {
             features.insert("events".to_owned(), SCHEMA);

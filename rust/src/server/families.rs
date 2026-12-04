@@ -203,6 +203,11 @@ impl Server {
                     s.handle_grant(r, c, arg(a, 2))
                 })]
             }
+            ["chunks", "sha256", sha256] if !sha256.is_empty() => {
+                vec![route("deltas", READ, |s, r, c, a| {
+                    s.handle_chunks(r, c, arg(a, 2))
+                })]
+            }
             ["sync"] => vec![
                 route("sync", READ, |s, r, c, _| s.handle_sync_overview(r, c)),
                 route("sync.write", &["DELETE"], |s, r, c, _| {

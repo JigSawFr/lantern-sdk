@@ -172,7 +172,7 @@ README says what is there.
   the order of L-21.3-3. A newer `schema` is `Error::NewerSchema`. Tested
   against a library written to a folder and read from it and over a scripted
   web host, with the layout vectors (`tests/static_library.rs`). Writing one
-  (the generator) is not in this library yet.
+  is the server's (`server::static_export`, below).
 
 - **The server** (feature `server`, SPEC.md § 4 to § 6; tokens, pairing and
   signed requests, § 5): a
@@ -295,9 +295,30 @@ README says what is there.
     deletions kept 30 days at least, the data erased with a collection, with
     all of them, or with the account that is deleted. The store keeps the
     items and merges; the server checks them.
+  - **Differential updates** (SPEC.md § 22, `Library::chunk_index`,
+    `MemoryLibrary::with_deltas`): `GET <base>/v1/chunks/sha256/{hex}` gives
+    the index of a file that an app or a package the caller may read gives
+    `chunks` for (its platform, its rating cap), `404` for any other, in the
+    bytes `chunks` gives the size and SHA-256 of, cached for good. A
+    `MemoryLibrary` that is asked for `with_deltas` cuts each file as it takes
+    it (`lantern-cdc-1`, at the size given or the one the file's length
+    suits; none for a file shorter than a chunk), sets the app's or package's
+    `chunks` and drops the index with the app. The handshake's `deltas` is
+    the index's `schema`.
+  - **The generator of static libraries** (`server::static_export`; SPEC.md
+    § 21): `export_static_library(&library, &mut sink, &options)` writes a
+    `Library` as `lantern.json` and `v1/` into a `StaticSink` (`FolderSink` is
+    a folder, written under another name and renamed): pages of
+    `page_size`, sorted as a server sorts, every file at
+    `v1/blobs/sha256/<hex>` checked once copied, the chunk indexes, the
+    cheat sets' texts, `lantern.json` last. It replaces the files of an earlier
+    export and nothing else, writes nothing over a `lantern.json` of a newer
+    `schema` or beside a `v1/` no export wrote, and keeps the members of the
+    earlier `lantern.json` it does not know. Checked by the suite's `--static`
+    (`tests/server_conformance.rs`) and read back by `StaticLibrary`
+    (`tests/static_export.rs`).
 
-Not done yet in the server: `deltas`, IPv6 for DNS-SD, and the generator of
-static libraries, a slice at a time as in the other languages. The table of families in the repository's README says where
+Not done yet in the server: IPv6 for DNS-SD. The table of families in the repository's README says where
 each stands.
 
 ## Checks

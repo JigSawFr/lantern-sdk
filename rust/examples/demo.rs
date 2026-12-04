@@ -63,7 +63,7 @@ async fn run() -> Result<(), String> {
         ));
     }
     let entropy = Arc::new(OsEntropy);
-    let library = demo::library(entropy.clone())?;
+    let library = demo::library_with(entropy.clone(), true)?;
     let mut options = Options::new(demo::UID, "Demo shelf", entropy.as_ref());
     options.base = demo::BASE.to_owned();
     options.software_name = "lantern-demo-rust".to_owned();

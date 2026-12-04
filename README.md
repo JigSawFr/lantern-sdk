@@ -45,7 +45,7 @@ Client and server libraries for the [Lantern protocol](https://github.com/JigSaw
 | [`python/`](python/README.md) | Python 3.11+ | `lantern-protocol`: the client (sync and async), a server toolkit with Flask and FastAPI adapters, the generator of static libraries, the malicious test server |
 | [`typescript/`](typescript/README.md) | TypeScript | `lantern-protocol`: the client for browsers and Node, with no runtime dependency, and a server toolkit for Node and web Requests (Hono) |
 | [`go/`](go/README.md) | Go 1.25+ | `github.com/JigSawFr/lantern-sdk/go`: being built, family by family: a full client; the server's `library`, `pairing` and `signatures`; and static libraries read and written, with a `lantern-static` command |
-| [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` that reads twelve families (the library with its titles and changes, sections, homebrew, cheats, requests, saves and encrypted saves, pairing, signed requests, administration); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); the server toolkit (feature `server`: the `library` family with its titles, changes, sections, homebrew and cheats, tokens, pairing with an approval page and invitations, rating caps, signed requests, saves and encrypted saves, requests, the administration, events, the grants of `peers`, `sync`, DNS-SD, over axum with feature `axum`); `deltas` and the generator of static libraries follow, in slices |
+| [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` that reads twelve families (the library with its titles and changes, sections, homebrew, cheats, requests, saves and encrypted saves, pairing, signed requests, administration); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); the server toolkit (feature `server`: the `library` family with its titles, changes, sections, homebrew and cheats, tokens, pairing with an approval page and invitations, rating caps, signed requests, saves and encrypted saves, requests, the administration, events, the grants of `peers`, `sync`, `deltas` with the chunk indexes it cuts, DNS-SD, over axum with feature `axum`, and the generator of static libraries, written to a folder or any sink); the remaining slices follow |
 
 Each folder's README has the details: installing, every call, what is not there yet.
 
@@ -157,7 +157,7 @@ Each family of the specification (SPEC.md § 4.2), read as a client and served (
 | `peers` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
 | `sync` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
 | `encrypted_saves` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `deltas` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / – |
+| `deltas` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
 <!-- families:end -->
 
 `sdk.json` says all this, and the versions, the levels each server reaches and the examples, to [the site's SDK page](https://lantern.boreale.dev/sdk/?utm_source=github&utm_medium=readme); [`tools/site_data.py`](tools/site_data.py) writes it from the sources and CI checks it.
