@@ -201,7 +201,8 @@ describe("files kept by the schema rule", () => {
     assert.equal(doc["x-shelf"], 7);
     assert.equal(doc.servers.u1["x-note"], "kept");
     assert.equal((await store.servers()).length, 2);
-    assert.equal(statSync(path).mode & 0o077, 0);
+    // POSIX permissions: Windows has no group or others bits to clear
+    if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o077, 0);
     await store.forget("u1");
     assert.equal(await store.server("u1"), undefined);
   });

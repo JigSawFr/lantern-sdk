@@ -60,23 +60,22 @@ func (s *Server) apps(r *http.Request) ([]lantern.App, error) {
 
 // handleHandshake is the handshake (SPEC.md § 4.2): the same at /.well-known/lantern and at
 // <base>/v1/, for every caller.
-func (s *Server) handleHandshake(w http.ResponseWriter, r *http.Request) *Problem {
+func (s *Server) handleHandshake(w http.ResponseWriter, r *http.Request, c *caller) *Problem {
 	apps, err := s.apps(r)
 	if err != nil {
 		return s.fail(r, err)
 	}
-	features := map[string]int64{}
-	for _, f := range lantern.Families {
-		features[f] = 0
-	}
-	features["library"] = lantern.Schema
+	features := s.features(c)
 	limit := int64(s.limit)
 	hello := lantern.Handshake{
 		Schema: lantern.Schema, UID: s.uid, Name: s.name, Base: s.base, Versions: []int64{1},
 		Platforms: s.platforms(apps),
-		Account:   lantern.Account{State: "anonymous", Scopes: []string{"library"}},
+		Account:   s.accountDoc(c),
 		Features:  features,
 		Limits:    &lantern.Limits{PageSize: &limit},
+	}
+	if s.accounts != nil {
+		hello.Auth = &lantern.HandshakeAuth{BearerOnly: !s.boundOnly, Skew: int64(s.skew / time.Second)}
 	}
 	if s.software[0] != "" {
 		name, version := s.software[0], s.software[1]
@@ -325,7 +324,7 @@ func (s *Server) handleMissing(w http.ResponseWriter, r *http.Request) *Problem 
 
 // handleFile is GET <base>/v1/files/{id} (SPEC.md § 6.6).
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) *Problem {
-	id, _ := r.Context().Value(fileIDKey{}).(string)
+	id, _ := r.Context().Value(argKey{}).(string)
 	file, err := s.lib.File(r.Context(), id)
 	if err != nil {
 		return s.fail(r, err)

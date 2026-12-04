@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// Command families prints, as JSON, the families the demo server offers (the handshake of a
-// caller with no token, the only caller it has): what the SDK's table of families (README.md) is
-// checked against (tools/check_matrix.py). Run it from go/.
+// Command families prints, as JSON, the families the demo server offers (the handshake of its one
+// device, with its token and its signature, as the conformance run calls): what the SDK's table of
+// families (README.md) is checked against (tools/check_matrix.py). Run it from go/.
 package main
 
 import (
@@ -28,12 +28,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	s, err := server.New(lib, server.Options{UID: demo.UID, Name: "Demo shelf", Base: demo.Base})
+	accounts, creds, err := demo.Accounts()
 	if err != nil {
 		return err
 	}
+	s, err := server.New(lib, server.Options{UID: demo.UID, Name: "Demo shelf", Base: demo.Base, Accounts: accounts})
+	if err != nil {
+		return err
+	}
+	req := httptest.NewRequest("GET", "/.well-known/lantern", nil)
+	req.Header.Set("Authorization", "Bearer "+creds.Token)
+	if err := lantern.SignRequest(creds.Key, req.Method, "http://"+req.Host+req.RequestURI, req.Header, nil, lantern.SignOptions{}); err != nil {
+		return err
+	}
 	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, httptest.NewRequest("GET", "/.well-known/lantern", nil))
+	s.ServeHTTP(rec, req)
 	hello, err := lantern.Parse[lantern.Handshake](rec.Body.Bytes())
 	if err != nil {
 		return err

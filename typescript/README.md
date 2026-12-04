@@ -52,11 +52,11 @@ npm install lantern-protocol
 
 Three entries:
 
-| Import | Where | What |
-|---|---|---|
-| `lantern-protocol` | browser and Node | the client over `fetch()`, the documents and their checks, signatures, pinning, profiles, homebrew rules |
-| `lantern-protocol/node` | Node | `NodeLanternClient` (the server's key pinned), files (downloads through a `.part`, uploads, stores), LAN discovery of servers and peers, static libraries in a folder and their generator, encrypted saves decrypted to a file |
-| `lantern-protocol/server` | Node (and any runtime of web Requests, for `fetchHandler`) | `LanternApp` and its pieces, `PeerServer` |
+| Import                    | Where                                                      | What                                                                                                                                                                                                                           |
+| ------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `lantern-protocol`        | browser and Node                                           | the client over `fetch()`, the documents and their checks, signatures, pinning, profiles, homebrew rules                                                                                                                       |
+| `lantern-protocol/node`   | Node                                                       | `NodeLanternClient` (the server's key pinned), files (downloads through a `.part`, uploads, stores), LAN discovery of servers and peers, static libraries in a folder and their generator, encrypted saves decrypted to a file |
+| `lantern-protocol/server` | Node (and any runtime of web Requests, for `fetchHandler`) | `LanternApp` and its pieces, `PeerServer`                                                                                                                                                                                      |
 
 And one command, `lantern-static` (the package's `bin`), which writes a
 server's library as a static library (below).
@@ -217,7 +217,9 @@ await client.downloadAppTo(app, "frostline.nsp", { peers, mirrors: true, onSourc
 // The app asks its user first ("Keep your wishes on Living room shelf?"), then:
 client.setSyncConsent({ ...sync.syncOff(hello.uid, "Lea"), consent: ["wishes"] });
 await client.syncPull("wishes"); // since the revision last read; the whole collection the first time
-await client.syncPush("wishes", [sync.item("switch/0100ABCD00010000", { platform: "switch", title_id: "0100ABCD00010000" }, Date.now())]);
+await client.syncPush("wishes", [
+  sync.item("switch/0100ABCD00010000", { platform: "switch", title_id: "0100ABCD00010000" }, Date.now()),
+]);
 keep(client.syncState); // the app keeps it, per console profile and per server
 ```
 
@@ -279,6 +281,12 @@ for await (const app of lib.apps("switch")) console.log(app.name);
 const missing = await lib.missing("switch", [["0100ABCD00010000", 0]]); // § 6.3's rules, client-side
 await lib.downloadApp(missing[0], sink); // checked by its size and SHA-256
 ```
+
+Given an address that may be a server or a static library, `findLibrary()`
+looks in § 21.3's order (L-21.3-3): the origin's `/.well-known/lantern` first,
+where a handshake without `static` is a server, then `<address>/lantern.json`.
+It gives `{ kind: "server", root, handshake }`, `{ kind: "static", root, library }`
+or undefined; an error or a document it cannot read is passed over.
 
 - Documents are read as JSON whatever their `Content-Type`, by the
   `schema` rule; pages are chained as § 21.1 says; a path not below the
@@ -476,9 +484,21 @@ library.addAppFile({
   name: "Frostline Tales",
   format: "nsp",
 });
-const accounts = new MemoryAccounts([{ name: "lea", scopes: ["library", "saves", "requests"] }, { name: "ada", scopes: ["library", "admin"] }]);
+const accounts = new MemoryAccounts([
+  { name: "lea", scopes: ["library", "saves", "requests"] },
+  { name: "ada", scopes: ["library", "admin"] },
+]);
 const saves = await FileSaveStore.open("/var/lib/shelf/saves");
-const app = new LanternApp(library, { uid: SERVER_UID, name: "Living room shelf", accounts, saves, requests: true, public: false, spki: MY_TLS_KEY_SHA256, secret: SECRET });
+const app = new LanternApp(library, {
+  uid: SERVER_UID,
+  name: "Living room shelf",
+  accounts,
+  saves,
+  requests: true,
+  public: false,
+  spki: MY_TLS_KEY_SHA256,
+  secret: SECRET,
+});
 createServer(nodeHandler(app)).listen(8080);
 ```
 

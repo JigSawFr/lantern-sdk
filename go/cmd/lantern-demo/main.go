@@ -6,6 +6,10 @@
 //	go run ./cmd/lantern-demo -addr 127.0.0.1:8090
 //	python3 spec/conformance/run.py http://127.0.0.1:8090/
 //
+// With -accounts it is a private server that pairs (SPEC.md § 5): the library is for devices that paired,
+// and -token-file and -key-file get the token and the key of one the demo made, for the suite's --token and
+// --key (add -public to give the library to everyone too).
+//
 // It speaks plain HTTP on a loopback address only (SPEC.md § 2); on any other address it needs a
 // certificate and a key (-cert, -key), TLS 1.2 or later.
 package main
@@ -33,14 +37,23 @@ func main() {
 	discovery := flag.String("discovery", "", "a UDP address to answer LAN discovery on (:47115)")
 	dnssd := flag.String("dnssd", "", "a UDP address to answer DNS-SD queries on, unicast (127.0.0.1:5353); without it, no DNS-SD")
 	multicast := flag.Bool("mdns", false, "advertise with DNS-SD over multicast DNS on the host's interfaces")
+	accounts := flag.Bool("accounts", false, "keep accounts: tokens, pairing and signed requests (the library is for devices that paired)")
+	public := flag.Bool("public", false, "with -accounts, give the library to callers without a token too")
+	tokenFile := flag.String("token-file", "", "with -accounts, write the token of a device the demo made here")
+	keyFile := flag.String("key-file", "", "with -accounts, write that device's key here (its 32-byte seed, base64)")
 	flag.Parse()
-	if err := run(*addr, *cert, *key, *discovery, *dnssd, *multicast); err != nil {
+	if err := run(*addr, *cert, *key, *discovery, *dnssd, *multicast, accountsOptions{*accounts, *public, *tokenFile, *keyFile}); err != nil {
 		fmt.Fprintln(os.Stderr, "lantern-demo:", err)
 		os.Exit(1)
 	}
 }
 
-func run(addr, cert, key, discovery, dnssd string, multicast bool) error {
+type accountsOptions struct {
+	on, public         bool
+	tokenFile, keyFile string
+}
+
+func run(addr, cert, key, discovery, dnssd string, multicast bool, acc accountsOptions) error {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
@@ -53,13 +66,38 @@ func run(addr, cert, key, discovery, dnssd string, multicast bool) error {
 	if err != nil {
 		return err
 	}
-	s, err := server.New(lib, server.Options{
+	opts := server.Options{
 		UID: demo.UID, Name: "Demo shelf", Base: demo.Base,
 		SoftwareName: "lantern-demo-go", SoftwareVersion: lantern.Version,
 		Motd:        "A fictional library, for tests.",
 		CORSOrigins: []string{demo.Origin},
 		OnError:     func(r *http.Request, err error) { log.Printf("%s %s: %v", r.Method, r.URL.Path, err) },
-	})
+	}
+	if acc.on {
+		accounts, creds, err := demo.Accounts()
+		if err != nil {
+			return err
+		}
+		opts.Accounts, opts.Public = accounts, acc.public
+		if acc.tokenFile != "" {
+			if err := os.WriteFile(acc.tokenFile, []byte(creds.Token), 0o600); err != nil {
+				return err
+			}
+		}
+		if acc.keyFile != "" {
+			if err := os.WriteFile(acc.keyFile, []byte(creds.Key.SeedBase64()), 0o600); err != nil {
+				return err
+			}
+		}
+		if tlsOn { // the approval page shows the key the certificate carries (SPEC.md § 5.3)
+			if opts.SPKI, err = spkiOf(cert); err != nil {
+				return err
+			}
+		}
+	} else if acc.public || acc.tokenFile != "" || acc.keyFile != "" {
+		return fmt.Errorf("-public, -token-file and -key-file need -accounts")
+	}
+	s, err := server.New(lib, opts)
 	if err != nil {
 		return err
 	}
@@ -92,4 +130,13 @@ func run(addr, cert, key, discovery, dnssd string, multicast bool) error {
 		return srv.ListenAndServeTLS(cert, key)
 	}
 	return srv.ListenAndServe()
+}
+
+// spkiOf is the SHA-256 of the SubjectPublicKeyInfo of the certificate in the PEM file, in hex.
+func spkiOf(certFile string) (string, error) {
+	text, err := os.ReadFile(certFile)
+	if err != nil {
+		return "", err
+	}
+	return lantern.SPKISHA256PEM(string(text))
 }

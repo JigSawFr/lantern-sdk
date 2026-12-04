@@ -16,6 +16,7 @@ pub mod download;
 #[cfg(feature = "e2e")]
 pub mod e2e;
 pub mod error;
+pub mod events;
 pub mod generated;
 pub mod homebrew;
 pub mod http;
@@ -23,6 +24,7 @@ pub mod http;
 pub mod http_transport;
 pub mod limits;
 pub mod pairing;
+pub mod peers;
 pub mod problem;
 pub mod profiles;
 pub mod signatures;

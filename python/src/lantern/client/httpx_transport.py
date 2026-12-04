@@ -12,6 +12,7 @@ raises PinMismatch, and nothing is sent.
 
 from __future__ import annotations
 
+import asyncio
 import ssl
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
@@ -139,23 +140,24 @@ class AsyncHttpxTransport:
         self._pinned = _Pinned()
         self._clients: dict[int, httpx.AsyncClient] = {}
 
-    def _client(self, request: Request, timeout: float, again: bool = False) -> httpx.AsyncClient:
+    async def _client(self, request: Request, timeout: float, again: bool = False) -> httpx.AsyncClient:
         if self.pin is None or urlsplit(request.url).scheme != "https":
             return self.client
-        context = self._pinned.context(request.url, self.pin, timeout, again=again)
+        # Reading the certificate is a connection of its own, blocking: not on the event loop's thread.
+        context = await asyncio.to_thread(self._pinned.context, request.url, self.pin, timeout, again=again)
         if id(context) not in self._clients:
             self._clients[id(context)] = httpx.AsyncClient(verify=context)
         return self._clients[id(context)]
 
     async def send(self, request: Request, *, timeout: float) -> AsyncResponse:
-        client = self._client(request, timeout)
+        client = await self._client(request, timeout)
         try:
             try:
                 answer = await client.send(_request(client, request, timeout), stream=True, follow_redirects=False)
             except httpx.ConnectError:
                 if client is self.client:
                     raise
-                client = self._client(request, timeout, again=True)
+                client = await self._client(request, timeout, again=True)
                 answer = await client.send(_request(client, request, timeout), stream=True, follow_redirects=False)
         except httpx.HTTPError as e:
             raise TransportError(f"{request.method} {request.url}: {e}") from e

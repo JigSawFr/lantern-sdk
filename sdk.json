@@ -353,7 +353,7 @@
         },
         "go": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         },
         "rust": {
           "client": "no",
@@ -382,7 +382,7 @@
         },
         "go": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         },
         "rust": {
           "client": "no",
