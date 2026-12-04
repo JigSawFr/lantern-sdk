@@ -27,6 +27,7 @@
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -674,38 +675,42 @@ static lantern_status folder_has_tree(void* user, bool* present, lantern_error* 
 {
     const folder_sink* folder = user;
     char path[1280];
-    struct stat info;
     if (!join_path(path, sizeof(path), folder->root, "v1"))
         return folder_error(error, "the folder's name is too long");
-    *present = stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+    const int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    *present     = fd >= 0;
+    if (fd >= 0)
+        close(fd);
     return LANTERN_OK;
 }
 
-static int remove_all(const char* path)
+/* Removes `name` of the folder `parent` (AT_FDCWD: of the working folder), and what it holds. Nothing is
+ * checked before it is opened: a folder is opened without following a link, and what is not one is unlinked.
+ */
+static int remove_all(int parent, const char* name)
 {
-    struct stat info;
-    if (lstat(path, &info) != 0)
-        return errno == ENOENT ? 0 : -1;
-    if (S_ISDIR(info.st_mode))
+    const int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (fd < 0)
     {
-        DIR* directory = opendir(path);
-        if (directory == NULL)
-            return -1;
-        struct dirent* entry;
-        int failed = 0;
-        while (!failed && (entry = readdir(directory)) != NULL)
-        {
-            char child[1400];
-            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-                continue;
-            if (snprintf(child, sizeof(child), "%s/%s", path, entry->d_name) >= (int)sizeof(child)
-                || remove_all(child) != 0)
-                failed = 1;
-        }
-        closedir(directory);
-        return failed || rmdir(path) != 0 ? -1 : 0;
+        if (errno == ENOENT)
+            return 0;
+        return unlinkat(parent, name, 0);
     }
-    return unlink(path);
+    DIR* directory = fdopendir(fd);
+    if (directory == NULL)
+    {
+        close(fd);
+        return -1;
+    }
+    struct dirent* entry;
+    int failed = 0;
+    while (!failed && (entry = readdir(directory)) != NULL)
+    {
+        if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
+            failed = remove_all(fd, entry->d_name) != 0;
+    }
+    closedir(directory);
+    return failed || unlinkat(parent, name, AT_REMOVEDIR) != 0 ? -1 : 0;
 }
 
 static lantern_status folder_remove_tree(void* user, lantern_error* error)
@@ -714,7 +719,7 @@ static lantern_status folder_remove_tree(void* user, lantern_error* error)
     char path[1280];
     if (!join_path(path, sizeof(path), folder->root, "v1"))
         return folder_error(error, "the folder's name is too long");
-    return remove_all(path) == 0 ? LANTERN_OK : folder_error(error, "cannot remove v1/");
+    return remove_all(AT_FDCWD, path) == 0 ? LANTERN_OK : folder_error(error, "cannot remove v1/");
 }
 
 static bool make_folders(char* path)
