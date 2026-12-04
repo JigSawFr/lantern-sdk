@@ -68,6 +68,7 @@ export {
 export {
   type Account,
   type Authenticate,
+  type ChangeLog,
   type CheatInit,
   checkHomebrew,
   DELTAS_MAX,
