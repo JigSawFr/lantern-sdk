@@ -115,6 +115,7 @@ def test_a_server_handshake_there_is_the_server_of_that_origin(origin: Origin, t
 
 
 def test_a_running_server() -> None:
+    pytest.importorskip("flask")
     with serve("flask", make_lantern()) as url:
         found = find_library(url)
         assert isinstance(found, FoundServer)
