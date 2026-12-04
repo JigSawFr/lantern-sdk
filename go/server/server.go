@@ -9,12 +9,18 @@
 //	mux.Handle("/.well-known/lantern", s)
 //	mux.Handle("/api/lantern/", s) // or: for _, p := range s.Patterns() { mux.Handle(p, s) }
 //
-// This version serves the library anonymously (the family `library`: the handshake, the platforms,
-// the apps, what a device is missing, and the files with ranges and their digest): the scope
-// `library` for everyone, no token, no pairing. A request that carries a token is refused with 401,
-// as SPEC.md § 4.2 says of a token the server does not know. TLS is the application's (SPEC.md § 2):
-// the handler never serves Lantern in plain HTTP to a non-loopback address only when the
-// application's listener does so.
+// This version serves the family `library` (the handshake, the platforms, the apps, what a device is
+// missing, and the files with ranges and their digest), and, with Options.Accounts, who may read it:
+//
+//   - without Accounts, everyone, anonymously: the scope `library` for all, no token, no pairing. A
+//     request that carries a token is refused with 401, as SPEC.md § 4.2 says of a token the server
+//     does not know;
+//   - with Accounts, tokens (SPEC.md § 5.1) given by pairing (§ 5.2, the family `pairing`), bound to
+//     the device's key and checked by their signatures (§ 5.4, the family `signatures`). The library
+//     is private unless Options.Public gives `library` to anonymous callers too.
+//
+// TLS is the application's (SPEC.md § 2): the handler never serves Lantern in plain HTTP to a
+// non-loopback address only when the application's listener does so.
 package server
 
 import (
@@ -61,8 +67,42 @@ type Options struct {
 	HSTSMaxAge int
 	// OnError is told of what fails in the server (a Library's error), before it answers 500.
 	OnError func(r *http.Request, err error)
-	// Now is the clock (default time.Now), for the cursors.
+	// Now is the clock (default time.Now), for the cursors and the signatures.
 	Now func() time.Time
+
+	// Accounts is where the server keeps its accounts and devices. With it the server issues tokens by
+	// pairing and checks them and their signatures; without it, it takes no token (SPEC.md § 5).
+	Accounts Accounts
+	// Public gives the scope `library` to callers without a token too (SPEC.md § 5.1), when Accounts
+	// is set; without Accounts the library is always public.
+	Public bool
+	// BoundOnly refuses to issue tokens that no device key binds, and to take those it issued before
+	// (`key_required`, `signature_required`: SPEC.md § 5.4). `auth.bearer_only` says so.
+	BoundOnly bool
+	// Skew is how many seconds a signature's `created` may differ from the server's clock: 60 to 900,
+	// default 300 (`auth.skew`).
+	Skew int
+	// Verify is the server's approval page (SPEC.md § 5.2): a path on its origin (the default, /pair)
+	// or an absolute URL. The server answers a path itself with a page that shows the code and the
+	// fingerprint and approves nothing; Approval replaces it.
+	Verify string
+	// Approval is the application's own approval page, served at Verify when that is a path. It signs
+	// the user in, shows the device, its scopes and the fingerprint, and approves through
+	// Server.Pairing (L-5.2-2, L-5.2-11).
+	Approval http.Handler
+	// SPKI is the SHA-256 of the server's public key, its DER SubjectPublicKeyInfo, in hex (SPEC.md
+	// § 5.3): the approval page shows its short form. Empty for a server in plain HTTP on loopback.
+	SPKI string
+	// PairInterval is the seconds between a device's polls (1 to 60, default 5), PairExpires how long
+	// a code lives (1 to 600 seconds, default 600) and TokenLifetime how long a token lives (zero:
+	// for ever).
+	PairInterval, PairExpires int
+	TokenLifetime             time.Duration
+	// Scheme is the scheme of the origin when TLS ends before the server ("https"), for the
+	// addresses a signature covers and the approval page's; by default https over TLS, else http.
+	Scheme string
+	// ClientAddr names the address a request's limits (pairing) count against; by default its peer's.
+	ClientAddr func(*http.Request) string
 }
 
 const hstsMin = 15552000
@@ -86,6 +126,22 @@ type Server struct {
 	hsts     bool
 	hstsAge  int
 	onError  func(*http.Request, error)
+	now      func() time.Time
+
+	accounts     Accounts
+	public       bool
+	boundOnly    bool
+	skew         time.Duration
+	verify       string
+	approvalPath string
+	approval     http.Handler
+	fingerprint  string
+	schemeName   string
+	addrOf       func(*http.Request) string
+	desk         *PairingDesk
+	nonces       *nonces
+	pairLimit    *limiter
+	attempts     *limiter
 }
 
 // New is a server over lib.
@@ -153,6 +209,10 @@ func New(lib Library, opts Options) (*Server, error) {
 		now = time.Now
 	}
 	s.cursors = &cursors{sealer: newSealer(opts.Secret), lifetime: lifetime, now: now}
+	s.now = now
+	if err := s.setupAccounts(opts); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -166,27 +226,39 @@ func (s *Server) Name() string { return s.name }
 func (s *Server) Base() string { return s.base }
 
 // Patterns are the patterns of net/http's ServeMux (and of any router that takes a prefix) the
-// server answers: the handshake at the root of the origin, and everything under its base.
-func (s *Server) Patterns() []string { return []string{"/.well-known/lantern", s.base + "/"} }
+// server answers: the handshake at the root of the origin, everything under its base, and its approval
+// page when it has one at a path of its own.
+func (s *Server) Patterns() []string {
+	patterns := []string{"/.well-known/lantern", s.base + "/"}
+	if s.approvalPath != "" {
+		patterns = append(patterns, s.approvalPath)
+	}
+	return patterns
+}
 
 // Owns reports whether path is one of the server's: the handshake, or below its base.
 func (s *Server) Owns(path string) bool {
-	return path == "/.well-known/lantern" || path == s.base+"/v1" || strings.HasPrefix(path, s.base+"/")
+	return path == "/.well-known/lantern" || path == s.base+"/v1" || strings.HasPrefix(path, s.base+"/") ||
+		(s.approvalPath != "" && path == s.approvalPath)
 }
 
 type route struct {
+	family  string
 	pattern []string
 	methods []string
 	handler func(*Server, http.ResponseWriter, *http.Request) *Problem
 }
 
 var routes = []route{
-	{[]string{"apps"}, []string{"GET", "HEAD"}, (*Server).handleApps},
-	{[]string{"apps", "missing"}, []string{"POST"}, (*Server).handleMissing},
-	{[]string{"files", "{}"}, []string{"GET", "HEAD"}, (*Server).handleFile},
+	{"library", []string{"apps"}, []string{"GET", "HEAD"}, (*Server).handleApps},
+	{"library", []string{"apps", "missing"}, []string{"POST"}, (*Server).handleMissing},
+	{"library", []string{"files", "{}"}, []string{"GET", "HEAD"}, (*Server).handleFile},
+	{"pairing", []string{"pairing"}, []string{"POST"}, (*Server).handlePairStart},
+	{"pairing", []string{"pairing", "{}"}, []string{"GET"}, (*Server).handlePairPoll},
 }
 
-type fileIDKey struct{}
+// argKey holds the route's one argument (a file's id, a pairing's poll address) in the request's context.
+type argKey struct{}
 
 // ServeHTTP implements http.Handler: it never panics (a failure of the server answers 500
 // `internal`, SPEC.md § 12).
@@ -230,8 +302,19 @@ func (s *Server) fail(r *http.Request, err error) *Problem {
 
 func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 	escaped := r.URL.EscapedPath()
+	if s.approvalPath != "" && r.URL.Path == s.approvalPath {
+		if s.approval != nil {
+			s.approval.ServeHTTP(w, r)
+			return nil
+		}
+		return s.approvalPage(w, r)
+	}
 	if escaped == "/.well-known/lantern" || escaped == s.base+"/v1" || escaped == s.base+"/v1/" {
-		if p := s.caller(r); p != nil {
+		acct, p := s.account(r)
+		if p != nil {
+			return p
+		}
+		if p := s.checkSignature(r, acct); p != nil {
 			return p
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -240,7 +323,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 		if _, p := query(r); p != nil {
 			return p
 		}
-		return s.handleHandshake(w, r)
+		return s.handleHandshake(w, r, acct)
 	}
 	prefix := s.base + "/v1/"
 	if !strings.HasPrefix(escaped, prefix) {
@@ -277,30 +360,25 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 	if len(matched) == 0 {
 		return NotFound("No such route on this server.")
 	}
-	if p := s.caller(r); p != nil {
+	rt := matched[0]
+	if !s.offered(rt.family) {
+		return NotFound("This server does not offer it.")
+	}
+	acct, p := s.account(r)
+	if p != nil {
 		return p
 	}
-	rt := matched[0]
+	if p := s.checkSignature(r, acct); p != nil {
+		return p
+	}
 	if !slices.Contains(rt.methods, r.Method) {
 		return methodNotAllowed(rt.methods)
 	}
+	if p := s.allow(acct, rt.family); p != nil {
+		return p
+	}
 	if len(args) > 0 {
-		r = r.WithContext(context.WithValue(r.Context(), fileIDKey{}, args[0]))
+		r = r.WithContext(context.WithValue(r.Context(), argKey{}, args[0]))
 	}
 	return rt.handler(s, w, r)
-}
-
-// caller checks who calls (SPEC.md § 5.1). This server takes no token: it answers whoever calls, as
-// the account `anonymous`, and refuses a call that carries one as it does a token it does not know
-// (401 with the Bearer challenge, never one of Basic), the handshake's included (L-4.2-6).
-func (s *Server) caller(r *http.Request) *Problem {
-	header := r.Header.Get("Authorization")
-	if header == "" {
-		return nil
-	}
-	scheme, value, _ := strings.Cut(strings.TrimSpace(header), " ")
-	if !strings.EqualFold(scheme, "bearer") || strings.TrimSpace(value) == "" {
-		return unauthorized("This server takes no token: Authorization: Bearer <token> is the only scheme, and none is needed here.", false)
-	}
-	return unauthorized("Unknown, revoked or expired token.", true)
 }

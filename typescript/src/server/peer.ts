@@ -27,6 +27,7 @@ import * as dgram from "node:dgram";
 import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import * as http from "node:http";
+import * as https from "node:https";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { isObject } from "../base.ts";
@@ -202,25 +203,31 @@ export class PeerServer {
    * Serves over plain HTTP, on a loopback or private address, or every
    * address of the device, answering its own networks alone (a grant goes
    * nowhere else in clear, L-19.4-6); resolves with its URL and a close().
+   * With `tls` (a key and a certificate), it speaks HTTPS instead, on any
+   * address of the device, never below TLS 1.2 (L-2-10), and its discovery
+   * reply says `tls: true` (§ 19.5).
    */
   async listen(
-    options: { host?: string; port?: number } = {},
+    options: { host?: string; port?: number; tls?: https.ServerOptions } = {},
   ): Promise<{ url: string; port: number; close(): Promise<void> }> {
     const host = options.host ?? "127.0.0.1";
     // Every address of the device ("0.0.0.0", "::") is allowed: a request from outside its networks is refused (403).
-    if (!plainHttpToPeer(host) && host !== "0.0.0.0" && host !== "::")
+    if (options.tls === undefined && !plainHttpToPeer(host) && host !== "0.0.0.0" && host !== "::")
       throw new RangeError(`${host}: a peer speaks plain HTTP on a private network only`);
-    const server = http.createServer(this.handler());
+    const server =
+      options.tls === undefined
+        ? http.createServer(this.handler())
+        : https.createServer({ ...options.tls, minVersion: "TLSv1.2" }, this.handler());
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
       server.listen(options.port ?? 0, host, () => resolve());
     });
     const address = server.address() as AddressInfo;
     this.#port = address.port;
-    this.#tls = false;
+    this.#tls = options.tls !== undefined;
     const shown = address.family === "IPv6" ? `[${address.address}]` : address.address;
     return {
-      url: `http://${shown}:${address.port}${this.base}`,
+      url: `${this.#tls ? "https" : "http"}://${shown}:${address.port}${this.base}`,
       port: address.port,
       close: () =>
         new Promise<void>((resolve) => {

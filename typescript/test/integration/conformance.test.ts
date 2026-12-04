@@ -23,7 +23,14 @@ import { after, describe, test } from "node:test";
 import { promisify } from "node:util";
 import * as ed25519 from "../../src/ed25519.ts";
 import { bytes } from "../../src/index.ts";
-import { fetchHandler, type LanternApp, listen, type MemoryLibrary, PeerServer } from "../../src/server/index.ts";
+import {
+  DiscoveryResponder,
+  fetchHandler,
+  type LanternApp,
+  listen,
+  type MemoryLibrary,
+  PeerServer,
+} from "../../src/server/index.ts";
 import { spkiSha256 } from "../../src/spki.ts";
 import { DEMO_ORIGIN, DEMO_SEED, DEMO_TOKEN, GRANT_SEED, makeLantern, UID } from "../demo.ts";
 import { PACKAGE, PYTHON, SPEC } from "../helpers.ts";
@@ -203,7 +210,7 @@ const LEVELS =
   "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas";
 
 /** A peer of the toolkit's holding the demo's files (written to disk), taking the demo's grants (SPEC.md § 19.4). */
-async function demoPeer(app: LanternApp): Promise<{ url: string; close(): Promise<void> }> {
+async function demoPeer(app: LanternApp): Promise<{ url: string; discoveryPort: number; close(): Promise<void> }> {
   const lib = app.library as MemoryLibrary;
   const files = new Map<string, { path: string; size: number }>();
   for (const a of lib.apps()) {
@@ -215,7 +222,17 @@ async function demoPeer(app: LanternApp): Promise<{ url: string; close(): Promis
   }
   const key = (await ed25519.fromSeed(GRANT_SEED)).publicKey;
   const peer = new PeerServer({ files, keys: { [UID]: key } });
-  return peer.listen();
+  const served = await peer.listen();
+  // It answers discovery datagrams that ask for peers (§ 19.5), on a port of its own: peer.discovery
+  const datagrams = await peer.discovery(0, "127.0.0.1");
+  return {
+    url: served.url,
+    discoveryPort: datagrams.port,
+    close: async () => {
+      datagrams.close();
+      await served.close();
+    },
+  };
 }
 
 /** The demo served through fetchHandler(), bridged from node:http as a framework's server does. */
@@ -291,12 +308,36 @@ for (const adapter of ["node:http", "fetchHandler"]) {
         const app = await makeLantern({}, { deltas: true, variants: true });
         const served = adapter === "node:http" ? await listen(app) : await overFetch(app);
         const peer = token ? await demoPeer(app) : undefined;
+        const responder =
+          peer !== undefined
+            ? await DiscoveryResponder.start(app, {
+                httpsPort: Number(new URL(served.url).port),
+                port: 0,
+                host: "127.0.0.1",
+              })
+            : undefined;
         let result: { code: number; report: string };
         try {
-          result = await suite(served.url, token, peer?.url);
+          // The peer's discovery (peer.discovery) needs an address for the suite's datagrams: the peer's own port
+          result = await suite(
+            served.url,
+            token,
+            peer?.url,
+            peer !== undefined
+              ? [
+                  "--discover",
+                  "127.0.0.1",
+                  "--discover-port",
+                  String(responder?.port),
+                  "--peer-discover-port",
+                  String(peer.discoveryPort),
+                ]
+              : [],
+          );
         } finally {
           app.shutdown(1);
           await served.close();
+          await responder?.stop();
           await peer?.close();
         }
         const { code, report } = result;
@@ -311,6 +352,7 @@ for (const adapter of ["node:http", "fetchHandler"]) {
           ...(token ? WITH_TOKEN : ANONYMOUS),
           "documents.schema",
           "documents.limits",
+          ...(token ? ["discovery.reply", "peer.discovery"] : []),
         ]) {
           assert.equal(status.get(check), "PASS", `${check}\n${report}`);
         }
