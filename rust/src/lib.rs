@@ -24,6 +24,7 @@ pub mod http;
 pub mod http_transport;
 pub mod limits;
 pub mod pairing;
+pub mod peers;
 pub mod problem;
 pub mod profiles;
 pub mod signatures;
