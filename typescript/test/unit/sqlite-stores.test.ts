@@ -38,7 +38,13 @@ import {
 import { makeLantern } from "../demo.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "lantern-sqlite-"));
-after(() => rmSync(folder, { recursive: true, force: true }));
+after(() => {
+  try {
+    rmSync(folder, { recursive: true, force: true });
+  } catch {
+    // Windows refuses to delete a file a store of a test left open; the system's temporary folder is cleaned anyway.
+  }
+});
 let counter = 0;
 const file = (name = "store"): string => join(folder, `${name}-${++counter}.db`);
 const posix = process.platform === "win32" ? { skip: "POSIX file modes" } : {};
