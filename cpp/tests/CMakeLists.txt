@@ -42,6 +42,7 @@ if (LANTERN_BUILD_TESTS)
         unit/inflate_tests.cpp
         unit/json_tests.cpp
         unit/paths_tests.cpp
+        unit/persist_tests.cpp
         unit/profiles_tests.cpp
         unit/requires_tests.cpp
         unit/server_auth_tests.cpp
@@ -74,7 +75,7 @@ if (LANTERN_BUILD_TESTS)
     # server (python3 spec/conformance/run.py)
     find_package(Threads)
     if (TARGET lantern_posix_server AND Threads_FOUND)
-        add_executable(lantern_server_tests integration/main.cpp integration/server_tests.cpp)
+        add_executable(lantern_server_tests integration/main.cpp integration/server_tests.cpp integration/blobs_tests.cpp)
         target_include_directories(lantern_server_tests PRIVATE ${PROJECT_SOURCE_DIR}/examples)
         target_link_libraries(lantern_server_tests PRIVATE Lantern::lantern Lantern::posix_http Lantern::posix_server
             lantern_doctest Threads::Threads)

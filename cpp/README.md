@@ -403,10 +403,15 @@ the same title; the platform defaults to the client's), `DELETE <base>/v1/reques
 withdraws one (`204`, `404` for another account's). `done` and `declined` are final
 (L-11-3): an admin decides an open request through `POST <base>/v1/admin/requests/{id}`
 (below), a declined one gives its `reason` to its requester. The server leaves its
-library to the app, which reads it when asked, so a request is marked `done` when
-the app calls `Server::settle_requests()` after its library changed (it marks those
-whose title has an app now). `RequestStore` (`lantern/requests.hpp`) keeps the
-documents; `MemoryRequestStore` is a complete one. At most 1000 requests are open
+library to the app, which reads it when asked, so a request is marked `done` by the
+first request or step of a stream after the library changed (a library that tells the
+server, `Library::observe()`, or `Server::library_changed()`) and after `create()`, which
+catches what changed while the server was down (`options.settle_requests`, on by
+default; the library is never read from its own call). An app that turns it off, or
+wants it at once, calls `Server::settle_requests()` (it marks those whose title has an
+app now). `RequestStore` (`lantern/requests.hpp`) keeps the documents;
+`MemoryRequestStore` is a complete one, `DurableRequestStore` one that survives a
+restart (below). At most 1000 requests are open
 per account (`429`).
 
 **Administration, invitations and rating caps** (§ 5.5-5.7, the scope `admin`). They
@@ -432,10 +437,11 @@ through the library's `titles()`.
 
 **Events** (§ 18; `options.events`, off by default, with `heartbeat` (15 s), `event_streams`
 (2), `wait_limit` (60 s), `events_kept` (10,000) and `stream_lifetime` (an hour), the
-handshake's `limits`). The server keeps its events in a bounded journal in memory; an
+handshake's `limits`). The server keeps its events in a bounded journal in memory (`options.event_log`: also in a log, below); an
 event's id is a token of `changes`, so a stream resumes with `Last-Event-ID` or `?since=`
 (the query wins) and the long poll `GET <base>/v1/changes?since=&wait=` takes the same
-token: a token the server never gave is a `400`, one older than the journal a `410`. Each
+token: a token the server never gave is a `400`, one older than the journal, or past
+the last event it still holds, a `410`. Each
 caller gets only what it may read (§ 18.2): the scopes it holds, its own account (the scope
 `admin` reads every account's requests, with their `user`), the platform it named, and its
 rating cap. The server records `request` events (asked, decided, withdrawn, and by
@@ -493,16 +499,54 @@ generation, and deleting an account erases its data (L-20.5-3). The event `sync`
 (`{collection, rev}`, rev 0 for an erase) goes to the account's devices with the scope
 `sync.read`. `SyncStore` (`lantern/sync_store.hpp`) keeps each collection's items and
 deletions, revision and the dropped-deletions floor; `MemorySyncStore` is a complete one
-(deletions kept 30 days by default). `unit/server_sync_tests.cpp` plays both.
+(deletions kept 30 days by default), `DurableSyncStore` one that survives a restart
+(below). `unit/server_sync_tests.cpp` plays both.
+
+**Durable state** (`lantern/persist.hpp`, `lantern/durable_stores.hpp`). The core does no
+file I/O: a `BlobStore` is the one thing it asks of a platform (named blobs, replaced whole,
+appended to, removed), and the stores, the event log and the secret are built on it.
+`adapters/posix/posix_blobs.hpp` is a folder of files (mode 0600, written to a temporary
+file, synced and renamed over the old one); a console has its own over the SD card. What a
+server keeps across a restart, each its own blob:
+
+- `DurableAccountStore`: the accounts, the devices with the SHA-256 of their token (never the
+  token) and the invitations, whose code is a secret while it can be redeemed (the folder
+  is the app's to protect). Not the pairings: they live ten minutes at most and hold the
+  token they are about to hand over, so a restart cuts them and the device starts again.
+- `DurableRequestStore`: the requests.
+- `DurableSyncStore`: per account, the generation, the collections, their items and
+  deletions (`<name>.<account>`), read the first time the account is asked for.
+- `options.secret` (`durable_secret()` draws one and keeps it): what cursors and `since`
+  tokens are sealed with. Without one the server draws its own, and every cursor and token it
+  gave dies with it.
+- `options.event_log` (`DurableEventLog`): the journal of events, so that a stream or a long
+  poll resumes with an id of a previous run (`Last-Event-ID`, `?since=`). The epoch, the
+  events and their order come back; a line a crash cut short goes; an id past the last event
+  the log got is a `410`. The library's own journal (`Journal`) is the library's to keep: a
+  `MemoryLibrary` starts a new one, so `changes` answers `410` to an id of the run before
+  and the client reads the library again.
+
+A store saves its whole snapshot before the call that changed it returns; one that fails
+(`Category::storage`) fails the call (a `500`) and the change stays in memory, written by the
+next save. Every blob is a JSON object with an integer `schema` (1): a reader skips the keys
+it does not know and writes them back, and a blob of a later `schema` counts as absent
+(`state()` is `DurableState::newer`), is never written over, and its store refuses changes. A
+blob that is not one of ours is an error at `open()`, never replaced. They suit a household's
+server (hundreds of devices, thousands of items), not a database's load. The nonces of signed
+requests are not kept: after a restart a request signed just before may be replayed within the
+signature's window (`auth.skew`).
+`unit/persist_tests.cpp` plays the stores, the log and a server that restarts over them;
+`integration/blobs_tests.cpp` the folder of files.
 
 `adapters/posix/server_posix.hpp` is a blocking HTTP/1.1 listener for the demo
 and the conformance run: one connection at a time, `Connection: close`, a body
 of `Content-Length` bytes, plain HTTP on loopback by default; the connections the
 server holds (event streams, long polls) each go to a thread of their own, 64 at
-most. It is not for an app, and has no TLS. `lantern_demo_server [port] [--private] [--no-encrypted-saves]`
+most. It is not for an app, and has no TLS. `lantern_demo_server [port] [--private] [--no-encrypted-saves] [--state DIR]`
 (`examples/`) serves a small fictional library through it, keeps backups
 (`MemorySaveStore`), requests (`MemoryRequestStore`) and sync data (`MemorySyncStore`) in
-memory, gives grants for peers (a fixed demo key), with the accounts of
+memory (`--state DIR`: the accounts, requests, sync data, journal of events and secret in
+files of DIR, so that a restart finds them), gives grants for peers (a fixed demo key), with the accounts of
 `examples/demo_accounts.hpp` (mira, noor and the token of mira's console,
 bound to a key made from a fixed phrase), and prints its URL; the conformance
 suite runs against it:
@@ -512,11 +556,12 @@ build/dev/examples/lantern_demo_server 8080 &
 python3 ../spec/conformance/run.py http://127.0.0.1:8080/ --origin https://app.example.org
 ```
 
-`ctest -R conformance` plays the suite four times, each against a demo of its
+`ctest -R conformance` plays the suite six times, each against a demo of its
 own: anonymously, with the console's token and its device key (and
 `--admin-writes`: the suite makes an account of its own and deletes it), with
-the token against `--private`, and with the token against
-`--no-encrypted-saves`. No check fails; the two warnings are plain HTTP on
+the token against `--private`, with the token against
+`--no-encrypted-saves`, and twice with it against `--state` (on an empty folder, then on
+the folder the first left: a restart). No check fails; the two warnings are plain HTTP on
 loopback and JSON that is not compressed; with the token the run reaches
 **Lantern Core**, +titles, +homebrew, +saves, +cheats (a set written, replaced
 and deleted), +requests, +admin (accounts, pairings approved with a rating cap

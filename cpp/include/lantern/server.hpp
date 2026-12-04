@@ -112,6 +112,7 @@
 #include <lantern/error.hpp>
 #include <lantern/http_signature.hpp>
 #include <lantern/memory.hpp>
+#include <lantern/persist.hpp>
 #include <lantern/sha256.hpp>
 #include <lantern/transport.hpp>
 #include <lantern/types.hpp>
@@ -902,13 +903,14 @@ struct ServerOptions
     // Strict-Transport-Security (§ 2, L-2-11) goes on every answer that came
     // over HTTPS; `hsts` sends it too when TLS ends before the server (a
     // proxy). `hsts_max_age`: 15552000 seconds (six months) or more.
-    bool hsts                  = false;
-    std::uint32_t hsts_max_age = 31536000;
+    bool hsts = false;
+
     // JSON answers of `compression_min` bytes or more go out as gzip
     // (`Content-Encoding`, `Vary: Accept-Encoding` and an ETag of their own,
     // § 2.1) to a client whose Accept-Encoding allows it. Never a file, a
     // stream, a range or a 304.
     bool compression              = true;
+    std::uint32_t hsts_max_age    = 31536000;
     std::uint32_t compression_min = 256;
     // The largest page, 1 to 1000 (§ 13); `limits.page_size` says it.
     std::uint32_t page_limit        = 500;
@@ -934,6 +936,10 @@ struct ServerOptions
     // without `key` is a 400 `key_required`, a token without one a 401
     // `signature_required`. `auth.bearer_only` in the handshake says it.
     bool bound_only = false;
+
+    // Keep backups encrypted on the device (§ 9.4, `encrypted_saves`); false:
+    // a backup sent with an `encryption` is a 400 (L-9.4-5).
+    bool encrypted_saves = true;
     // How many seconds a signature's `created` may differ from the clock
     // (`auth.skew`), 60 to 900. A nonce is kept twice as long.
     std::uint32_t skew = default_skew;
@@ -948,6 +954,17 @@ struct ServerOptions
     // (§ 5.3): the approval page shows its short form. None when the server
     // is plain HTTP on loopback, or a CA vouches for it.
     std::optional<Digest> spki;
+
+    // The secret the cursors and `since` tokens are sealed with, 32 bytes. None: one is drawn at create(),
+    // and every cursor and token the server gave dies with it. Keep one (durable_secret(), persist.hpp) for
+    // them to outlive a restart: a cursor then answers again, and an event id (see `event_log`) resumes.
+    std::optional<std::array<std::uint8_t, 32>> secret;
+    // Peers (§ 19.3): the seed of the server's grant key, 32 bytes of an Ed25519 key; with it the server
+    // offers `peers` (it also needs a library that serves files, which every Library does). Keep it, for
+    // grants alone: peers learn its public key from the handshake. None: no `peers`.
+    std::optional<std::array<std::uint8_t, 32>> grant_seed;
+    // `peers.grant_lifetime`: the seconds a grant lives, 1 to 900.
+    std::uint32_t grant_lifetime = 600;
     // Seconds a new token lives; 0: until it is revoked.
     std::uint32_t token_lifetime = 0;
     // A pairing's code: seconds between two polls (1 to 60), seconds it
@@ -966,9 +983,6 @@ struct ServerOptions
     // It must outlive the server.
     SaveStore* saves = nullptr;
     SaveLimits save_limits;
-    // Keep backups encrypted on the device (§ 9.4, `encrypted_saves`); false:
-    // a backup sent with an `encryption` is a 400 (L-9.4-5).
-    bool encrypted_saves = true;
 
     // Requests for games (§ 11), for the accounts with the scope `requests`:
     // where they are kept. Needs `accounts`; without it the server offers no
@@ -979,18 +993,24 @@ struct ServerOptions
     // `accounts`; without it the server offers no `sync`. It must outlive the server.
     SyncStore* sync = nullptr;
 
-    // Peers (§ 19.3): the seed of the server's grant key, 32 bytes of an Ed25519 key; with it the server
-    // offers `peers` (it also needs a library that serves files, which every Library does). Keep it, for
-    // grants alone: peers learn its public key from the handshake. None: no `peers`.
-    std::optional<std::array<std::uint8_t, 32>> grant_seed;
-    // `peers.grant_lifetime`: the seconds a grant lives, 1 to 900.
-    std::uint32_t grant_lifetime = 600;
+    // Where the journal of events is kept, so that an event id outlives a restart: the stream and
+    // `changes?since=` resume after it, as long as `secret` is kept too and the library's own journal
+    // (Journal) is. Without it the journal is in memory and an id of a previous run is a 410. The log is
+    // read at create() (Category::storage when it cannot be); one that fails afterwards loses events to
+    // the next restart only. It must outlive the server.
+    EventLog* event_log = nullptr;
 
     // Differential updates (§ 22): the route <base>/v1/chunks/sha256/<hex>, for the scope `library`, and
     // `features.deltas` in the handshake. The Library gives the files their `chunks` (MemoryLibrary does
     // after offer_deltas()). Without it, a file that carries `chunks` names an index that 404s and the
     // handshake does not say `deltas`.
     bool deltas = false;
+
+    // Mark `done` the open requests whose title has an app in the library, by itself: at the first request
+    // after create() (the library may have changed while the server was down) and after each change of the
+    // library it learns of (a Library that tells it, or Server::library_changed()). The library is read from
+    // a request or a step of a stream, never from the library's own call. false: only settle_requests().
+    bool settle_requests = true;
 
     // The administration API (§ 5.7) and the invitations (§ 5.5), when the
     // account store administers (AccountStore::administers()); false: neither.
@@ -1058,8 +1078,9 @@ class Server
     [[nodiscard]] Result<bool> refuse_pairing(std::string_view code) const;
 
     // Marks `done` (§ 11) the open requests for a title that has an app in
-    // the library now; the number marked. The library is read when asked, so
-    // the app calls this when its library changes. Needs `requests`.
+    // the library now; the number marked. The library is read when asked;
+    // ServerOptions::settle_requests does it by itself when the library
+    // changes. Needs `requests`.
     [[nodiscard]] Result<std::size_t> settle_requests() const;
 
     // Events (§ 18). The library changed, for a Library that does not tell

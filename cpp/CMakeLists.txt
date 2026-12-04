@@ -52,6 +52,8 @@ set_target_properties(lantern_monocypher PROPERTIES
 
 add_library(lantern
     src/accounts.cpp
+    src/durable_stores.cpp
+    src/persist.cpp
     src/admin.cpp
     src/byte_range.cpp
     src/canonical.cpp

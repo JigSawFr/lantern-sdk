@@ -3,6 +3,7 @@
 # and a UDP socket for discovery.
 add_library(lantern_posix_http STATIC
     posix_http.cpp
+    posix_blobs.cpp
     posix_system.cpp
     ../http1/http1.cpp
     ../http1/tcp.cpp)

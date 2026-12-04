@@ -40,6 +40,8 @@ Result<void> MemoryRequestStore::add(const StoredRequest& request)
 {
     const std::scoped_lock lock(mutex_);
     kept_.emplace_back(request);
+    if (auto saved = changed(); !saved)
+        return std::unexpected(saved.error());
     return {};
 }
 
@@ -54,6 +56,8 @@ Result<bool> MemoryRequestStore::set_status(
         item.status.assign(status);
         item.reason.assign(reason);
         item.updated = updated;
+        if (auto saved = changed(); !saved)
+            return std::unexpected(saved.error());
         return true;
     }
     return false;
@@ -69,6 +73,8 @@ Result<std::optional<StoredRequest>> MemoryRequestStore::remove(
         {
             std::optional<StoredRequest> gone(std::in_place, *it, allocator);
             kept_.erase(it);
+            if (auto saved = changed(); !saved)
+                return std::unexpected(saved.error());
             return gone;
         }
     }
@@ -79,6 +85,8 @@ Result<void> MemoryRequestStore::forget(std::string_view user)
 {
     const std::scoped_lock lock(mutex_);
     std::erase_if(kept_, [&](const StoredRequest& item) { return item.user == user; });
+    if (auto saved = changed(); !saved)
+        return std::unexpected(saved.error());
     return {};
 }
 
