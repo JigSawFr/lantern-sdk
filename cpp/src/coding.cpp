@@ -6,10 +6,10 @@
 
 #include <lantern/deflate.hpp>
 
-#if defined(LANTERN_HAS_ZSTD)
+#ifdef LANTERN_HAS_ZSTD
 #include <zstd.h>
 #endif
-#if defined(LANTERN_HAS_BROTLI)
+#ifdef LANTERN_HAS_BROTLI
 #include <brotli/encode.h>
 #endif
 
@@ -144,25 +144,23 @@ std::string_view coding_name(ContentCoding coding) noexcept
 
 bool coding_available(ContentCoding coding) noexcept
 {
-    switch (coding)
+    if (coding == ContentCoding::zstd)
     {
-        case ContentCoding::identity:
-        case ContentCoding::gzip:
-            return true;
-        case ContentCoding::zstd:
-#if defined(LANTERN_HAS_ZSTD)
-            return true;
+#ifdef LANTERN_HAS_ZSTD
+        return true;
 #else
-            return false;
-#endif
-        case ContentCoding::br:
-#if defined(LANTERN_HAS_BROTLI)
-            return true;
-#else
-            return false;
+        return false;
 #endif
     }
-    return false;
+    if (coding == ContentCoding::br)
+    {
+#ifdef LANTERN_HAS_BROTLI
+        return true;
+#else
+        return false;
+#endif
+    }
+    return true; // identity and gzip
 }
 
 ContentCoding choose_coding(std::string_view accept_encoding) noexcept
@@ -200,7 +198,7 @@ bool compress(ContentCoding coding, std::span<const std::byte> data, String& out
             return true;
         case ContentCoding::zstd:
         {
-#if defined(LANTERN_HAS_ZSTD)
+#ifdef LANTERN_HAS_ZSTD
             // Level 3, libzstd's own default: JSON gains little from more
             const std::size_t bound = ZSTD_compressBound(data.size());
             const std::size_t start = output.size();
@@ -220,7 +218,7 @@ bool compress(ContentCoding coding, std::span<const std::byte> data, String& out
         }
         case ContentCoding::br:
         {
-#if defined(LANTERN_HAS_BROTLI)
+#ifdef LANTERN_HAS_BROTLI
             // Quality 4 and a 4 MiB window: JSON gains little from more, and it
             // costs a request's time (the same as the Rust server)
             const std::size_t bound = BrotliEncoderMaxCompressedSize(data.size());

@@ -12,10 +12,10 @@
 #include <lantern/coding.hpp>
 #include <lantern/inflate.hpp>
 
-#if defined(LANTERN_HAS_ZSTD)
+#ifdef LANTERN_HAS_ZSTD
 #include <zstd.h>
 #endif
-#if defined(LANTERN_HAS_BROTLI)
+#ifdef LANTERN_HAS_BROTLI
 #include <brotli/decode.h>
 #endif
 
@@ -99,7 +99,7 @@ TEST_CASE("coding: gzip, zstd and br read back")
     {
         REQUIRE(compress(ContentCoding::zstd, bytes_of(json), packed));
         CHECK(packed.size() < json.size());
-#if defined(LANTERN_HAS_ZSTD)
+#ifdef LANTERN_HAS_ZSTD
         std::string out(json.size(), '\0');
         CHECK(ZSTD_decompress(out.data(), out.size(), packed.data(), packed.size()) == json.size());
         CHECK(out == json);
@@ -113,7 +113,7 @@ TEST_CASE("coding: gzip, zstd and br read back")
     {
         REQUIRE(compress(ContentCoding::br, bytes_of(json), shrunk));
         CHECK(shrunk.size() < json.size());
-#if defined(LANTERN_HAS_BROTLI)
+#ifdef LANTERN_HAS_BROTLI
         std::string out(json.size(), '\0');
         std::size_t size = out.size();
         CHECK(BrotliDecoderDecompress(shrunk.size(), reinterpret_cast<const std::uint8_t*>(shrunk.data()),
