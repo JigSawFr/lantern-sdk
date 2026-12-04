@@ -17,6 +17,14 @@ to update are computed from the pages, by the rules a server follows
 (L-21.3-2). A document of a newer `schema` is absent (NewerSchema). Over
 HTTP, HTTPS but on loopback (§ 2).
 
+What an address is, a server or a static library (§ 21.3, L-21.3-3):
+
+    found = find_library("https://lea.example.org/shelf/")
+    if isinstance(found, FoundStatic):
+        found.library          # an opened StaticLibrary, its handshake read
+    elif isinstance(found, FoundServer):
+        found.root, found.handshake    # the origin, and the handshake of its /.well-known/lantern
+
 Writing one, the generator of the static profile:
 
     python -m lantern.static DIR --out OUT [--metadata FILE] [--page-size 100] [--language en]
@@ -49,12 +57,14 @@ one it replaces. `conformance/run.py --static OUT` checks what it wrote.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import shutil
 import sys
 import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypeVar
@@ -397,6 +407,62 @@ class StaticLibrary:
 
 
 # Writing: the generator of the static profile.
+
+
+@dataclass(frozen=True)
+class FoundServer:
+    """An address that leads to a server (§ 21.3): its origin, and the handshake it gave."""
+
+    root: str
+    handshake: Handshake
+
+
+@dataclass(frozen=True)
+class FoundStatic:
+    """An address that leads to a static library: its root (the address), and the library, its handshake read."""
+
+    root: str
+    library: StaticLibrary
+
+
+def find_library(
+    address: str,
+    *,
+    transport: Transport | None = None,
+    user_agent: str = USER_AGENT,
+    timeout: float = 30.0,
+) -> FoundServer | FoundStatic | None:
+    """What lies at an https:// address (http:// on loopback), looked for in the order of SPEC.md § 21.3
+    (L-21.3-3): first the origin's `/.well-known/lantern`, where a handshake without `static` is the server of
+    that origin; then `<address>/lantern.json`, where a handshake with `static` is a static library whose root
+    is the address. An error, a document it cannot read (not JSON, a newer `schema`) and a document of the
+    other kind are passed over: a static library's handshake at `/.well-known/lantern` never makes the
+    origin's root a library. None when the address is neither. An address that plain HTTP may not reach raises
+    InsecureTransport, as StaticLibrary does; one that is not an http(s) URL raises ValueError (a folder or a
+    file:// URL has no origin: open a StaticLibrary). The transport, when given, is the caller's to close."""
+    parts = urlsplit(address)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise ValueError(f"{address[:100]!r} is not an http(s) address")
+    origin = f"{parts.scheme}://{parts.netloc}"
+    own = transport is None
+    shared = transport if transport is not None else StdlibTransport()
+    try:
+        root = StaticLibrary(address, transport=shared, user_agent=user_agent, timeout=timeout)
+        at_origin = StaticLibrary(origin, transport=shared, user_agent=user_agent, timeout=timeout)
+        # An error or an unreadable document is passed over (§ 21.3): the next place is looked at.
+        with contextlib.suppress(Exception):
+            hello = at_origin.document(".well-known/lantern", Handshake.from_json, "/.well-known/lantern")
+            if hello is not None and hello.static is None:
+                return FoundServer(origin, hello)
+        try:
+            root.handshake()
+        except Exception:  # noqa: BLE001 - neither a server nor a static library
+            return None
+        assert root.url is not None
+        return FoundStatic(root.url, root)
+    finally:
+        if own:
+            shared.close()
 
 
 def _dump(doc: JSONObject) -> bytes:
@@ -815,10 +881,13 @@ __all__ = [
     "HANDSHAKE",
     "METADATA",
     "NOT_STATIC",
+    "FoundServer",
+    "FoundStatic",
     "MetadataError",
     "StaticLibrary",
     "build_library",
     "export",
+    "find_library",
     "layout_path",
     "main",
     "read_metadata",

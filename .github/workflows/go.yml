@@ -3,7 +3,8 @@
 # detector and coverage) on Linux, macOS and Windows with the oldest Go the
 # module supports (go.mod) and the latest, a short fuzzing run, the client against
 # the specification's reference server, the specification's conformance suite
-# against the Go server, and the cross compilation to the platforms servers run
+# against the Go server and against the static library the generator writes,
+# and the cross compilation to the platforms servers run
 # on. Nothing is published here: a Go module is its tag (RELEASING.md).
 name: go
 
@@ -173,6 +174,10 @@ jobs:
         run: go test -race -count=1 -run '^TestConformance' -v ./server | tee "$RUNNER_TEMP/conformance.txt"
       - name: The levels reached
         run: grep -A1 'Levels reached' "$RUNNER_TEMP/conformance.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: The suite's --static, over what the generator writes from the demo library (a folder, and a web host's files)
+        env:
+          LANTERN_PYTHON: python
+        run: go test -race -count=1 -run '^TestConformanceStatic$' -v ./static
       - name: The demo server, as a program, answers the suite from outside
         env:
           LANTERN_PYTHON: python
@@ -188,7 +193,7 @@ jobs:
           python ../spec/conformance/run.py http://127.0.0.1:8090/ --origin https://app.example.org \
             --discover 127.0.0.1 --dns-sd 127.0.0.1:5353 | tee "$RUNNER_TEMP/demo.txt"
           kill "$pid"
-          grep -q '^Levels reached .*: Lantern Core$' "$RUNNER_TEMP/demo.txt"
+          grep -q '^Levels reached .*: Lantern Core +titles +homebrew$' "$RUNNER_TEMP/demo.txt"
       - name: The demo server with accounts, as a program, answers the suite with a token bound to its key
         env:
           LANTERN_PYTHON: python
@@ -207,7 +212,7 @@ jobs:
             python ../spec/conformance/run.py http://127.0.0.1:8091/ --origin https://app.example.org \
               --token "$(cat "$RUNNER_TEMP/token")" --key "$RUNNER_TEMP/key" | tee "$RUNNER_TEMP/demo-$mode.txt"
             kill "$pid"; wait "$pid" || true
-            grep -q '^Levels reached .*: Lantern Core$' "$RUNNER_TEMP/demo-$mode.txt"
+            grep -q '^Levels reached .*: Lantern Core +titles +homebrew +cheats$' "$RUNNER_TEMP/demo-$mode.txt"
             grep -q '^PASS .*signatures.replayed' "$RUNNER_TEMP/demo-$mode.txt"
           done
 

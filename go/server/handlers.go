@@ -19,24 +19,51 @@ import (
 // bodyLimit is a request document's largest body here, well within SPEC.md § 13's 32 MiB.
 const bodyLimit = 1 << 20
 
-// platforms are the platforms the server has something for (SPEC.md § 4.2): those of its apps that
-// a server may serve (all but `web`, Annex A.7).
-func (s *Server) platforms(apps []lantern.App) []string {
+// platforms are the platforms the server has something for (SPEC.md § 4.2): those of its apps, titles, homebrew and
+// cheat sets that a server may serve (all but `web`, Annex A.7).
+func (s *Server) platforms(r *http.Request, apps []lantern.App) ([]string, error) {
 	if s.fixed != nil {
-		return s.fixed
+		return s.fixed, nil
 	}
 	found := map[string]bool{}
 	for _, a := range apps {
-		if a.Platform != "web" {
-			found[a.Platform] = true
+		found[a.Platform] = true
+	}
+	if source := s.titleSource(); source != nil {
+		all, err := source.Titles(r.Context(), nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range all {
+			found[t.Platform] = true
+		}
+	}
+	if source := s.homebrewSource(); source != nil {
+		all, err := source.Homebrew(r.Context(), nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range all {
+			found[h.Platform] = true
+		}
+	}
+	if source := s.cheatSource(); source != nil {
+		all, err := source.Cheats(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range all {
+			found[c.Platform] = true
 		}
 	}
 	out := make([]string, 0, len(found))
 	for p := range found {
-		out = append(out, p)
+		if p != "web" {
+			out = append(out, p)
+		}
 	}
 	slices.Sort(out)
-	return out
+	return out, nil
 }
 
 // apps are the library's apps, their `file` completed with the base when it holds an id alone.
@@ -65,11 +92,15 @@ func (s *Server) handleHandshake(w http.ResponseWriter, r *http.Request, c *call
 	if err != nil {
 		return s.fail(r, err)
 	}
+	platforms, err := s.platforms(r, apps)
+	if err != nil {
+		return s.fail(r, err)
+	}
 	features := s.features(c)
 	limit := int64(s.limit)
 	hello := lantern.Handshake{
 		Schema: lantern.Schema, UID: s.uid, Name: s.name, Base: s.base, Versions: []int64{1},
-		Platforms: s.platforms(apps),
+		Platforms: platforms,
 		Account:   s.accountDoc(c),
 		Features:  features,
 		Limits:    &lantern.Limits{PageSize: &limit},
@@ -91,6 +122,23 @@ func (s *Server) handleHandshake(w http.ResponseWriter, r *http.Request, c *call
 	}
 	s.writeJSON(w, r, http.StatusOK, hello)
 	return nil
+}
+
+// visibleApps are the apps the caller sees: those of a title its rating cap does not hide (SPEC.md § 5.6).
+func (s *Server) visibleApps(r *http.Request) ([]lantern.App, error) {
+	apps, err := s.apps(r)
+	if err != nil {
+		return nil, err
+	}
+	c := callerOf(r)
+	if c.cap == nil {
+		return apps, nil
+	}
+	hide, err := s.hider(r, c)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(apps, func(a lantern.App) bool { return hide(a.Platform, a.TitleID) }), nil
 }
 
 var appSorts = []string{"name", "added", "release"}
@@ -179,7 +227,7 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) *Problem {
 	if p != nil {
 		return p
 	}
-	all, err := s.apps(r)
+	all, err := s.visibleApps(r)
 	if err != nil {
 		return s.fail(r, err)
 	}
@@ -202,18 +250,23 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) *Problem {
 // is not JSON, beyond SPEC.md § 13 or without an integer `schema`, 422 `unsupported_schema` for a
 // schema this server cannot read. It gives the document as lantern.LoadJSON does.
 func document(r *http.Request) (map[string]any, *Problem) {
+	return documentOf(r, bodyLimit, nil)
+}
+
+// documentOf is document with its own limit on the body, and its own bounds on strings (nil: SPEC.md § 13's).
+func documentOf(r *http.Request, limit int, caps map[string]int) (map[string]any, *Problem) {
 	kind, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || kind != "application/json" || !(params["charset"] == "" || strings.EqualFold(params["charset"], "utf-8")) {
 		return nil, badRequest("The body is application/json.")
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, bodyLimit+1))
+	body, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
 	if err != nil {
 		return nil, badRequest("The body could not be read.")
 	}
-	if len(body) > bodyLimit {
-		return nil, NewProblem(413, "too_large", "At most "+strconv.Itoa(bodyLimit)+" bytes here.")
+	if len(body) > limit {
+		return nil, NewProblem(413, "too_large", "At most "+strconv.Itoa(limit)+" bytes here.")
 	}
-	value, err := lantern.LoadJSON(body, lantern.LoadOptions{Where: "the body", Limit: bodyLimit})
+	value, err := lantern.LoadJSON(body, lantern.LoadOptions{Where: "the body", Limit: limit, Caps: caps})
 	if err != nil {
 		var de *lantern.DocumentError
 		detail := "The body is not a document this server can read."
@@ -301,7 +354,7 @@ func (s *Server) handleMissing(w http.ResponseWriter, r *http.Request) *Problem 
 	if p != nil {
 		return p
 	}
-	all, err := s.apps(r)
+	all, err := s.visibleApps(r)
 	if err != nil {
 		return s.fail(r, err)
 	}
@@ -325,6 +378,11 @@ func (s *Server) handleMissing(w http.ResponseWriter, r *http.Request) *Problem 
 // handleFile is GET <base>/v1/files/{id} (SPEC.md § 6.6).
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) *Problem {
 	id, _ := r.Context().Value(argKey{}).(string)
+	if hidden, err := s.fileHidden(r, callerOf(r), id); err != nil {
+		return s.fail(r, err)
+	} else if hidden {
+		return NotFound("No such file; read the app again.")
+	}
 	file, err := s.lib.File(r.Context(), id)
 	if err != nil {
 		return s.fail(r, err)
