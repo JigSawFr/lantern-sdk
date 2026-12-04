@@ -6,7 +6,7 @@ client library: a thin, stable C ABI over the C++23 library of
 through JNI) and any language with a C FFI. One header,
 `include/lantern/lantern.h` (C11 or later, and C++), and one library,
 `Lantern::c` (shared) or `Lantern::c_static`. It follows the
-specification's **draft 0.11** (C API version 7).
+specification's **draft 0.11** (C API version 8).
 
 **Status: draft 0.11, the C++ client whole.** The handshake, pairing with a
 device key, signed requests, invitations, the library and its cursors,
@@ -26,7 +26,8 @@ decision, the preferred variant): each a C function. Draft 0.11 changes
 nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 `lantern_transport_create_mbedtls()` offer no protocol older than TLS 1.2
 (SPEC.md § 2), as the C++ adapters do; the `uid` shape check of the C++
-`is_valid_server_uid()` is not exported.
+`is_valid_server_uid()` is not exported. Since C API version 8, a server too
+(below): so far Lantern Core, the library of apps and their files.
 
 ## Building
 
@@ -308,6 +309,7 @@ where it is given a `lantern_error`.
 | `lantern_udp_socket` | Discovery's datagrams (§ 4.1), servers' and peers', and DNS-SD's one-shot question (`lantern_browse_dnssd()`) |
 | `lantern_event_callbacks` | Each event of a stream (§ 18), for the call of `lantern_client_events()` only |
 | `lantern_held_files_callbacks` | What a console that shares holds whole, for its `lantern_peer_gate` (§ 19.4) |
+| `lantern_library` | What a server serves (§ 17): its platforms, apps and files; `apps()` and `platforms()` put what they answer in the sink they are given (`lantern_app_sink_add()`), `file()` a file and its reader (`lantern_file_sink_set()`) |
 | `lantern_static_files` | A static library's files (§ 21): the app's own (a USB key, an SD card), pushed into the sink it is lent with `lantern_download_sink_write()`; or `lantern_static_files_create_http()` |
 
 The library's own transports, `lantern_transport_create_curl()` (libcurl
@@ -318,6 +320,73 @@ A transport of the app's that does TLS itself checks the server's key with
 `lantern_trust_accept_certificate(trust, leaf_der, size, ca_verified)` once
 per connection, and shows `lantern_pairing_get_fingerprint()` (or
 `lantern_short_form()` of a pinned SPKI) next to a pairing code.
+
+## A server
+
+`lantern_server` is the C++ server core (`cpp/include/lantern/server.hpp`:
+routes, filters, cursors, ranges, validators, errors, CORS, gzip) behind your
+library, with no HTTP framework and no socket of its own: an HTTP server of
+yours (a console's, an embedded one, libmicrohttpd, a few lines of sockets)
+hands `lantern_server_handle()` each request as it parsed it, and sends what
+the answer holds. It is built a slice at a time, like the C++ server and the
+Go and Rust ones; for now it serves **Lantern Core**, anonymously: the
+handshake (`/.well-known/lantern` and `<base>/v1`, which lists only what the
+server serves), the platforms, the apps with their filters, sorts, pages and
+cursors, what a device is missing, and the files with `Range` and
+`Repr-Digest`. Accounts (tokens, pairing, signatures) and the other families
+come with the next versions of the API.
+
+```c
+lantern_library_callbacks callbacks = LANTERN_INIT(lantern_library_callbacks);
+callbacks.platforms = my_platforms;   /* lantern_platform_sink_add(sink, "switch") */
+callbacks.apps      = my_apps;        /* lantern_app_sink_add(sink, &entry), once per app */
+callbacks.file      = my_file;        /* lantern_file_sink_set(sink, &info, &reader) */
+lantern_library* library = NULL;
+lantern_library_create(&callbacks, NULL, &library, &error);
+
+lantern_server_options options = LANTERN_INIT(lantern_server_options);
+options.uid  = "3d5c7e1a-0b2f-4c6d-9e8a-1f2b3c4d5e6f";  /* a UUID, which never changes */
+options.name = "My shelf";
+lantern_server* server = NULL;
+lantern_server_create(&options, library, random, clock, NULL, &server, &error);
+
+/* In the HTTP server, for each request */
+lantern_server_request request = LANTERN_INIT(lantern_server_request);
+/* …method, target ("/api/lantern/v1/apps?platform=switch", as sent), headers, body… */
+lantern_server_response* response = NULL;
+lantern_server_handle(server, &request, &response, &error);
+/* lantern_server_response_status(), _header_count() and _header(), then _body()
+ * or, for a package, lantern_server_response_file() and _read_file() piece by piece */
+lantern_server_response_free(response);
+```
+
+- **The library** is yours: every callback is called per request, from
+  whichever thread calls `lantern_server_handle()`, and answers with what is
+  there now. The server filters, sorts and pages itself, so `apps()` may give
+  every app. An app is a `lantern_app_entry` (§ 6.1: its `id`, platform, ids,
+  type, version, name, size, format, `requires`, `includes`, SHA-256, `added`,
+  and the `file_name` its package is read from; its `file` becomes
+  `<base>/v1/files/<file_name>`). A file is its size, its SHA-256 and a reader
+  (`read(user, offset, out, size, &read)`), so that a large file is never held
+  whole; `release` is called when the answer that holds the file is freed.
+  `file()` that puts nothing is a 404. A failing callback is a 500
+  `internal` (§ 12), and a reader that fails in `lantern_server_response_read_file()`
+  gives its status.
+- **The HTTP server** is yours too. It gives the request target as sent (the
+  server decodes it, and answers 400 for one it cannot read), the headers
+  and, for a route that takes one, the body; it sends the status, the headers
+  (`Content-Length` among them, always) and then the body or the file's
+  bytes (not for HEAD), and adds `Date` and its own connection headers.
+  `examples/demo_server.c` is one, in plain POSIX sockets.
+- **Threads.** `lantern_server_handle()` may be called from several threads
+  when the library's callbacks can be; nothing of the server changes while
+  it serves. `random` and `clock` are borrowed, like the library, and outlive
+  the server; a library serves one server (the base it gives its files).
+
+`examples/demo_server.c` serves ten fictional apps; ctest's `c_conformance`
+starts it and runs the specification's conformance suite against it
+(`tests/conformance/run_conformance.py`): the checks of Lantern Core must
+pass.
 
 ## Draft 0.5
 
@@ -618,6 +687,13 @@ the reference server.
   library found at an address; and draft 0.9's variants of one game (the
   format filter, `formats` and `satisfies`, the install decision) against
   the same server and the library as files.
+- **The server** (`tests/unit/server_tests.c`): the handshake, the apps and
+  their files over a library of callbacks (whole, a range, HEAD, unknown), errors as
+  problems, CORS, a failing library and reader, a misuse, and nothing left
+  live or released twice; and **the conformance suite** of the specification
+  (`spec/conformance/run.py`) against `examples/demo_server.c`, which must
+  reach Lantern Core (`tests/conformance/run_conformance.py`, ctest's
+  `c_conformance`).
 - **The header** compiled alone as C11, C17 and C++23 with every warning,
   and **the ABI** (`tools/abi_dump.py --check`, with the library's exports;
   `tools/abi_compare.py` against the base's build).
@@ -629,7 +705,13 @@ the reference server.
 ## Not there yet
 
 - What the C++ library leaves for later (DNS-SD, compression, Annex B's
-  retries), and its server-side pieces beyond `lantern_check_signature()`.
+  retries).
+- The server's other slices: accounts,
+  tokens, pairing and signatures with their stores; titles, changes,
+  sections, homebrew and cheats; saves, requests and administration; then
+  events, peers, sync, differential updates and the static library's
+  generator. Until they are there, `lantern_server_*` serves the library family
+  alone.
 - The Swift and Kotlin bindings are examples, not packages: an app copies
   the pattern, or a later binding builds on it.
 
@@ -640,7 +722,7 @@ the reference server.
 | `include/lantern/lantern.h` | The API; it includes `lantern_documents.h`, generated |
 | `src/` | The library, C++ over `cpp/`; `src/generated/` from `tools/gen_c.py` |
 | `abi/lantern.abi` | The ABI as kept, from `tools/abi_dump.py` |
-| `examples/` | The example above |
-| `tests/` | Unit and integration tests, in C |
+| `examples/` | The example above, and `demo_server.c`, the server over a library of callbacks |
+| `tests/` | Unit, integration and conformance tests, in C (and the Python that runs the suite) |
 | `bindings/swift`, `bindings/kotlin` | The bindings' examples (handshake, a page of apps), tested in CI |
 | `tools/abi_compare.py`, `tools/xcframework.sh` | The binary-interface check against the base; the XCFramework's build |
