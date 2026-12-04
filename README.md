@@ -142,7 +142,7 @@ Each family of the specification (SPEC.md § 4.2), read as a client and served (
 <!-- families:start -->
 | Family | C++ | C | Python | TypeScript | Go | Rust |
 |---|---|---|---|---|---|---|
-| `library` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
+| `library` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
 | `titles` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
 | `changes` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
 | `sections` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | – / – | – / – |

@@ -47,6 +47,9 @@ type Profile struct {
 	Cheats      *CheatPlace
 	// InstallsApps is false where a client installs homebrew only (Linux).
 	InstallsApps bool
+	// NewerBaseReplaces is true where a newer package of the same app_id replaces the base: it is
+	// the update (Android, SPEC.md § 6.3).
+	NewerBaseReplaces bool
 }
 
 var (
@@ -101,7 +104,7 @@ var Profiles = map[string]*Profile{
 			BuildID: regexp.MustCompile(`^[0-9]{2}\.[0-9]{2}(_.+)?$`)},
 	},
 	"android": {
-		Platform: "android", Draft: true, TitleID: androidID, InstallsApps: true, SystemID: true,
+		Platform: "android", Draft: true, TitleID: androidID, InstallsApps: true, SystemID: true, NewerBaseReplaces: true,
 		HomebrewFormats: map[string]string{"apk": FormatSystem, "apks": FormatSystem},
 		Arches:          []string{"aarch64", "armhf", "x86", "x86_64"},
 		RequiresMin:     []string{"sdk"},

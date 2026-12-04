@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: MIT
+
+package server_test
+
+import (
+	"bytes"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/JigSawFr/lantern-sdk/go/internal/demo"
+	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
+	"github.com/JigSawFr/lantern-sdk/go/server"
+)
+
+// LEVELS are the conformance levels the demo server reaches (SPEC.md § 17): tools/site_data.py reads
+// them from here for the site.
+const LEVELS = "Lantern Core"
+
+// required are the checks of what the server offers: each must pass, not be skipped.
+var required = []string{
+	"handshake.well-known", "handshake.v1", "handshake.anonymous", "handshake.platforms", "auth.unknown-token",
+	"auth.unknown-handshake", "auth.basic-refused", "apps.first-page", "apps.pages.name", "apps.pages.added",
+	"apps.pages.release", "apps.sha256", "apps.platforms", "apps.page-size", "apps.bad-cursor", "apps.filters",
+	"apps.etag", "apps.search", "apps.empty", "apps.format", "platforms.filter", "platforms.query", "platforms.unknown",
+	"platforms.bad-name", "missing.no-platform", "missing.installed", "missing.up-to-date", "missing.base",
+	"missing.malformed", "missing.formats", "missing.satisfies", "missing.arrays", "missing.includes", "files.whole",
+	"files.ranges", "files.unsatisfiable", "files.unknown", "files.if-range", "compression.etag", "compression.files",
+	"caching.not-modified", "cors.preflight", "cors.max-age", "cors.responses", "cors.other-origin", "cors.credentials",
+	"routes.paths", "routes.head", "routes.content-type", "routes.query-twice", "routes.query-lenient",
+	"values.i-json-refused", "schema.refused.library", "errors.unknown-route", "errors.problem", "errors.never-200",
+	"discovery.reply", "discovery.rate", "discovery.dns-sd", "platforms.web", "budget.cold-start",
+}
+
+// The specification's conformance suite (spec/conformance/run.py) against the demo server, anonymously, over
+// loopback: the whole of it passes, nothing the server offers is skipped, and the levels reached are LEVELS.
+// It needs a Python with `jsonschema` and `referencing` (spec/tools/requirements.txt): LANTERN_PYTHON names
+// it, and the test is skipped without it.
+func TestConformance(t *testing.T) {
+	python := os.Getenv("LANTERN_PYTHON")
+	if python == "" {
+		t.Skip("LANTERN_PYTHON is not set: no conformance suite to run")
+	}
+	suite := filepath.Join(testutil.SpecDir(t), "conformance", "run.py")
+	lib, err := demo.Library()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := server.New(lib, server.Options{UID: demo.UID, Name: "Demo shelf", Base: demo.Base, Motd: "A fictional library, for tests.", CORSOrigins: []string{demo.Origin}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	for _, p := range s.Patterns() {
+		mux.Handle(p, s)
+	}
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	port, _ := strconv.Atoi(ts.URL[strings.LastIndex(ts.URL, ":")+1:])
+
+	udp := func(h func(net.PacketConn)) int {
+		conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Skip("no UDP on loopback:", err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		go h(conn)
+		return conn.LocalAddr().(*net.UDPAddr).Port
+	}
+	discoveryPort := udp(func(c net.PacketConn) { _ = server.NewDiscovery(s, port).Serve(c) })
+	dnssdPort := udp(func(c net.PacketConn) {
+		_ = server.NewDNSSD(s, port, "demo-host", netip.MustParseAddr("127.0.0.1")).Serve(c, nil)
+	})
+
+	cmd := exec.Command(python, suite, ts.URL+"/", "--origin", demo.Origin,
+		"--discover", "127.0.0.1", "--discover-port", strconv.Itoa(discoveryPort),
+		"--dns-sd", "127.0.0.1:"+strconv.Itoa(dnssdPort))
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	done := make(chan error, 1)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("the suite: %v\n%s", err, tail(out.String(), 60))
+		}
+	case <-time.After(3 * time.Minute):
+		_ = cmd.Process.Kill()
+		t.Fatalf("the suite did not end:\n%s", tail(out.String(), 30))
+	}
+	report := out.String()
+	t.Log("\n" + tail(report, 20))
+	if m := regexp.MustCompile(`(\d+) passed, (\d+) failed`).FindStringSubmatch(report); m == nil || m[2] != "0" {
+		t.Fatalf("the suite's count: %v", m)
+	}
+	for _, id := range required {
+		if !regexp.MustCompile(`(?m)^PASS\s+§ \S+\s+` + regexp.QuoteMeta(id) + `\s`).MatchString(report) {
+			t.Errorf("%s did not pass:\n%s", id, grep(report, id))
+		}
+	}
+	if m := regexp.MustCompile(`(?m)^Levels reached \([^)]*\): (.*)$`).FindStringSubmatch(report); m == nil || m[1] != LEVELS {
+		t.Errorf("the levels reached are not %q:\n%s", LEVELS, tail(report, 14))
+	}
+}
+
+func tail(s string, lines int) string {
+	all := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(all) > lines {
+		all = all[len(all)-lines:]
+	}
+	return strings.Join(all, "\n")
+}
+
+func grep(s, word string) string {
+	var out []string
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, word) {
+			out = append(out, lines[i:min(i+2, len(lines))]...)
+		}
+	}
+	return strings.Join(out, "\n")
+}

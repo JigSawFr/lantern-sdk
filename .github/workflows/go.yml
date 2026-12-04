@@ -1,9 +1,10 @@
 # The Go library (go/): the generated models against the specification's
 # schemas, gofmt, go vet, staticcheck and govulncheck, the tests (with the race
 # detector and coverage) on Linux, macOS and Windows with the oldest Go the
-# module supports (go.mod) and the latest, a short fuzzing run, and the cross
-# compilation to the platforms servers run on. Nothing is published here: a Go
-# module is its tag (RELEASING.md).
+# module supports (go.mod) and the latest, a short fuzzing run, the client against
+# the specification's reference server, the specification's conformance suite
+# against the Go server, and the cross compilation to the platforms servers run
+# on. Nothing is published here: a Go module is its tag (RELEASING.md).
 name: go
 
 # Called by ci.yml when the Go library's files change: its folder, the
@@ -145,6 +146,49 @@ jobs:
         env:
           LANTERN_PYTHON: python
         run: go test -race -count=1 -run '^TestReference' -v ./client
+
+  conformance:
+    name: the conformance suite against the Go server
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+      - name: Install the suite's requirements
+        run: uv pip install -r ../spec/tools/requirements.txt
+      - name: The suite, anonymously, over the demo library (a library served to everyone, LAN discovery and DNS-SD answered)
+        env:
+          LANTERN_PYTHON: python
+        run: go test -race -count=1 -run '^TestConformance$' -v ./server | tee "$RUNNER_TEMP/conformance.txt"
+      - name: The levels reached
+        run: grep -A1 'Levels reached' "$RUNNER_TEMP/conformance.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: The demo server, as a program, answers the suite from outside
+        env:
+          LANTERN_PYTHON: python
+        run: |
+          set -o pipefail
+          go build -o "$RUNNER_TEMP/lantern-demo" ./cmd/lantern-demo
+          "$RUNNER_TEMP/lantern-demo" -addr 127.0.0.1:8090 -discovery 127.0.0.1:47115 -dnssd 127.0.0.1:5353 &
+          pid=$!
+          for _ in $(seq 50); do
+            curl -fsS http://127.0.0.1:8090/.well-known/lantern >/dev/null && break
+            sleep 0.2
+          done
+          python ../spec/conformance/run.py http://127.0.0.1:8090/ --origin https://app.example.org \
+            --discover 127.0.0.1 --dns-sd 127.0.0.1:5353 | tee "$RUNNER_TEMP/demo.txt"
+          kill "$pid"
+          grep -q '^Levels reached .*: Lantern Core$' "$RUNNER_TEMP/demo.txt"
 
   cross:
     name: it compiles for the platforms servers run on
