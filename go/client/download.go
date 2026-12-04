@@ -147,7 +147,9 @@ func (c *Client) newFile(resp *http.Response, size int64, sha string, offset int
 		}
 		var start, end, total int64
 		if n, _ := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &start, &end, &total); n != 3 || start != offset || end != size-1 || total != size {
-			return fail("Content-Range %q is not bytes %d-%d/%d", lantern.Clip(resp.Header.Get("Content-Range"), 60), offset, size-1, size)
+			resp.Body.Close()
+			// the answer is not one the protocol allows here, whatever its bytes are (SPEC.md § 19)
+			return nil, fmt.Errorf("%w: Content-Range %q is not bytes %d-%d/%d", lantern.ErrUnexpectedResponse, lantern.Clip(resp.Header.Get("Content-Range"), 60), offset, size-1, size)
 		}
 	default:
 		resp.Body.Close()

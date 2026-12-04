@@ -5,18 +5,24 @@ package client_test
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
 	"github.com/JigSawFr/lantern-sdk/go/client"
+	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
 )
 
 func streamBytes(seed string, size int) []byte {
@@ -182,5 +188,79 @@ func TestDownloadWithSeedsKeepsToTheServersOrigin(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(path); !bytes.Equal(got, s.file) {
 		t.Fatal("the file was not saved whole")
+	}
+}
+
+// A mirror's and a peer's ranges: the chunks the seeds lack are read from them, with no credential
+// of the server; a source that lies or refuses is passed by for the next, the server last.
+func TestDownloadWithSeedsViaReadsRangesFromMirrorsAndPeers(t *testing.T) {
+	s, c, app, older := newDelta(t)
+	c.SetToken("secret-token", nil)
+	// the server also answers the handshake and grants, as a server that offers peers does
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	uid := "6f1c2a8e-4b7d-4e2a-9c31-8d5e2f0a7b14"
+	var hello map[string]any
+	json.Unmarshal(testutil.Read(t, "examples", "v1", "handshake.json"), &hello)
+	hello["peers"] = map[string]any{"key": base64.StdEncoding.EncodeToString(pub), "grant_lifetime": 600}
+	hello["uid"] = uid
+	index := s.handler
+	s.handler = func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/.well-known/lantern":
+			writeJSON(w, 200, hello)
+		case strings.HasPrefix(r.URL.Path, "/api/lantern/v1/grants/sha256/"):
+			exp := time.Now().Unix() + 600
+			grant, _ := lantern.SignGrant(priv, uid, app.SHA256, app.Size, exp)
+			writeJSON(w, 200, map[string]any{"schema": 1, "sha256": app.SHA256, "size": app.Size, "grant": grant, "expires": time.Unix(exp, 0).UTC().Format(time.RFC3339)})
+		default:
+			index(w, r)
+		}
+	}
+	grant, err := c.Grant(context.Background(), app.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerOf := func(src *source) lantern.Peer {
+		return lantern.Peer{URL: httptestServer(t, src) + "/lantern", Name: "p", UID: "p", Slots: 1}
+	}
+	run := func(src client.Sources) (*client.DeltaReport, error) {
+		path := filepath.Join(t.TempDir(), "game.nsp")
+		report, err := c.DownloadWithSeedsVia(context.Background(), app, path, [][]byte{older}, src, nil)
+		if err == nil {
+			if got, _ := os.ReadFile(path); !bytes.Equal(got, s.file) {
+				t.Fatal("the file is not the newer one")
+			}
+		}
+		return report, err
+	}
+
+	// a peer gives the ranges: the server is asked for none
+	good := &source{file: s.file, grant: grant.Grant}
+	s.rangeHits.Store(0)
+	report, err := run(client.Sources{Peers: []lantern.Peer{peerOf(good)}, Mirrors: true})
+	if err != nil || report == nil || report.Ranges == 0 || s.rangeHits.Load() != 0 || good.hits.Load() == 0 {
+		t.Fatalf("%+v, %v, server ranges %d, peer hits %d", report, err, s.rangeHits.Load(), good.hits.Load())
+	}
+
+	// a peer that refuses and a mirror that refuses are passed by: the server gives the ranges
+	liar := &source{file: s.file, grant: grant.Grant, status: 503}
+	refusing := &source{file: s.file, status: 503}
+	app.Mirrors = []lantern.Mirror{{URL: httptestServer(t, refusing) + "/f"}}
+	s.rangeHits.Store(0)
+	if report, err = run(client.Sources{Peers: []lantern.Peer{peerOf(liar)}, Mirrors: true}); err != nil || report == nil || s.rangeHits.Load() == 0 {
+		t.Fatalf("%+v, %v, server ranges %d", report, err, s.rangeHits.Load())
+	}
+
+	// a mirror gives them, the peers and the server are not asked
+	mirror := &source{file: s.file}
+	app.Mirrors = []lantern.Mirror{{URL: httptestServer(t, mirror) + "/f"}}
+	s.rangeHits.Store(0)
+	if report, err = run(client.Sources{Mirrors: true}); err != nil || report == nil || s.rangeHits.Load() != 0 || mirror.hits.Load() == 0 {
+		t.Fatalf("%+v, %v, server ranges %d, mirror hits %d", report, err, s.rangeHits.Load(), mirror.hits.Load())
+	}
+	for name, src := range map[string]*source{"good": good, "refusing peer": liar, "refusing": refusing, "mirror": mirror} {
+		if src.sentAuth.Load() {
+			t.Errorf("%s was sent a credential of the server", name)
+		}
 	}
 }
