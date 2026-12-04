@@ -9,7 +9,7 @@
 import { isObject } from "./base.ts";
 import { fromBase64, fromBase64Url, fromUtf8, toBase64Url, utf8 } from "./bytes.ts";
 import * as ed25519 from "./ed25519.ts";
-import { isLoopback } from "./http.ts";
+import { isLoopback, urlHost } from "./http.ts";
 import { SHA256_HEX } from "./vocabulary.ts";
 
 /** A grant's purpose (SPEC.md § 19.3). */
@@ -176,8 +176,7 @@ export function peerUrl(address: string, port: number, base: string, tls: boolea
   if (!tls && !plainHttpToPeer(address)) {
     throw new RangeError(`${address}: a grant goes over plain HTTP only to a private network (SPEC.md § 19.4)`);
   }
-  const host = address.includes(":") ? `[${address}]` : address;
-  return `${tls ? "https" : "http"}://${host}:${port}${base.replace(/\/+$/, "")}`;
+  return `${tls ? "https" : "http"}://${urlHost(address)}:${port}${base.replace(/\/+$/, "")}`;
 }
 
 /** The address of a file on a peer: `<peer base>/v1/blobs/sha256/<hex>`. */

@@ -86,3 +86,15 @@ export function acceptLanguages(header: string | null | undefined): string[] {
 export function quote(value: string): string {
   return encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
+
+/**
+ * The host part of a URL for `address`: an IPv6 address in brackets, and its
+ * zone (`fe80::1%eth0`, what a link-local address needs) as `%25eth0`
+ * (RFC 6874); an IPv4 address or a name as it is.
+ */
+export function urlHost(address: string): string {
+  if (!address.includes(":")) return address;
+  const at = address.indexOf("%");
+  if (at < 0) return `[${address}]`;
+  return `[${address.slice(0, at)}%25${quote(address.slice(at + 1))}]`;
+}

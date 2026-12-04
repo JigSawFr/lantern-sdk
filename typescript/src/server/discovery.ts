@@ -9,7 +9,7 @@
  * A server answers only a datagram it can read, only to addresses of local
  * networks (L-4.1-2), a few times a second at most per address (L-4.1-3), with
  * its handshake's uid, base and versions and its HTTPS port (L-4.1-1). DNS-SD
- * needs an mDNS stack, which Node has not: it is left to the server's own.
+ * is `advertiseDnssd()` (./dnssd.ts).
  */
 
 import * as dgram from "node:dgram";

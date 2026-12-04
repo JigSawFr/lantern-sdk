@@ -23,8 +23,10 @@ import type { DownloadSink, UploadSource } from "../client/download.ts";
 import { type Found, PEERS_REQUEST, PORT, REQUEST, readPeerReply, readReply } from "../discovery.ts";
 import {
   Browse,
+  type IpVersion,
   instanceQuestion,
   MDNS_ADDRESS,
+  MDNS_ADDRESS6,
   MDNS_PORT,
   PEER_SERVICE,
   PTR,
@@ -37,6 +39,7 @@ import { DATAGRAM, loadJson } from "../limits.ts";
 import type { Peer } from "../peers.ts";
 import { type KeyPins, readServerRecord, type ServerRecord, type ServerStore } from "../pinning.ts";
 import { nodeSha256 } from "./hash.ts";
+import { families, linkLocalZones, openSocket, sendTo } from "./multicast.ts";
 import { NodeTransport, type NodeTransportOptions } from "./transport.ts";
 
 export {
@@ -494,20 +497,32 @@ async function gather<T extends { uid: string; address: string }>(
   return [...found.values()];
 }
 
-/** What a browse of multicast DNS takes: the group and port to ask (the defaults are RFC 6762's) and how long to listen, in seconds. */
+/**
+ * What a browse of multicast DNS takes: the groups and port to ask (the
+ * defaults are RFC 6762's: `224.0.0.251` and `ff02::fb`, port 5353), how long
+ * to listen, in seconds, and which IP versions to use.
+ */
 export interface BrowseOptions {
+  /** The IPv4 group. */
   address?: string;
+  /** The IPv6 group; with none of a zone, the question goes out of each interface that has a link-local address. */
+  address6?: string;
   port?: number;
   timeout?: number;
+  /** `"all"` (the default), `"v4"` or `"v6"`. A host with no IPv6 stack falls back to IPv4 with `"all"`; `"v6"` fails there. */
+  ipVersion?: IpVersion;
 }
 
 /**
  * The servers advertised with DNS-SD as `_lantern._tcp` (SPEC.md § 4.1): a
  * single question to the multicast group from a port of the client's own,
  * which responders answer straight back (RFC 6762 § 6.7), so no group is
- * joined. Each server once, by uid. The advertisement is a hint, never a proof;
- * a network that does not carry multicast, or a responder that ignores such a
- * question, is the datagram's (`discover()`).
+ * joined. It asks over IPv4 and IPv6 (`ipVersion`), and a server comes once
+ * for each address it advertises; an IPv6 link-local address comes with its
+ * zone (`fe80::1%eth0`, which `url` writes `[fe80::1%25eth0]`). The
+ * advertisement is a hint, never a proof; a network that does not carry
+ * multicast, or a responder that ignores such a question, is the datagram's
+ * (`discover()`).
  */
 export function browseDnssd(options: BrowseOptions = {}): Promise<Found[]> {
   return browse(SERVER_SERVICE, options).then((b) => b.servers());
@@ -523,29 +538,39 @@ export async function browseDnssdPeers(options: BrowseOptions & { server?: strin
 }
 
 async function browse(service: string, options: BrowseOptions): Promise<Browse> {
-  const address = options.address ?? MDNS_ADDRESS;
-  const port = options.port ?? MDNS_PORT;
   const wait = (options.timeout ?? 2) * 1000;
-  const socket = dgram.createSocket("udp4");
-  const seen = new Browse(service);
-  socket.on("message", (data, remote) => seen.add(new Uint8Array(data), remote.address));
-  const send = (message: Uint8Array): Promise<void> =>
-    new Promise<void>((resolve, reject) => socket.send(message, port, address, (e) => (e ? reject(e) : resolve())));
-  await new Promise<void>((resolve, reject) => {
-    socket.once("error", reject);
-    socket.bind(0, () => {
-      socket.off("error", reject);
-      resolve();
-    });
-  });
+  const ipVersion = options.ipVersion ?? "all";
+  const port = options.port ?? MDNS_PORT;
+  const groups = { v4: options.address ?? MDNS_ADDRESS, v6: options.address6 ?? MDNS_ADDRESS6 };
+  const seen = new Browse(service, ipVersion);
+  const wanted = families(ipVersion);
+  // A host with no IPv6 stack goes on with IPv4 unless IPv6 alone was asked for
+  const opened = await Promise.all(
+    wanted.map(async (family) => ({
+      family,
+      socket: await openSocket(family, undefined, 0, { optional: ipVersion === "all" }),
+    })),
+  );
+  const sockets = opened.flatMap((o) => (o.socket === undefined ? [] : [{ family: o.family, socket: o.socket }]));
+  const zones = linkLocalZones();
+  const sendAll = async (message: Uint8Array): Promise<void> => {
+    const results = await Promise.allSettled(
+      sockets.map(({ family, socket }) => sendTo(socket, message, port, groups[family], zones)),
+    );
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    // A family that cannot send is not the browse lost, while another can
+    if (failed.length === results.length && failed[0] !== undefined) throw failed[0].reason;
+  };
   try {
-    await send(question(service, PTR));
+    for (const { socket } of sockets)
+      socket.on("message", (data, remote) => seen.add(new Uint8Array(data), remote.address));
+    await sendAll(question(service, PTR));
     // An answer that came without an instance's port or TXT: ask for them once
     await new Promise((r) => setTimeout(r, wait / 3));
-    for (const instance of seen.incomplete()) await send(instanceQuestion(instance));
+    for (const instance of seen.incomplete()) await sendAll(instanceQuestion(instance));
     await new Promise((r) => setTimeout(r, (wait * 2) / 3));
   } finally {
-    socket.close();
+    for (const { socket } of sockets) socket.close();
   }
   return seen;
 }
