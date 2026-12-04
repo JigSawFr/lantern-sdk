@@ -181,8 +181,8 @@ func TestHandshake(t *testing.T) {
 	a.valid(t, "handshake")
 	var h lantern.Handshake
 	a.json(t, &h)
-	if h.UID != uid || h.Account.State != "anonymous" || !slices.Equal(h.Platforms, []string{"android", "switch"}) ||
-		h.Features["library"] != 1 || h.Features["titles"] != 0 || h.Features["pairing"] != 0 || h.Features["signatures"] != 0 ||
+	if h.UID != uid || h.Account.State != "anonymous" || !slices.Equal(h.Platforms, []string{"3ds", "android", "linux", "switch"}) ||
+		h.Features["library"] != 1 || h.Features["titles"] != 1 || h.Features["cheats"] != 0 || h.Features["pairing"] != 0 || h.Features["signatures"] != 0 ||
 		*h.Limits.PageSize != 500 || h.Base != "/api/lantern" || *h.Software.Name != "Example" || *h.Language != "en" {
 		t.Fatalf("handshake: %s", a.body)
 	}
@@ -275,8 +275,10 @@ func TestRoutes(t *testing.T) {
 	f := newFixture(t, server.Options{})
 	f.get("/apps/").problem(t, 404, "not_found")
 	f.get("/nothing").problem(t, 404, "not_found")
-	f.get("/titles").problem(t, 404, "not_found") // a family the server does not offer
-	f.get("/changes").problem(t, 404, "not_found")
+	plain := newFixtureOver(t, server.NewMemoryLibrary("/api/lantern"), server.Options{})
+	plain.get("/titles").problem(t, 404, "not_found") // a family the server does not offer
+	plain.get("/changes").problem(t, 404, "not_found")
+	plain.get("/homebrew").problem(t, 404, "not_found")
 	f.get("/files/").problem(t, 404, "not_found")
 	r := f.do("POST", "/api/lantern/v1/apps", []byte("{}"), "Content-Type", "application/json")
 	r.problem(t, 405, "bad_request")
