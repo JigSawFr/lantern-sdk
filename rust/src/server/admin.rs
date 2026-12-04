@@ -627,7 +627,7 @@ impl Server {
         self.revoke_pairing_tokens_of(name);
         self.forget_saves(request, name)?;
         self.forget_requests(request, name)?;
-        // Sync data (SPEC.md § 20) is erased here with the family `sync` (R7 of the plan).
+        self.forget_sync(request, name)?;
         Ok(())
     }
 

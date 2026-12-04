@@ -37,7 +37,8 @@
 //!
 //! This version serves the family `library` (the handshake, the platforms, the
 //! apps, what a device is missing, and the files with ranges and their
-//! digest) and the way to a token. Given no [`Auth`], it serves the library
+//! digest), the other families that read it, saves, requests, the
+//! administration, events, the grants of `peers` and `sync`, and the way to a token. Given no [`Auth`], it serves the library
 //! anonymously, the scope `library` for everyone, and refuses a request that
 //! carries a token with 401, as SPEC.md § 4.2 says of a token the server does
 //! not know. Given an [`Auth`] (accounts and tokens the application keeps), it
@@ -83,10 +84,12 @@ mod library;
 pub mod mdns;
 mod paging;
 mod pairing;
+mod peers;
 mod problem;
 mod requests;
 mod respond;
 mod saves;
+mod sync;
 mod time;
 
 pub use admin::{AccountAdmin, AdminError, Invitation};
@@ -100,9 +103,14 @@ pub use library::{
     CheatDraft, File, Journal, Library, MemoryLibrary, Source, file_path, media_path,
 };
 pub use pairing::PendingPairing;
+pub use peers::{GRANT_LIFETIME, PeersOptions};
 pub use problem::{LibraryError, PROBLEM_LANGUAGE, Problem};
 pub use requests::{MemoryRequests, RequestStore, StoredRequest};
 pub use saves::{MemorySaves, SAVE_SCHEME, SaveLimits, SaveOptions, SaveStore, UploadSession};
+pub use sync::{
+    MemorySync, SYNC_ITEMS, SYNC_ITEMS_LIMIT, SyncError, SyncOverview, SyncRead, SyncStore,
+    SyncWriteRequest,
+};
 
 use auth::{Caller, Gate};
 use events::Hub;
@@ -281,6 +289,14 @@ pub struct Options {
     /// keeps them in memory: [`Server::library_changed`] tells it of changes a library does
     /// not tell by itself ([`Library::on_change`]), [`Server::shutdown`] ends the streams.
     pub events: Option<EventOptions>,
+    /// Mirrors and peers (SPEC.md § 19): the grant key, which the handshake's `peers` names,
+    /// and how long a grant is good; `None`, the default, gives no grant. The library
+    /// names its mirrors itself, in its apps' and packages' `mirrors`.
+    pub peers: Option<PeersOptions>,
+    /// Where the sync data of the accounts is kept (SPEC.md § 20): the collections `wishes` and
+    /// `installed`, with the scopes `sync.read` and `sync.write`; `None`, the default,
+    /// serves none. It needs [`Options::auth`]; [`MemorySync`] keeps it in memory.
+    pub sync: Option<Arc<dyn SyncStore>>,
     /// The clock, in Unix seconds, for the cursors, the signatures and the
     /// pairings; the system's by default.
     pub clock: Arc<dyn Fn() -> i64 + Send + Sync>,
@@ -314,6 +330,8 @@ impl Options {
             saves: None,
             requests: None,
             events: None,
+            peers: None,
+            sync: None,
             clock: Arc::new(|| {
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -355,6 +373,8 @@ pub struct Server {
     saves_lock: std::sync::Mutex<()>,
     requests: Option<requests::Requests>,
     events: Option<Arc<Hub>>,
+    peers: Option<PeersOptions>,
+    sync: Option<Arc<dyn SyncStore>>,
     pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -403,10 +423,23 @@ impl Server {
         {
             return Err(Error::field(expected, field));
         }
-        if options.auth.is_none() && (options.saves.is_some() || options.requests.is_some()) {
+        if options.auth.is_none()
+            && (options.saves.is_some() || options.requests.is_some() || options.sync.is_some())
+        {
             return Err(Error::field(
-                "backups and requests belong to accounts: give auth",
+                "backups, requests and sync data belong to accounts: give auth",
                 "auth",
+            ));
+        }
+        if let Some(peers) = &options.peers {
+            peers.valid()?;
+        }
+        if let Some(sync) = &options.sync
+            && !(1..=SYNC_ITEMS_LIMIT).contains(&sync.limit())
+        {
+            return Err(Error::field(
+                "1 to 100000 items (SPEC.md § 13)",
+                "sync.limit",
             ));
         }
         if let Some(saves) = &options.saves {
@@ -495,6 +528,8 @@ impl Server {
                 lock: std::sync::Mutex::new(()),
             }),
             events,
+            peers: options.peers,
+            sync: options.sync,
             clock: options.clock,
         })
     }
@@ -744,6 +779,8 @@ impl Server {
             "encrypted_saves",
             "requests",
             "admin",
+            "peers",
+            "sync",
         ] {
             // A family is offered to the callers that hold its scope (SPEC.md § 4.2).
             if self.offers(family) && Self::allow(caller, families::scope_of(family)).is_ok() {
@@ -805,8 +842,13 @@ impl Server {
                     .as_ref()
                     .map(|h| i64::try_from(h.opts.streams).unwrap_or(i64::MAX)),
                 wait: self.events.as_ref().map(|h| i64::from(h.opts.wait)),
+                sync_items: self
+                    .sync
+                    .as_ref()
+                    .map(|s| i64::try_from(s.limit()).unwrap_or(i64::MAX)),
                 ..Limits::default()
             }),
+            peers: self.peers_document(),
             language: self.motd.as_ref().map(|(_, language)| language.clone()),
             ..Handshake::default()
         };

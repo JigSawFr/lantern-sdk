@@ -277,12 +277,27 @@ README says what is there.
     `pairing` events from the server itself, each told only to the callers
     that may see it (scope, account, platform, rating cap).
     `Server::shutdown` tells the streams and ends them. A client that is gone
-    frees its slot at once (`Body::Stream::close`). `sync` events follow
-    with `sync`.
+    frees its slot at once (`Body::Stream::close`). The event `sync` tells
+    an account's streams of a collection that changed.
+  - **Peers** (`Options::peers`, `PeersOptions`; SPEC.md § 19.3): the grant
+    key (an Ed25519 key of its own, never a device's), its public part in the
+    handshake's `peers.key`, the same for every caller, and
+    `GET <base>/v1/grants/sha256/{hex}`: a grant, `peers.lifetime` seconds
+    long (300 by default, 900 at most), for an app or a homebrew package the
+    caller may read (its platform, its rating cap), `404` for any other file.
+    The library names its mirrors itself, in `mirrors`.
+  - **Sync** (`Options::sync`, `SyncStore`, `MemorySync`; SPEC.md § 20,
+    scopes `sync.read` and `sync.write`): `wishes` and `installed`, read by
+    pages and since a revision (`410` when the deletions that far back are
+    gone), written by § 20.4's rule (`sync::sync_merge`, the one the client
+    uses), with `If-Match`, the generation, the device's own item of
+    `installed` (its `d_…` id from the administration), `limits.sync_items`,
+    deletions kept 30 days at least, the data erased with a collection, with
+    all of them, or with the account that is deleted. The store keeps the
+    items and merges; the server checks them.
 
-Not done yet in the server: `peers`, `sync`, `deltas`, IPv6 for
-DNS-SD, and the generator of static libraries, a slice at a time as in the
-other languages. The table of families in the repository's README says where
+Not done yet in the server: `deltas`, IPv6 for DNS-SD, and the generator of
+static libraries, a slice at a time as in the other languages. The table of families in the repository's README says where
 each stands.
 
 ## Checks
