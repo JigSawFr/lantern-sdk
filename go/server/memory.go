@@ -145,11 +145,42 @@ func (v memoryJournalView) TitleChanges(_ context.Context, after int64, platform
 	return changed, removed, nil
 }
 
-// record writes a change in the journal, if there is one. The library's lock is held.
+// record writes a change in the journal, if there is one, and tells the server of it (the events of SPEC.md § 18.2).
+// The library's lock is held.
 func (m *MemoryLibrary) record(kind, key, platform string) {
 	if m.journal != nil {
 		m.journal.record(kind, key, platform)
 	}
+	change := LibraryChange{Family: "apps", Platform: platform}
+	if kind == "title" {
+		change.Family, change.TitleID = "titles", key[len(platform)+1:]
+	} else if i := slices.IndexFunc(m.apps, func(a lantern.App) bool { return a.ID == key }); i >= 0 {
+		change.TitleID = m.apps[i].TitleID
+	} else {
+		change.TitleID = m.removedTitle[key]
+		delete(m.removedTitle, key)
+	}
+	m.announce(change)
+}
+
+// announce tells the library's listeners of a change. The library's lock is held: a listener must not call back
+// into the library.
+func (m *MemoryLibrary) announce(changes ...LibraryChange) {
+	var position int64
+	if m.journal != nil {
+		position = m.journal.seq
+	}
+	for _, listen := range m.listeners {
+		listen(position, changes)
+	}
+}
+
+// OnChange implements ChangeSource: listen is called, with the journal's position after the change, at each
+// change of the library, while the library's lock is held.
+func (m *MemoryLibrary) OnChange(listen func(position int64, changes []LibraryChange)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.listeners = append(m.listeners, listen)
 }
 
 // Families implements FamilySource: the families something was added of.
@@ -284,6 +315,7 @@ func (m *MemoryLibrary) AddHomebrew(entry lantern.Homebrew, files map[string]Fil
 		packages = append(packages, &entry.Packages[i])
 	}
 	var added []string
+	var chunkErr error
 	for _, p := range packages {
 		file, ok := files[p.File]
 		if !ok {
@@ -291,6 +323,14 @@ func (m *MemoryLibrary) AddHomebrew(entry lantern.Homebrew, files map[string]Fil
 		}
 		if file.Size != p.Size || file.SHA256 != p.SHA256 {
 			return lantern.Homebrew{}, fmt.Errorf("lantern: homebrew %s: %s is not its package's file", entry.ID, p.File)
+		}
+		ref, cerr := m.chunked(file)
+		if cerr != nil {
+			chunkErr = cerr
+			break
+		}
+		if ref != nil {
+			p.Chunks = ref
 		}
 		id := randomID("f_", 12)
 		added = append(added, id)
@@ -306,6 +346,9 @@ func (m *MemoryLibrary) AddHomebrew(entry lantern.Homebrew, files map[string]Fil
 		}
 		m.mu.Unlock()
 		return lantern.Homebrew{}, err
+	}
+	if chunkErr != nil {
+		return fail(chunkErr)
 	}
 	entry.Schema = nil
 	if problems := CheckHomebrew(entry); len(problems) > 0 {
@@ -323,6 +366,7 @@ func (m *MemoryLibrary) AddHomebrew(entry lantern.Homebrew, files map[string]Fil
 		m.homebrew = append(m.homebrew, entry)
 	}
 	m.families["homebrew"] = true
+	m.announce(LibraryChange{Family: "homebrew", Platform: entry.Platform, Ratings: entry.Ratings})
 	return entry, nil
 }
 
@@ -438,6 +482,7 @@ func (m *MemoryLibrary) putCheat(id string, in CheatInput) (lantern.CheatSet, er
 	}
 	m.cheatFiles[id] = file
 	m.families["cheats"] = true
+	m.announce(LibraryChange{Family: "cheats", Platform: cheat.Platform, TitleID: cheat.TitleID})
 	return cheat, nil
 }
 
@@ -458,8 +503,10 @@ func (m *MemoryLibrary) DeleteCheat(_ context.Context, id string) (bool, error) 
 	if i < 0 {
 		return false, nil
 	}
+	gone := m.cheats[i]
 	m.cheats = slices.Delete(m.cheats, i, i+1)
 	delete(m.cheatFiles, id)
+	m.announce(LibraryChange{Family: "cheats", Platform: gone.Platform, TitleID: gone.TitleID})
 	return true, nil
 }
 

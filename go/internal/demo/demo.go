@@ -9,6 +9,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -50,8 +51,12 @@ type game struct {
 // Library is the demo's library: Switch games (a base, two updates and an add-on, a second game,
 // variants that need what a device may lack, a package that includes an update, a name with accents)
 // and an Android app.
-func Library() (*server.MemoryLibrary, error) {
-	lib := server.NewMemoryLibrary(Base, server.WithJournal(0))
+func Library() (*server.MemoryLibrary, error) { return LibraryWith("") }
+
+// LibraryWith is Library with a mirror (SPEC.md § 19.2) for the Android app's file: the address of another server of the
+// same bytes (NewMirror), none when empty.
+func LibraryWith(mirror string) (*server.MemoryLibrary, error) {
+	lib := server.NewMemoryLibrary(Base, server.WithJournal(0), server.WithChunks(0))
 	games := []game{
 		{"Lumen Drift", "0100AB1200010000", "0100AB1200010000", "base", 0, "1.0.0", "nsp", 5000},
 		{"Lumen Drift", "0100AB1200010000", "0100AB1200010800", "update", 65536, "1.1.0", "nsz", 1200},
@@ -99,6 +104,9 @@ func Library() (*server.MemoryLibrary, error) {
 	android := lantern.App{
 		Platform: "android", TitleID: "org.example.lumen", AppID: "org.example.lumen", Type: "base", VersionCode: 12,
 		Name: ptr("Lumen Android"), VersionName: ptr("1.2"), Format: "apk", Added: ptr("2026-10-20T12:00:00Z"),
+	}
+	if mirror != "" {
+		android.Mirrors = []lantern.Mirror{{URL: mirror}}
 	}
 	if _, err := lib.AddAppBytes(android, Blob("lumen-android", 2048)); err != nil {
 		return nil, err
@@ -317,10 +325,11 @@ type Credentials struct {
 	Key   *lantern.SigningKey
 }
 
-// User is the demo's account: it holds the scopes `library`, `cheats` and `cheats.write`.
+// User is the demo's account: it holds the scopes `library`, `saves`, `cheats`, `cheats.write`, `requests`, `admin`, `sync.read`
+// and `sync.write`.
 const User = "lea"
 
-var demoScopes = []string{"library", "saves", "cheats", "cheats.write", "requests", "admin"}
+var demoScopes = []string{"library", "saves", "cheats", "cheats.write", "requests", "admin", "sync.read", "sync.write"}
 
 // Accounts is a store with the demo's account and one device of it, whose token is bound to a key
 // made now, for the conformance suite's `--token` and `--key`.
@@ -336,3 +345,52 @@ func Accounts() (*server.MemoryAccounts, Credentials, error) {
 	}
 	return accounts, Credentials{Token: token, Key: key}, nil
 }
+
+// GrantKey is the demo's grant key (SPEC.md § 19.3): made from a fixed seed, so that its public key is the same on each
+// run. It is no one's real key.
+func GrantKey() ed25519.PrivateKey {
+	seed := sha256.Sum256([]byte("lantern-demo grant key"))
+	return ed25519.NewKeyFromSeed(seed[:])
+}
+
+// Serve gives opts what the demo offers beyond the library: the events (a line on a stream every 5 seconds at least, which
+// keeps a conformance run short), grants for peers and, with accounts, the sync data kept in memory.
+func Serve(opts *server.Options, withAccounts bool) {
+	opts.Events = &server.EventOptions{Heartbeat: 5, Wait: 30}
+	opts.GrantKey = GrantKey()
+	if withAccounts {
+		opts.Sync = server.NewMemorySync(0)
+	}
+}
+
+// Mirror is a second server of the demo's files, with no token and no account, for the app that names a mirror
+// (SPEC.md § 19.2).
+type Mirror struct {
+	Server *server.Server
+	file   string // the Android app's file, a path
+}
+
+// NewMirror is a mirror's server over a library of its own.
+func NewMirror() (*Mirror, error) {
+	lib, err := Library()
+	if err != nil {
+		return nil, err
+	}
+	s, err := server.New(lib, server.Options{UID: "9f2c01aa-5d3e-4b7a-8c1d-2e4f6a8b0c1d", Name: "Demo mirror", Base: Base})
+	if err != nil {
+		return nil, err
+	}
+	apps, err := lib.Apps(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range apps {
+		if a.Platform == "android" {
+			return &Mirror{s, a.File}, nil
+		}
+	}
+	return nil, fmt.Errorf("demo: no Android app")
+}
+
+// URL is the address of the Android app's file at the mirror, when the mirror listens at origin (http://127.0.0.1:8092).
+func (m *Mirror) URL(origin string) string { return origin + m.file }

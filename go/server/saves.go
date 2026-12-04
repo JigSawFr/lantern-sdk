@@ -433,7 +433,18 @@ func (s *Server) kept(r *http.Request, owner string, save lantern.Save) error {
 			return err
 		}
 	}
+	// a backup kept (SPEC.md § 18.2): the account's streams are told of it
+	s.emit("save", map[string]any{"schema": lantern.Schema, "platform": save.Platform, "title_id": save.TitleID, "save_id": save.SaveID,
+		"created": save.Created, "device": deviceOf(r, save)}, owner, save.Platform, save.TitleID)
 	return nil
+}
+
+// deviceOf is the device a backup came from: the one it names, else the paired device that sent it.
+func deviceOf(r *http.Request, save lantern.Save) string {
+	if save.Device != nil {
+		return *save.Device
+	}
+	return callerOf(r).device
 }
 
 // handleSaves is GET <base>/v1/saves?platform=&title_id= (SPEC.md § 9.1): the account's backups, newest first per

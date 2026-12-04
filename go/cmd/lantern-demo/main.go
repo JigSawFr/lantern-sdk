@@ -41,8 +41,9 @@ func main() {
 	public := flag.Bool("public", false, "with -accounts, give the library to callers without a token too")
 	tokenFile := flag.String("token-file", "", "with -accounts, write the token of a device the demo made here")
 	keyFile := flag.String("key-file", "", "with -accounts, write that device's key here (its 32-byte seed, base64)")
+	mirror := flag.String("mirror", "", "an address to serve a mirror of the files on, plain HTTP on loopback (127.0.0.1:8092): the Android app names it (SPEC.md § 19.2)")
 	flag.Parse()
-	if err := run(*addr, *cert, *key, *discovery, *dnssd, *multicast, accountsOptions{*accounts, *public, *tokenFile, *keyFile}); err != nil {
+	if err := run(*addr, *cert, *key, *discovery, *dnssd, *mirror, *multicast, accountsOptions{*accounts, *public, *tokenFile, *keyFile}); err != nil {
 		fmt.Fprintln(os.Stderr, "lantern-demo:", err)
 		os.Exit(1)
 	}
@@ -53,7 +54,7 @@ type accountsOptions struct {
 	tokenFile, keyFile string
 }
 
-func run(addr, cert, key, discovery, dnssd string, multicast bool, acc accountsOptions) error {
+func run(addr, cert, key, discovery, dnssd, mirror string, multicast bool, acc accountsOptions) error {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
@@ -62,7 +63,28 @@ func run(addr, cert, key, discovery, dnssd string, multicast bool, acc accountsO
 	if !tlsOn && !lantern.IsLoopback(host) {
 		return fmt.Errorf("plain HTTP is for a loopback address only (SPEC.md § 2): give -cert and -key for %s", addr)
 	}
-	lib, err := demo.Library()
+	mirrorURL := ""
+	if mirror != "" {
+		host, _, err := net.SplitHostPort(mirror)
+		if err != nil || !lantern.IsLoopback(host) {
+			return fmt.Errorf("-mirror is a loopback address, plain HTTP: 127.0.0.1:8092")
+		}
+		m, err := demo.NewMirror()
+		if err != nil {
+			return err
+		}
+		mux := http.NewServeMux()
+		for _, p := range m.Server.Patterns() {
+			mux.Handle(p, m.Server)
+		}
+		listener, err := net.Listen("tcp", mirror)
+		if err != nil {
+			return err
+		}
+		go func() { log.Println(http.Serve(listener, mux)) }()
+		mirrorURL = m.URL("http://" + listener.Addr().String())
+	}
+	lib, err := demo.LibraryWith(mirrorURL)
 	if err != nil {
 		return err
 	}
@@ -73,6 +95,7 @@ func run(addr, cert, key, discovery, dnssd string, multicast bool, acc accountsO
 		CORSOrigins: []string{demo.Origin},
 		OnError:     func(r *http.Request, err error) { log.Printf("%s %s: %v", r.Method, r.URL.Path, err) },
 	}
+	demo.Serve(&opts, acc.on)
 	if acc.on {
 		accounts, creds, err := demo.Accounts()
 		if err != nil {

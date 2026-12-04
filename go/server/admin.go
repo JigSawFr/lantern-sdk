@@ -244,6 +244,7 @@ func (s *Server) handleAdminUser(w http.ResponseWriter, r *http.Request) *Proble
 	if user == nil {
 		return NotFound("No such account.")
 	}
+	s.wakeStreams() // a frozen account's streams end (L-18.1-8)
 	out, err := s.userDoc(r, *user)
 	if err != nil {
 		return s.fail(r, err)
@@ -298,6 +299,12 @@ func (s *Server) DeleteAccount(r *http.Request, name string) *Problem {
 		return NotFound("No such account.")
 	}
 	s.desk.ForgetUser(name)
+	s.wakeStreams() // its streams end (L-18.1-8)
+	if s.sync != nil {
+		if err := s.sync.Forget(ctx, name); err != nil {
+			return s.fail(r, err)
+		}
+	}
 	if s.saves != nil {
 		s.savesMu.Lock()
 		err := s.saves.Forget(ctx, name)
@@ -368,6 +375,7 @@ func (s *Server) handleAdminDevice(w http.ResponseWriter, r *http.Request) *Prob
 	if !revoked {
 		return NotFound("No such device.")
 	}
+	s.wakeStreams() // its streams end (L-18.1-8)
 	return noContent(w, r)
 }
 

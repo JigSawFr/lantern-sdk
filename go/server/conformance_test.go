@@ -25,9 +25,9 @@ import (
 
 // LEVELS are the conformance levels the demo server reaches (SPEC.md § 17), to a caller with a token that may read
 // cheat sets: tools/site_data.py reads them from here for the site. Anonymously, it reaches ANONYMOUS_LEVELS.
-const LEVELS = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves"
+const LEVELS = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas"
 
-const anonymousLevels = "Lantern Core +titles +homebrew"
+const anonymousLevels = "Lantern Core +titles +homebrew +peers +deltas"
 
 // required are the checks of what the server offers: each must pass, not be skipped.
 var required = []string{
@@ -46,7 +46,14 @@ var required = []string{
 	"routes.paths", "routes.head", "routes.content-type", "routes.query-twice", "routes.query-lenient",
 	"values.i-json-refused", "schema.refused.library", "errors.unknown-route", "errors.problem", "errors.never-200",
 	"discovery.reply", "discovery.rate", "discovery.dns-sd", "platforms.web", "budget.cold-start",
+	"peers.handshake", "peers.grant", "peers.mirrors", "peers.mirrors-fetch", "values.hex-case", "deltas.index",
+	"cache.immutable", "deltas.cut", "deltas.route", "deltas.update",
 }
+
+// eventChecks and syncChecks are the checks of the events and the sync data, which need an account's token (an event of
+// their own is a request or a wish).
+var eventChecks = []string{"events.stream", "events.resume", "events.bad-token", "events.heartbeat", "events.limit", "events.revoked", "events.long-poll"}
+var syncChecks = []string{"sync.overview", "sync.write", "sync.future", "sync.if-match", "sync.generation", "sync.installed", "sync.malformed", "sync.limits"}
 
 // The specification's conformance suite (spec/conformance/run.py) against the demo server, anonymously, over
 // loopback: the whole of it passes, nothing the server offers is skipped, and the levels reached are LEVELS.
@@ -82,13 +89,13 @@ var pairingChecks = []string{
 // A private server: the library for a device whose token is bound to its key only, and pairing for everyone. The
 // suite calls with the token and signs every request with the key, and asks for codes without either.
 func TestConformancePrivate(t *testing.T) {
-	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, CheatWrites: true}, true, LEVELS, slices.Concat(required, pairingChecks, cheatChecks, keptChecks, writeChecks), []string{"--admin-writes"})
+	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, CheatWrites: true}, true, LEVELS, slices.Concat(required, pairingChecks, cheatChecks, keptChecks, writeChecks, eventChecks, syncChecks), []string{"--admin-writes"})
 }
 
 // A public server that pairs too: the library for everyone, pairing for what lies beyond.
 func TestConformancePublicPairing(t *testing.T) {
 	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, Public: true, CheatWrites: true}, true,
-		LEVELS, slices.Concat(required, pairingChecks, cheatChecks, keptChecks), nil)
+		LEVELS, slices.Concat(required, pairingChecks, cheatChecks, keptChecks, eventChecks, syncChecks), nil)
 }
 
 // runSuite serves the demo library with opts, with accounts when withAccounts (a token bound to its key is given
@@ -100,12 +107,24 @@ func runSuite(t *testing.T, opts server.Options, withAccounts bool, levels strin
 		t.Skip("LANTERN_PYTHON is not set: no conformance suite to run")
 	}
 	suite := filepath.Join(testutil.SpecDir(t), "conformance", "run.py")
-	lib, err := demo.Library()
+	// a mirror (SPEC.md § 19.2): another server of the same bytes, whose address the Android app names
+	mirror, err := demo.NewMirror()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorMux := http.NewServeMux()
+	for _, p := range mirror.Server.Patterns() {
+		mirrorMux.Handle(p, mirror.Server)
+	}
+	mirrorServer := httptest.NewServer(mirrorMux)
+	defer mirrorServer.Close()
+	lib, err := demo.LibraryWith(mirror.URL(mirrorServer.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts.UID, opts.Name, opts.Base, opts.Motd = demo.UID, "Demo shelf", demo.Base, "A fictional library, for tests."
-	args := []string{suite}
+	demo.Serve(&opts, withAccounts)
+	args := []string{suite, "--fetch-mirrors"}
 	if withAccounts {
 		accounts, creds, err := demo.Accounts()
 		if err != nil {
@@ -129,6 +148,7 @@ func runSuite(t *testing.T, opts server.Options, withAccounts bool, levels strin
 	}
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
+	defer s.Shutdown() // the streams end, so that the test server can close
 	port, _ := strconv.Atoi(ts.URL[strings.LastIndex(ts.URL, ":")+1:])
 
 	udp := func(h func(net.PacketConn)) int {
