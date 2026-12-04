@@ -3,7 +3,9 @@
 package lantern
 
 import (
+	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -134,4 +136,42 @@ func (p *Profile) Roots(homebrewID string) (free, consent []string) {
 		return out
 	}
 	return put(p.FreeRoots), put(p.ConsentRoots)
+}
+
+var (
+	switchVersion = regexp.MustCompile(`^v?([0-9]{1,10})$`)
+	appVer        = regexp.MustCompile(`^([0-9]{2})\.([0-9]{2})$`)
+)
+
+// SwitchVersionCode is a Switch title version as the system reads it, from "v196608" or "196608"
+// (Annex A.1).
+func SwitchVersionCode(text string) (int64, error) {
+	m := switchVersion.FindStringSubmatch(strings.TrimSpace(text))
+	if m != nil {
+		if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n <= 0xFFFFFFFF {
+			return n, nil
+		}
+	}
+	return 0, fmt.Errorf("%q is not a Switch title version", Clip(text, 40))
+}
+
+// AppVerCode is an APP_VER "XX.YY" as XX*100+YY: a Vita's or a PS4's version_code (Annex A.3,
+// A.4).
+func AppVerCode(text string) (int64, error) {
+	m := appVer.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil {
+		return 0, fmt.Errorf("%q is not an APP_VER (XX.YY)", Clip(text, 40))
+	}
+	major, _ := strconv.ParseInt(m[1], 10, 64)
+	minor, _ := strconv.ParseInt(m[2], 10, 64)
+	return major*100 + minor, nil
+}
+
+// N3DSVersionName is a 3DS title version's name (Annex A.2): its top 6 bits, next 6 and low 4,
+// 2069 being "2.1.5".
+func N3DSVersionName(versionCode int64) (string, error) {
+	if versionCode < 0 || versionCode > 0xFFFF {
+		return "", fmt.Errorf("%d is not a 16-bit title version", versionCode)
+	}
+	return fmt.Sprintf("%d.%d.%d", versionCode>>10, (versionCode>>4)&0x3F, versionCode&0xF), nil
 }

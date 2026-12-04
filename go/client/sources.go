@@ -89,6 +89,21 @@ func (c *Client) openSource(ctx context.Context, hc *http.Client, target, what s
 	if !lantern.SHA256Pattern.MatchString(sha) {
 		return nil, &lantern.DocumentError{Where: what, Reason: "no SHA-256"}
 	}
+	rng := ""
+	if offset > 0 {
+		rng = "bytes=" + strconv.FormatInt(offset, 10) + "-"
+	}
+	resp, err := c.sourceStream(ctx, hc, target, what, extra, rng)
+	if err != nil {
+		return nil, err
+	}
+	return c.newFile(resp, size, sha, offset, prefix, false)
+}
+
+// sourceStream asks an address that is not the server's for rng (a Range header's value, "" for the
+// whole file): no credential of the server goes, a redirect is not followed, and only an answer of
+// a success status is given, its body closing what it started.
+func (c *Client) sourceStream(ctx context.Context, hc *http.Client, target, what string, extra http.Header, rng string) (*http.Response, error) {
 	sctx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(sctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -97,8 +112,8 @@ func (c *Client) openSource(ctx context.Context, hc *http.Client, target, what s
 	}
 	req.Header.Set("User-Agent", c.userAgent)
 	req.Header.Set("Accept-Encoding", "identity")
-	if offset > 0 {
-		req.Header.Set("Range", "bytes="+strconv.FormatInt(offset, 10)+"-")
+	if rng != "" {
+		req.Header.Set("Range", rng)
 	}
 	for k, v := range extra {
 		req.Header[k] = v
@@ -120,7 +135,7 @@ func (c *Client) openSource(ctx context.Context, hc *http.Client, target, what s
 		return nil, fmt.Errorf("%w: %s: status %d", lantern.ErrUnexpectedResponse, what, resp.StatusCode)
 	}
 	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
-	return c.newFile(resp, size, sha, offset, prefix, false)
+	return resp, nil
 }
 
 // OpenMirror opens a file at one of its mirrors (SPEC.md § 19.2), from byte offset like OpenFile.

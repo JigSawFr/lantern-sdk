@@ -143,10 +143,12 @@ jobs:
           activate-environment: true
       - name: Install the reference server's requirements
         run: uv pip install "cryptography>=42" -r ../spec/tools/requirements.txt
-      - name: Reading, pairing over a pinned TLS key, signed requests, verified and resumed downloads
+      - name: Reading, pairing over a pinned TLS key, signed requests, verified and resumed downloads, and every scenario of the malicious test server (python/tools/hostile_server.py)
         env:
           LANTERN_PYTHON: python
-        run: go test -race -count=1 -run '^TestReference' -v ./client
+        run: |
+          python ../python/tools/hostile_server.py --list >/dev/null
+          go test -race -count=1 -run '^TestReference' -v ./client
 
   conformance:
     name: the conformance suite against the Go server

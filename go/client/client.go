@@ -162,6 +162,10 @@ func New(rawURL string, opts Options) (*Client, error) {
 	return c, nil
 }
 
+// CloseIdleConnections closes the connections the client keeps open: the next request opens one,
+// and checks the server's key against the pin again.
+func (c *Client) CloseIdleConnections() { c.http.CloseIdleConnections() }
+
 // Paired is a client of a server the device paired with.
 func Paired(record *lantern.ServerRecord, opts Options) (*Client, error) {
 	if record.Key != "" {

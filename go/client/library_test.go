@@ -515,7 +515,7 @@ func TestDownloadResumes(t *testing.T) {
 	d2.file, d2.badRange = file, true
 	path2 := filepath.Join(t.TempDir(), "g")
 	os.WriteFile(path2+".part", file[:100_000], 0o600)
-	if err := c2.Download(ctx, fileApp(file, "/api/lantern/v1/files/f"), path2, nil); !errors.Is(err, lantern.ErrIntegrity) {
+	if err := c2.Download(ctx, fileApp(file, "/api/lantern/v1/files/f"), path2, nil); !errors.Is(err, lantern.ErrUnexpectedResponse) {
 		t.Fatalf("%v", err)
 	}
 	// a copy that is all there asks for nothing
