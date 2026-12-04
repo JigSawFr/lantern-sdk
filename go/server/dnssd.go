@@ -5,6 +5,7 @@ package server
 import (
 	"encoding/binary"
 	"errors"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -42,9 +43,17 @@ const (
 type DNSSD struct {
 	instance string // the instance's label
 	host     string // the host's name, without .local
-	port     int
+	port     uint16
 	txt      []string
 	addrs    []netip.Addr
+}
+
+// portOf is p as a port number, or 0 when it is outside 1..65535.
+func portOf(p int) uint16 {
+	if p < 1 || p > math.MaxUint16 {
+		return 0
+	}
+	return uint16(p)
 }
 
 // NewDNSSD is the advertisement of s, which answers HTTPS on httpsPort, at addrs (the addresses of
@@ -55,7 +64,7 @@ func NewDNSSD(s *Server, httpsPort int, host string, addrs ...netip.Addr) *DNSSD
 	}
 	d := &DNSSD{
 		instance: label(s.name, "Lantern"), host: label(strings.NewReplacer(" ", "-").Replace(host), "lantern-"+s.uid[:8]),
-		port: httpsPort, addrs: addrs,
+		port: portOf(httpsPort), addrs: addrs,
 		txt: []string{"uid=" + s.uid, "path=" + s.base, "v=1"},
 	}
 	return d
@@ -118,9 +127,7 @@ func (d *DNSSD) ptr() record {
 
 func (d *DNSSD) srv() record {
 	r := make([]byte, 6)
-	if d.port > 0 && d.port <= 0xFFFF { // a port outside 1..65535 is left at 0
-		binary.BigEndian.PutUint16(r[4:], uint16(d.port))
-	}
+	binary.BigEndian.PutUint16(r[4:], d.port)
 	return record{name: d.Instance(), typ: typeSRV, class: 1, ttl: ttlHost, rdata: append(r, encodeName(d.hostName())...), unique: true}
 }
 
