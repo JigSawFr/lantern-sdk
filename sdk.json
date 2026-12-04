@@ -357,7 +357,7 @@
         },
         "rust": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -386,7 +386,7 @@
         },
         "rust": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
