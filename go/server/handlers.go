@@ -99,6 +99,14 @@ func (s *Server) handleHandshake(w http.ResponseWriter, r *http.Request, c *call
 	features := s.features(c)
 	limit := int64(s.limit)
 	limits := &lantern.Limits{PageSize: &limit}
+	if s.events != nil {
+		heartbeat, streams, wait := int64(s.events.opts.Heartbeat), int64(s.events.opts.Streams), int64(s.events.opts.Wait)
+		limits.Heartbeat, limits.EventStreams, limits.Wait = &heartbeat, &streams, &wait
+	}
+	if s.sync != nil {
+		items := int64(s.sync.Limit())
+		limits.SyncItems = &items
+	}
 	if s.saves != nil {
 		body, size, kept := s.saveLimits.Body, s.saveLimits.Size, int64(s.saveLimits.Kept)
 		limits.SaveBody, limits.SaveSize, limits.SavesKeptPerTitle = &body, &size, &kept
@@ -109,6 +117,7 @@ func (s *Server) handleHandshake(w http.ResponseWriter, r *http.Request, c *call
 		Account:   s.accountDoc(c),
 		Features:  features,
 		Limits:    limits,
+		Peers:     s.peersDoc(),
 	}
 	if s.accounts != nil {
 		hello.Auth = &lantern.HandshakeAuth{BearerOnly: !s.boundOnly, Skew: int64(s.skew / time.Second)}

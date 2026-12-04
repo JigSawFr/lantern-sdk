@@ -193,7 +193,7 @@ jobs:
           python ../spec/conformance/run.py http://127.0.0.1:8090/ --origin https://app.example.org \
             --discover 127.0.0.1 --dns-sd 127.0.0.1:5353 | tee "$RUNNER_TEMP/demo.txt"
           kill "$pid"
-          grep -q '^Levels reached .*: Lantern Core +titles +homebrew$' "$RUNNER_TEMP/demo.txt"
+          grep -q '^Levels reached .*: Lantern Core +titles +homebrew +peers +deltas$' "$RUNNER_TEMP/demo.txt"
       - name: The demo server with accounts, as a program, answers the suite with a token bound to its key
         env:
           LANTERN_PYTHON: python
@@ -212,9 +212,29 @@ jobs:
             python ../spec/conformance/run.py http://127.0.0.1:8091/ --origin https://app.example.org \
               --token "$(cat "$RUNNER_TEMP/token")" --key "$RUNNER_TEMP/key" --admin-writes | tee "$RUNNER_TEMP/demo-$mode.txt"
             kill "$pid"; wait "$pid" || true
-            grep -q '^Levels reached .*: Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves$' "$RUNNER_TEMP/demo-$mode.txt"
+            grep -q '^Levels reached .*: Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas$' "$RUNNER_TEMP/demo-$mode.txt"
             grep -q '^PASS .*signatures.replayed' "$RUNNER_TEMP/demo-$mode.txt"
           done
+      - name: The demo server over TLS (a self-signed certificate, its approval page showing the key's fingerprint) answers the suite, pinned by the SHA-256 of its key
+        env:
+          LANTERN_PYTHON: python
+        run: |
+          set -o pipefail
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=localhost \
+            -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout "$RUNNER_TEMP/tls.key" -out "$RUNNER_TEMP/tls.crt"
+          pin=$(openssl x509 -in "$RUNNER_TEMP/tls.crt" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 | awk '{print $NF}')
+          go build -o "$RUNNER_TEMP/lantern-demo" ./cmd/lantern-demo
+          "$RUNNER_TEMP/lantern-demo" -addr 127.0.0.1:8092 -accounts -cert "$RUNNER_TEMP/tls.crt" -key "$RUNNER_TEMP/tls.key" \
+            -token-file "$RUNNER_TEMP/token" -key-file "$RUNNER_TEMP/key" &
+          pid=$!
+          for _ in $(seq 50); do
+            curl -fsS --cacert "$RUNNER_TEMP/tls.crt" https://localhost:8092/.well-known/lantern >/dev/null && break
+            sleep 0.2
+          done
+          python ../spec/conformance/run.py https://127.0.0.1:8092/ --origin https://app.example.org \
+            --token "$(cat "$RUNNER_TEMP/token")" --key "$RUNNER_TEMP/key" --admin-writes --pin "$pin" | tee "$RUNNER_TEMP/demo-tls.txt"
+          kill "$pid"; wait "$pid" || true
+          grep -q '^Levels reached .*: Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas$' "$RUNNER_TEMP/demo-tls.txt"
 
   cross:
     name: it compiles for the platforms servers run on

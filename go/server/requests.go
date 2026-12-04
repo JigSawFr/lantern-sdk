@@ -170,12 +170,27 @@ func (s *Server) settleRequests(r *http.Request) error {
 	}
 	for _, q := range open {
 		if have[[2]string{q.Platform, q.TitleID}] {
-			if _, err := s.requests.SetStatus(r.Context(), q.ID, "done", "", s.now()); err != nil {
+			done, err := s.requests.SetStatus(r.Context(), q.ID, "done", "", s.now())
+			if err != nil {
 				return err
+			}
+			if done != nil {
+				s.requestEvent(*done, false)
 			}
 		}
 	}
 	return nil
+}
+
+// requestEvent tells the streams that a request changed (SPEC.md § 18.2): its status, or that it was withdrawn.
+func (s *Server) requestEvent(q StoredRequest, withdrawn bool) {
+	data := map[string]any{"schema": lantern.Schema, "id": q.ID, "platform": q.Platform, "title_id": q.TitleID}
+	if withdrawn {
+		data["deleted"] = true
+	} else {
+		data["status"] = q.Status
+	}
+	s.emit("request", data, q.User, q.Platform, q.TitleID)
 }
 
 // titleIDOK is whether id is a title id of the platform, in its form (Annex A).
@@ -267,6 +282,7 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) *Problem
 	if err := s.requests.Add(r.Context(), made); err != nil {
 		return s.fail(r, err)
 	}
+	s.requestEvent(made, false)
 	out := made.doc(false)
 	out.Schema = ptr(int64(lantern.Schema))
 	s.writeJSON(w, r, http.StatusCreated, out)
@@ -287,6 +303,7 @@ func (s *Server) handleRequestDelete(w http.ResponseWriter, r *http.Request) *Pr
 	if gone == nil {
 		return NotFound("No such request of this account.")
 	}
+	s.requestEvent(*gone, true)
 	return noContent(w, r)
 }
 
@@ -381,6 +398,7 @@ func (s *Server) handleAdminRequest(w http.ResponseWriter, r *http.Request) *Pro
 	if after == nil {
 		return NotFound("No such request.")
 	}
+	s.requestEvent(*after, false)
 	out := after.doc(true)
 	out.Schema = ptr(int64(lantern.Schema))
 	s.writeJSON(w, r, http.StatusOK, out)

@@ -103,6 +103,8 @@ func (w *responseWriter) WriteHeader(status int) {
 	}
 	w.wrote = true
 	h := w.Header()
+	// Nothing a server sends is HTML, whatever a request put in it: a browser must not guess otherwise.
+	h.Set("X-Content-Type-Options", "nosniff")
 	if allow := w.s.corsAllow(w.r); allow != "" {
 		h.Set("Access-Control-Allow-Origin", allow)
 		if !(status == http.StatusNoContent && w.r.Method == http.MethodOptions) {

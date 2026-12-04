@@ -513,6 +513,7 @@ func (s *Server) handlePairStart(w http.ResponseWriter, r *http.Request) *Proble
 	if p != nil {
 		return p
 	}
+	s.announcePairing(e.Pairing)
 	complete := verify + map[bool]string{true: "&", false: "?"}[strings.Contains(verify, "?")] + "code=" + url.QueryEscape(e.Code)
 	w.Header().Set("Cache-Control", "no-store")
 	s.writeJSON(w, r, http.StatusOK, lantern.PairingCode{
@@ -593,4 +594,14 @@ func (s *Server) approvalPage(w http.ResponseWriter, r *http.Request) *Problem {
 		_, _ = w.Write([]byte(page))
 	}
 	return nil
+}
+
+// announcePairing tells the streams of an administrator that a pairing waits for approval (SPEC.md § 18.2), as the list of
+// § 5.7 gives it.
+func (s *Server) announcePairing(p Pairing) {
+	data := map[string]any{"schema": lantern.Schema, "id": p.ID, "code": p.Code, "device": p.Device, "expires": utc(p.Expires)}
+	if p.Fingerprint != "" {
+		data["key"] = p.Fingerprint
+	}
+	s.emit("pairing", data, "", "", "")
 }
