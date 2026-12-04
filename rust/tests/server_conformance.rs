@@ -14,7 +14,8 @@
     clippy::too_many_lines,
     clippy::panic,
     clippy::assigning_clones,
-    clippy::format_push_string
+    clippy::format_push_string,
+    clippy::regex_creation_in_loops
 )]
 
 mod common;
@@ -29,6 +30,9 @@ use common::demo;
 use lantern_protocol::client::Entropy;
 use lantern_protocol::server::axum_adapter::router;
 use lantern_protocol::server::mdns::Responder;
+use lantern_protocol::server::static_export::{
+    FolderSink, StaticExportOptions, export_static_library,
+};
 use lantern_protocol::server::{
     AccountInfo, Auth, Discovery, EventOptions, MemoryAccounts, MemoryRequests, MemorySaves,
     MemorySync, MemoryTokens, Options, PeersOptions, SaveOptions, Server,
@@ -40,10 +44,10 @@ use regex::Regex;
 /// token that may use saves, requests and the administration: `tools/site_data.py` reads
 /// them from here for the site. Anonymously, it reaches [`ANONYMOUS_LEVELS`].
 #[rustfmt::skip]
-const LEVELS: &str = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves";
+const LEVELS: &str = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas";
 
 /// The levels reached without a token.
-const ANONYMOUS_LEVELS: &str = "Lantern Core +titles +homebrew +cheats +peers";
+const ANONYMOUS_LEVELS: &str = "Lantern Core +titles +homebrew +cheats +peers +deltas";
 
 /// The checks of what the server offers: each must pass, not be skipped.
 const REQUIRED: &[&str] = &[
@@ -123,6 +127,10 @@ const REQUIRED: &[&str] = &[
     "cheats.text",
     "peers.handshake",
     "peers.grant",
+    "deltas.index",
+    "deltas.cut",
+    "deltas.route",
+    "deltas.update",
     "values.hex-case",
 ];
 
@@ -220,7 +228,13 @@ fn options() -> Options {
 }
 
 fn demo_server(options: Options) -> Arc<Server> {
-    Arc::new(Server::new(Arc::new(demo::library(Arc::new(Counter)).unwrap()), options).unwrap())
+    Arc::new(
+        Server::new(
+            Arc::new(demo::library_with(Arc::new(Counter), true).unwrap()),
+            options,
+        )
+        .unwrap(),
+    )
 }
 
 /// Serves `server` over loopback, with the callers' addresses, and gives the port.
@@ -471,3 +485,75 @@ fn the_suite_passes_with_a_token_and_its_key_on_a_server_that_pairs() {
     run_suite(&args, port, REQUIRED_WITH_TOKEN, LEVELS);
     std::fs::remove_file(seed_file).unwrap();
 }
+
+/// The static library the generator writes from the demo library, read by the suite's `--static`
+/// (SPEC.md § 21): its handshake, pages, titles, homebrew with their manifests, cheat sets, paths,
+/// files and chunk indexes.
+#[test]
+fn the_suite_passes_over_the_static_library_the_generator_writes() {
+    if !python_available() {
+        return;
+    }
+    let library = demo::library_with(Arc::new(Counter), true).unwrap();
+    for page_size in [100, 2] {
+        let root = std::env::temp_dir().join(format!(
+            "lantern-rust-static-{}-{page_size}",
+            std::process::id()
+        ));
+        let mut sink = FolderSink::new(&root).unwrap();
+        let mut options = StaticExportOptions::new(demo::UID, "Demo shelf", "2026-12-04T10:00:00Z");
+        options.page_size = page_size;
+        export_static_library(&library, &mut sink, &options).unwrap();
+        let python = std::env::var("LANTERN_PYTHON").unwrap();
+        let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/conformance/run.py");
+        let output = Command::new(python)
+            .arg(&suite)
+            .arg("--static")
+            .arg(&root)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        let report = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "the suite:\n{}", tail(&report, 60));
+        eprintln!("{}", tail(&report, 12));
+        let count = Regex::new(r"(\d+) passed, (\d+) failed")
+            .unwrap()
+            .captures(&report)
+            .unwrap_or_else(|| panic!("no count in:\n{}", tail(&report, 20)));
+        assert_eq!(&count[2], "0", "failed checks:\n{}", tail(&report, 60));
+        assert!(
+            report.contains("Levels reached (SPEC.md § 17, draft 0.11): Lantern Static\n"),
+            "{}",
+            tail(&report, 6)
+        );
+        for id in STATIC_REQUIRED {
+            let passed =
+                Regex::new(&format!(r"(?m)^PASS\s+§ \S+\s+{}\s", regex::escape(id))).unwrap();
+            assert!(
+                passed.is_match(&report),
+                "{id} did not pass (pages of {page_size}):\n{}",
+                tail(&report, 40)
+            );
+        }
+    }
+}
+
+/// What the suite checks of a static library that holds the demo's families and chunk indexes.
+const STATIC_REQUIRED: &[&str] = &[
+    "static.handshake",
+    "static.pages.apps",
+    "static.pages.titles",
+    "static.pages.homebrew",
+    "static.homebrew",
+    "static.cheats",
+    "static.paths",
+    "static.files",
+    "static.manifests",
+    "static.limits",
+    "static.chunks",
+];

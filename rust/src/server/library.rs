@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::bytes::{to_base64, to_hex};
 use crate::client::Entropy;
 use crate::digest::sha256_hex;
-use crate::generated::models::{App, CheatSet, Homebrew, RemovedTitle, Section, Title};
+use crate::generated::models::{App, CheatSet, ChunksRef, Homebrew, RemovedTitle, Section, Title};
 use crate::homebrew::check_package;
 use crate::limits::{CHEAT_SET, PATH_PART, STRING};
 use crate::profiles::{profile, roots, title_id_ok};
@@ -267,6 +267,20 @@ pub trait Library: Send + Sync {
         Err(Problem::not_found("No such image.").into())
     }
 
+    /// The chunk index of the file whose SHA-256 is `sha256` (SPEC.md § 22.1), as a file: its
+    /// bytes are those whose size and SHA-256 the app's or package's `chunks` gives. `None` for
+    /// a file it has no index for. The server answers the route only for a file that an app or a
+    /// package the caller may read gives `chunks` for; the library offers the family `deltas`
+    /// with [`Library::offers`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Library::apps`].
+    fn chunk_index(&self, sha256: &str) -> Result<Option<File>, LibraryError> {
+        let _ = sha256;
+        Ok(None)
+    }
+
     /// The journal of its changes, which `changes` and the title changes read.
     fn journal(&self) -> Option<&dyn Journal> {
         None
@@ -328,6 +342,10 @@ pub struct MemoryLibrary {
     entropy: Arc<dyn Entropy>,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     families: Vec<&'static str>,
+    /// Whether the library writes chunk indexes (SPEC.md § 22.1), and at which chunker size:
+    /// the size each file's length suits when `None`.
+    deltas: bool,
+    chunker: Option<u64>,
     epoch: String,
     state: RwLock<State>,
 }
@@ -359,6 +377,7 @@ struct State {
     homebrew: BTreeMap<(String, String), Homebrew>,
     cheats: BTreeMap<String, CheatSet>,
     cheat_files: HashMap<String, File>,
+    chunk_indexes: HashMap<String, File>,
     sections: Vec<Section>,
     media: HashMap<String, File>,
     journal: Vec<Entry>,
@@ -383,6 +402,25 @@ impl State {
             }
             self.journal.drain(..dropped);
         }
+    }
+
+    /// Drops the chunk indexes of files no app and no package gives `chunks` for any more.
+    fn prune_indexes(&mut self) {
+        let mut kept: std::collections::HashSet<&str> = self
+            .apps
+            .iter()
+            .filter(|a| a.chunks.is_some())
+            .map(|a| a.sha256.as_str())
+            .collect();
+        for entry in self.homebrew.values() {
+            for package in std::iter::once(&entry.package).chain(entry.packages.iter().flatten()) {
+                if package.chunks.is_some() {
+                    kept.insert(package.sha256.as_str());
+                }
+            }
+        }
+        let kept: std::collections::HashSet<String> = kept.into_iter().map(str::to_owned).collect();
+        self.chunk_indexes.retain(|sha256, _| kept.contains(sha256));
     }
 
     /// Tells the listeners of a change, with the journal's position after it. The library's
@@ -447,6 +485,8 @@ impl MemoryLibrary {
                     .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
             }),
             families: MEMORY_FAMILIES.to_vec(),
+            deltas: false,
+            chunker: None,
             epoch: random_id(entropy.as_ref(), "", 4),
             entropy,
             state: RwLock::new(State::default()),
@@ -464,6 +504,58 @@ impl MemoryLibrary {
             .filter(|f| families.contains(f))
             .collect();
         self
+    }
+
+    /// Writes a chunk index (SPEC.md § 22.1) for each file added from now on that is at least a
+    /// chunk long, and offers the family `deltas`. `size` is the chunker's (a power of two from
+    /// 64 KiB to 4 MiB), or `None` for the smallest that keeps the chunks about 16,384.
+    ///
+    /// # Errors
+    ///
+    /// When `size` is not one the chunker has.
+    pub fn with_deltas(mut self, size: Option<u64>) -> Result<Self, String> {
+        if let Some(size) = size
+            && !crate::chunks::CHUNKER_SIZES.contains(&size)
+        {
+            return Err(format!(
+                "{size} is not a chunker size: a power of two from 65,536 to 4,194,304"
+            ));
+        }
+        self.deltas = true;
+        self.chunker = size;
+        Ok(self)
+    }
+
+    /// The `chunks` of a file and the file of its index, when the library writes indexes and the
+    /// file is worth one.
+    fn chunks_of(&self, file: &File) -> Result<Option<(ChunksRef, File)>, String> {
+        if !self.deltas {
+            return Ok(None);
+        }
+        let Some(size) = self
+            .chunker
+            .or_else(|| crate::chunks::chunk_size_for(file.size))
+        else {
+            return Ok(None);
+        };
+        // A file shorter than a chunk gains nothing from an index (SPEC.md § 22.1)
+        if file.size < size {
+            return Ok(None);
+        }
+        let mut data = Vec::new();
+        (file.open)()
+            .and_then(|mut source| source.read_to_end(&mut data))
+            .map_err(|e| format!("cannot read the file to cut it: {e}"))?;
+        if data.len() as u64 != file.size || crate::digest::sha256_hex(&data) != file.sha256 {
+            return Err("the file is not the size and the SHA-256 it was given with".to_owned());
+        }
+        let (_, raw) =
+            crate::chunks::build_chunk_index(&data, Some(size)).map_err(|e| e.to_string())?;
+        let url = format!("{}/v1/chunks/sha256/{}", self.base, file.sha256);
+        let reference = crate::chunks::chunks_ref_for(&url, &raw);
+        let mut index = File::from_bytes(raw);
+        "application/json".clone_into(&mut index.content_type);
+        Ok(Some((reference, index)))
     }
 
     /// Sets the clock, in Unix seconds, that dates the apps added without a date.
@@ -514,6 +606,10 @@ impl MemoryLibrary {
         app.size = i64::try_from(file.size).map_err(|_| "a file beyond 2^63 bytes".to_owned())?;
         app.sha256.clone_from(&file.sha256);
         app.file = file_path(&self.base, &file_id);
+        let index = self.chunks_of(&file)?;
+        if self.deltas {
+            app.chunks = index.as_ref().map(|(reference, _)| reference.clone());
+        }
         if app.added.is_none() {
             app.added = Some(format_rfc3339((self.clock)()));
         }
@@ -527,6 +623,9 @@ impl MemoryLibrary {
         state.record(Change::Added, app.id.clone(), &app.platform);
         state.apps.push(app.clone());
         state.files.insert(file_id, file);
+        if let Some((_, index)) = index {
+            state.chunk_indexes.insert(app.sha256.clone(), index);
+        }
         state.announce(&LibraryChange::new("apps", &app.platform).title(&app.title_id));
         Ok(app)
     }
@@ -558,6 +657,7 @@ impl MemoryLibrary {
             let app = state.apps.remove(at);
             let file_id = app.file.rsplit('/').next().unwrap_or("").to_owned();
             state.files.remove(&file_id);
+            state.prune_indexes();
             state.record(Change::Removed, app.id.clone(), &app.platform);
             state.announce(&LibraryChange::new("apps", &app.platform).title(&app.title_id));
         }
@@ -653,6 +753,7 @@ impl MemoryLibrary {
             ));
         }
         let mut stored: Vec<(String, File)> = Vec::new();
+        let mut indexes: Vec<(String, File)> = Vec::new();
         let platform = entry.platform.clone();
         let packages =
             std::iter::once(&mut entry.package).chain(entry.packages.iter_mut().flatten());
@@ -669,6 +770,13 @@ impl MemoryLibrary {
             let id = random_id(self.entropy.as_ref(), "f_", 12);
             package.file = file_path(&self.base, &id);
             stored.push((id, file.clone()));
+            if self.deltas {
+                let index = self.chunks_of(file)?;
+                package.chunks = index.as_ref().map(|(reference, _)| reference.clone());
+                if let Some((_, index)) = index {
+                    indexes.push((file.sha256.clone(), index));
+                }
+            }
         }
         check_entry(&entry, &platform)?;
         entry.schema = None;
@@ -698,6 +806,8 @@ impl MemoryLibrary {
             }
         }
         state.files.extend(stored);
+        state.chunk_indexes.extend(indexes);
+        state.prune_indexes();
         state.announce(
             &LibraryChange::new("homebrew", &entry.platform).rated(entry.ratings.clone()),
         );
@@ -713,6 +823,7 @@ impl MemoryLibrary {
                 let file = package.file.rsplit('/').next().unwrap_or("");
                 state.files.remove(file);
             }
+            state.prune_indexes();
             state.announce(&LibraryChange::new("homebrew", platform).rated(old.ratings.clone()));
         }
     }
@@ -938,7 +1049,11 @@ impl Library for MemoryLibrary {
     }
 
     fn offers(&self, family: &str) -> bool {
-        self.families.contains(&family)
+        self.families.contains(&family) || (family == "deltas" && self.deltas)
+    }
+
+    fn chunk_index(&self, sha256: &str) -> Result<Option<File>, LibraryError> {
+        Ok(self.read()?.chunk_indexes.get(sha256).cloned())
     }
 
     fn titles(&self, _languages: &[String]) -> Result<Vec<Title>, LibraryError> {
