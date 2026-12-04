@@ -33,7 +33,7 @@ pub struct Discovery {
 /// Whether `ip` is an address of a local network: loopback, private (RFC 1918,
 /// unique local), link-local, or shared (carrier-grade NAT, which no one routes
 /// to the internet).
-fn is_local(ip: IpAddr) -> bool {
+pub(super) fn is_local(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             v4.is_loopback()

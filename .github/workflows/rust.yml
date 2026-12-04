@@ -99,7 +99,7 @@ jobs:
           activate-environment: true
       - name: Install the suite's requirements
         run: uv pip install -r ../spec/tools/requirements.txt
-      - name: The suite, anonymously, over the demo library (a library served to everyone, LAN discovery answered)
+      - name: The suite over the demo library (served to everyone; then private, with the token and the key of a device the test pairs and approves; LAN discovery and DNS-SD answered)
         env:
           LANTERN_PYTHON: python
         shell: bash

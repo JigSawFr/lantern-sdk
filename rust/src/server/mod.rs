@@ -29,21 +29,27 @@
 //!     headers: Headers::new(),
 //!     body: Vec::new(),
 //!     secure: true,
+//!     remote: None,
 //! });
 //! assert_eq!(reply.status, 200);
 //! # Ok::<(), lantern_protocol::Error>(())
 //! ```
 //!
-//! This version serves the library anonymously (the family `library`: the
-//! handshake, the platforms, the apps, what a device is missing, and the files
-//! with ranges and their digest): the scope `library` for everyone, no token,
-//! no pairing. A request that carries a token is refused with 401, as SPEC.md
-//! § 4.2 says of a token the server does not know. TLS is the application's
+//! This version serves the family `library` (the handshake, the platforms, the
+//! apps, what a device is missing, and the files with ranges and their
+//! digest) and the way to a token. Given no [`Auth`], it serves the library
+//! anonymously, the scope `library` for everyone, and refuses a request that
+//! carries a token with 401, as SPEC.md § 4.2 says of a token the server does
+//! not know. Given an [`Auth`] (accounts and tokens the application keeps), it
+//! pairs devices (SPEC.md § 5.2), takes tokens bound to a device key and checks
+//! the signature of each request they carry (§ 5.4), and answers an anonymous
+//! call as the library is public or private. TLS is the application's
 //! (SPEC.md § 2): the server does not check that a plain request comes from a
 //! loopback address, whatever listens does.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
+use std::net::IpAddr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -54,7 +60,7 @@ use crate::client::Entropy;
 use crate::documents::SCHEMA;
 use crate::error::{Error, Result};
 use crate::generated::models::{
-    Account, App, AppsPage, Handshake, Limits, MissingRequest, Software,
+    Account, App, AppsPage, Handshake, HandshakeAuth, Limits, MissingRequest, Software,
 };
 use crate::homebrew::caseless_key;
 use crate::limits::{NAME, PAGE_ITEMS, clip, load_json};
@@ -63,21 +69,30 @@ use crate::transport::Headers;
 use crate::variants::{FORMAT_WORD, REQUIRES_TOKEN, WORDS_MAX};
 use crate::vocabulary::{CORE_ID, FAMILIES, WORD, is_platform};
 
+mod auth;
 #[cfg(feature = "axum")]
 pub mod axum_adapter;
 mod cors;
 mod discovery;
 mod files;
 mod library;
+pub mod mdns;
 mod paging;
+mod pairing;
 mod problem;
 mod respond;
 mod time;
 
+pub use auth::{
+    AccountInfo, Accounts, Auth, MemoryAccounts, MemoryTokens, StoreError, TokenRecord, Tokens,
+    token_hash,
+};
 pub use discovery::Discovery;
 pub use library::{File, Library, MemoryLibrary, Source, file_path};
+pub use pairing::PendingPairing;
 pub use problem::{LibraryError, PROBLEM_LANGUAGE, Problem};
 
+use auth::{Caller, Gate};
 use paging::{Cursors, Key, Sealer, SortKey, page_size, scope};
 use respond::{json_reply, platform_of, problem_reply, query};
 
@@ -108,6 +123,24 @@ pub struct Request {
     pub body: Vec<u8>,
     /// Whether the request came over TLS: an answer then carries `Strict-Transport-Security`.
     pub secure: bool,
+    /// The address the request came from, when the listener knows it: the key of
+    /// the limits on pairing (SPEC.md § 5.2). `None` puts every caller in one.
+    pub remote: Option<IpAddr>,
+}
+
+impl Request {
+    /// A request of no one, for what the server tells [`Options::on_error`] of a failure outside a request.
+    pub(crate) fn internal() -> Self {
+        Self {
+            method: String::new(),
+            path: String::new(),
+            query: String::new(),
+            headers: Headers::new(),
+            body: Vec::new(),
+            secure: false,
+            remote: None,
+        }
+    }
 }
 
 /// The body of a [`Reply`].
@@ -205,7 +238,11 @@ pub struct Options {
     pub hsts_max_age: u32,
     /// Told of what fails in the server (a library's error), before it answers 500.
     pub on_error: Option<ErrorHook>,
-    /// The clock, in Unix seconds, for the cursors; the system's by default.
+    /// How the server knows who calls and pairs devices (SPEC.md § 5); `None`,
+    /// the default, serves the library to everyone and takes no token.
+    pub auth: Option<Auth>,
+    /// The clock, in Unix seconds, for the cursors, the signatures and the
+    /// pairings; the system's by default.
     pub clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -233,6 +270,7 @@ impl Options {
             hsts: false,
             hsts_max_age: 31_536_000,
             on_error: None,
+            auth: None,
             clock: Arc::new(|| {
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -267,6 +305,8 @@ pub struct Server {
     pub(crate) hsts: bool,
     pub(crate) hsts_age: u32,
     on_error: Option<ErrorHook>,
+    pub(crate) gate: Option<Gate>,
+    pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
 impl Server {
@@ -307,6 +347,11 @@ impl Server {
         }
         if options.secret.is_empty() {
             return Err(Error::field("no secret for the cursors", "secret"));
+        }
+        if let Some(auth) = &options.auth
+            && let Err((field, expected)) = auth.valid()
+        {
+            return Err(Error::field(expected, field));
         }
         let mut fixed = None;
         if let Some(platforms) = &options.platforms {
@@ -349,11 +394,17 @@ impl Server {
             limit: options.page_limit,
             size: options.default_page_size,
             fixed,
-            cursors: Cursors::new(Sealer::new(options.secret), lifetime, options.clock),
+            cursors: Cursors::new(
+                Sealer::new(options.secret),
+                lifetime,
+                Arc::clone(&options.clock),
+            ),
             origins,
             hsts: options.hsts,
             hsts_age: options.hsts_max_age,
             on_error: options.on_error,
+            gate: options.auth.map(Gate::new),
+            clock: options.clock,
         })
     }
 
@@ -378,7 +429,9 @@ impl Server {
     /// Whether `path` is one of the server's: the handshake, or below its base.
     #[must_use]
     pub fn owns(&self, path: &str) -> bool {
-        path == WELL_KNOWN || self.cors_route(path)
+        path == WELL_KNOWN
+            || self.cors_route(path)
+            || self.gate.as_ref().is_some_and(|g| g.auth.pair_path == path)
     }
 
     /// Told of a failure: it answers 500.
@@ -422,14 +475,19 @@ impl Server {
     fn route(&self, request: &Request) -> std::result::Result<Reply, Problem> {
         let path = request.path.as_str();
         let not_found = || Problem::not_found("No such route on this server.");
+        if let Some(gate) = &self.gate
+            && path == gate.auth.pair_path
+        {
+            return Ok(self.handle_pair_page(request));
+        }
         let v1 = format!("{}/v1", self.base);
         if path == WELL_KNOWN || path == v1 || path == format!("{v1}/") {
-            Self::caller(request)?;
+            let caller = self.caller(request)?;
             if request.method != "GET" && request.method != "HEAD" {
                 return Err(Problem::method_not_allowed(&["GET", "HEAD"]));
             }
             query(request)?;
-            return self.handle_handshake(request);
+            return self.handle_handshake(request, &caller);
         }
         let rest = path.strip_prefix(&format!("{v1}/")).ok_or_else(not_found)?;
         let segments: Vec<String> = rest
@@ -438,41 +496,36 @@ impl Server {
             .collect::<Option<_>>()
             .ok_or_else(not_found)?;
         let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
+        if self.gate.is_some() {
+            // Pairing is for whoever reaches the server (SPEC.md § 4.2): it takes no token.
+            match segments.as_slice() {
+                ["pairing"] => {
+                    if request.method != "POST" {
+                        return Err(Problem::method_not_allowed(&["POST"]));
+                    }
+                    return self.handle_pair_start(request);
+                }
+                ["pairing", poll] if !poll.is_empty() => {
+                    if request.method != "GET" {
+                        return Err(Problem::method_not_allowed(&["GET"]));
+                    }
+                    return self.handle_pair_poll(request, poll);
+                }
+                _ => {}
+            }
+        }
         let (methods, handler): (&[&str], Handler) = match segments.as_slice() {
             ["apps"] => (&["GET", "HEAD"], |s, r, _| s.handle_apps(r)),
             ["apps", "missing"] => (&["POST"], |s, r, _| s.handle_missing(r)),
             ["files", id] if !id.is_empty() => (&["GET", "HEAD"], |s, r, id| s.handle_file(r, id)),
             _ => return Err(not_found()),
         };
-        Self::caller(request)?;
+        let caller = self.caller(request)?;
         if !methods.contains(&request.method.as_str()) {
             return Err(Problem::method_not_allowed(methods));
         }
+        Self::allow(&caller, "library")?;
         handler(self, request, segments.get(1).copied().unwrap_or(""))
-    }
-
-    /// Checks who calls (SPEC.md § 5.1). This server takes no token: it answers
-    /// whoever calls, as the account `anonymous`, and refuses a call that
-    /// carries one as it does a token it does not know (401 with the Bearer
-    /// challenge, never one of Basic), the handshake's included (L-4.2-6).
-    fn caller(request: &Request) -> std::result::Result<(), Problem> {
-        let Some(header) = request.headers.get("Authorization") else {
-            return Ok(());
-        };
-        if header.is_empty() {
-            return Ok(());
-        }
-        let (scheme, value) = header.trim().split_once(' ').unwrap_or((header.trim(), ""));
-        if !scheme.eq_ignore_ascii_case("bearer") || value.trim().is_empty() {
-            return Err(Problem::unauthorized(
-                "This server takes no token: Authorization: Bearer <token> is the only scheme, and none is needed here.",
-                false,
-            ));
-        }
-        Err(Problem::unauthorized(
-            "Unknown, revoked or expired token.",
-            true,
-        ))
     }
 
     /// The platforms the server has something for (SPEC.md § 4.2): those of its
@@ -508,11 +561,22 @@ impl Server {
 
     /// The handshake (SPEC.md § 4.2): the same at `/.well-known/lantern` and at
     /// `<base>/v1/`, for every caller.
-    fn handle_handshake(&self, request: &Request) -> std::result::Result<Reply, Problem> {
+    fn handle_handshake(
+        &self,
+        request: &Request,
+        caller: &Caller,
+    ) -> std::result::Result<Reply, Problem> {
         let apps = self.apps(request)?;
         let mut features: std::collections::BTreeMap<String, i64> =
             FAMILIES.iter().map(|f| ((*f).to_owned(), 0)).collect();
-        features.insert("library".to_owned(), SCHEMA);
+        if Self::allow(caller, "library").is_ok() {
+            features.insert("library".to_owned(), SCHEMA);
+        }
+        // Whoever reaches the server may pair, with a key (SPEC.md § 4.2).
+        if self.gate.is_some() {
+            features.insert("pairing".to_owned(), SCHEMA);
+            features.insert("signatures".to_owned(), SCHEMA);
+        }
         let hello = Handshake {
             schema: SCHEMA,
             uid: self.uid.clone(),
@@ -527,10 +591,18 @@ impl Server {
             platforms: self.platforms(&apps),
             motd: self.motd.as_ref().map(|(motd, _)| motd.clone()),
             account: Account {
-                state: "anonymous".to_owned(),
-                scopes: vec!["library".to_owned()],
+                name: caller.name.clone(),
+                state: caller.state.word().to_owned(),
+                scopes: caller.scopes.clone(),
+                bound: caller.name.is_some().then_some(caller.bound),
+                rating_cap: caller.rating_cap.clone(),
                 ..Account::default()
             },
+            auth: self.gate.as_ref().map(|gate| HandshakeAuth {
+                bearer_only: gate.auth.bearer_only,
+                skew: i64::try_from(gate.auth.skew).unwrap_or(i64::MAX),
+                extra: Map::new(),
+            }),
             features,
             limits: Some(Limits {
                 page_size: Some(i64::try_from(self.limit).unwrap_or(i64::MAX)),

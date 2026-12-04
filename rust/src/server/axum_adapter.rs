@@ -10,6 +10,11 @@
 //! # }
 //! ```
 //!
+//! The address of the caller keys the limits on pairing (SPEC.md § 5.2): serve
+//! with `app.into_make_service_with_connect_info::<SocketAddr>()` for the
+//! server to see it; without it, every caller shares one limit. Behind a proxy,
+//! the address is the proxy's.
+//!
 //! The library and its files are read on tokio's blocking threads, a file in
 //! blocks of 64 KiB as it is sent. TLS is the listener's: say so with
 //! `secure` when it ends in front of this router, so that the answers carry
@@ -20,7 +25,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body as AxumBody, Bytes, to_bytes};
-use axum::extract::{Request as AxumRequest, State};
+use axum::extract::{ConnectInfo, Request as AxumRequest, State};
 use axum::http::{HeaderName, HeaderValue, Response, StatusCode};
 use futures_util::stream;
 
@@ -83,6 +88,10 @@ async fn handle(State(shared): State<Shared>, request: AxumRequest) -> Response<
         Ok(bytes) => bytes.to_vec(),
         Err(_) => vec![0; BODY_LIMIT + 1],
     };
+    let remote = parts
+        .extensions
+        .get::<ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip());
     let request = Request {
         method: parts.method.as_str().to_owned(),
         path: parts.uri.path().to_owned(),
@@ -90,6 +99,7 @@ async fn handle(State(shared): State<Shared>, request: AxumRequest) -> Response<
         headers,
         body,
         secure: shared.secure,
+        remote,
     };
     let server = Arc::clone(&shared.server);
     let Ok(reply) = tokio::task::spawn_blocking(move || server.handle(&request)).await else {

@@ -45,7 +45,7 @@ Client and server libraries for the [Lantern protocol](https://github.com/JigSaw
 | [`python/`](python/README.md) | Python 3.11+ | `lantern-protocol`: the client (sync and async), a server toolkit with Flask and FastAPI adapters, the generator of static libraries, the malicious test server |
 | [`typescript/`](typescript/README.md) | TypeScript | `lantern-protocol`: the client for browsers and Node, with no runtime dependency, and a server toolkit for Node and web Requests (Hono) |
 | [`go/`](go/README.md) | Go 1.25+ | `github.com/JigSawFr/lantern-sdk/go`: being built, family by family: a full client; the server's `library`, `pairing` and `signatures`; and static libraries read and written, with a `lantern-static` command |
-| [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` that reads twelve families (the library with its titles and changes, sections, homebrew, cheats, requests, saves and encrypted saves, pairing, signed requests, administration); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); the server toolkit's first slice (feature `server`: the `library` family, over axum with feature `axum`); DNS-SD, `events`, `peers`, `sync`, `deltas` and the rest of the server follow, in slices |
+| [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` that reads twelve families (the library with its titles and changes, sections, homebrew, cheats, requests, saves and encrypted saves, pairing, signed requests, administration); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); the server toolkit (feature `server`: the `library` family, tokens, pairing and signed requests, DNS-SD, over axum with feature `axum`); `events`, `peers`, `sync`, `deltas` and the rest of the server follow, in slices |
 
 Each folder's README has the details: installing, every call, what is not there yet.
 
@@ -150,8 +150,8 @@ Each family of the specification (SPEC.md § 4.2), read as a client and served (
 | `saves` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | ✓ / – |
 | `cheats` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / – |
 | `requests` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | ✓ / – |
-| `pairing` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / – |
-| `signatures` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / – |
+| `pairing` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
+| `signatures` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
 | `admin` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | ✓ / – |
 | `events` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | ✓ / – |
 | `peers` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | ✓ / – |

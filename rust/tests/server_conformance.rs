@@ -1,16 +1,26 @@
 //! The specification's conformance suite (`spec/conformance/run.py`) against
-//! the demo server, anonymously, over loopback: the whole of it passes, nothing
-//! the server offers is skipped, and the levels reached are [`LEVELS`].
+//! the demo server over loopback, twice: as a library served to everyone, and
+//! as a private one that pairs, with the token and the key of a device the test
+//! pairs and approves (SPEC.md § 5). The whole of it passes, nothing the server
+//! offers is skipped, and the levels reached are [`LEVELS`].
 //!
 //! It needs a Python with `jsonschema` and `referencing`
 //! (`spec/tools/requirements.txt`): `LANTERN_PYTHON` names it, and the test is
 //! skipped without it.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::too_many_lines)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::panic,
+    clippy::assigning_clones,
+    clippy::format_push_string
+)]
 
 mod common;
 
-use std::net::{TcpListener, UdpSocket};
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -18,7 +28,11 @@ use std::sync::Arc;
 use common::demo;
 use lantern_protocol::client::Entropy;
 use lantern_protocol::server::axum_adapter::router;
-use lantern_protocol::server::{Discovery, Options, Server};
+use lantern_protocol::server::mdns::Responder;
+use lantern_protocol::server::{
+    AccountInfo, Auth, Discovery, MemoryAccounts, MemoryTokens, Options, Server,
+};
+use lantern_protocol::signatures::{DeviceKey, new_nonce};
 use regex::Regex;
 
 /// The conformance levels the demo server reaches (SPEC.md § 17): `tools/site_data.py`
@@ -89,6 +103,36 @@ const REQUIRED: &[&str] = &[
     "budget.cold-start",
 ];
 
+/// What the suite checks besides those, on a server that pairs and takes a token.
+const REQUIRED_WITH_TOKEN: &[&str] = &[
+    "handshake.auth",
+    "handshake.account",
+    "auth.unknown-token",
+    "auth.unknown-handshake",
+    "auth.basic-refused",
+    "auth.missing",
+    "auth.tokens",
+    "pairing.offered",
+    "pairing.code",
+    "pairing.verify-complete",
+    "pairing.waiting",
+    "pairing.slow-down",
+    "pairing.unknown",
+    "pairing.key",
+    "pairing.after-slow-down",
+    "pairing.rate-limit",
+    "signatures.unsigned",
+    "signatures.invalid",
+    "signatures.stale",
+    "signatures.replayed",
+    "signatures.digest",
+    "signatures.accept-signature",
+    "caching.private",
+    "discovery.dns-sd",
+    "discovery.reply",
+    "apps.first-page",
+];
+
 struct Counter;
 impl Entropy for Counter {
     fn fill(&self, buffer: &mut [u8]) {
@@ -106,45 +150,60 @@ fn tail(text: &str, lines: usize) -> String {
     all[all.len().saturating_sub(lines)..].join("\n")
 }
 
-#[test]
-fn the_suite_passes_against_the_demo_server() {
-    let Ok(python) = std::env::var("LANTERN_PYTHON") else {
-        eprintln!("LANTERN_PYTHON is not set: no conformance suite to run");
-        return;
-    };
-    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/conformance/run.py");
+fn options() -> Options {
     let mut options = Options::new(demo::UID, "Demo shelf", &Counter);
     options.base = demo::BASE.to_owned();
     options.motd = "A fictional library, for tests.".to_owned();
     options.cors_origins = vec![demo::ORIGIN.to_owned()];
-    let server = Arc::new(
-        Server::new(Arc::new(demo::library(Arc::new(Counter)).unwrap()), options).unwrap(),
-    );
+    options
+}
 
+fn demo_server(options: Options) -> Arc<Server> {
+    Arc::new(Server::new(Arc::new(demo::library(Arc::new(Counter)).unwrap()), options).unwrap())
+}
+
+/// Serves `server` over loopback, with the callers' addresses, and gives the port.
+fn serve(server: &Arc<Server>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port();
-    let app = router(Arc::clone(&server), false);
+    let app = router(Arc::clone(server), false);
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            axum::serve(listener, app).await.unwrap();
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await
+            .unwrap();
         });
     });
+    port
+}
 
+/// Answers LAN discovery on a UDP port of its own, and gives it.
+fn discover(server: &Arc<Server>, port: u16) -> u16 {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let discovery_port = socket.local_addr().unwrap().port();
-    let discovery = Discovery::new(Arc::clone(&server), port);
+    let udp = socket.local_addr().unwrap().port();
+    let discovery = Discovery::new(Arc::clone(server), port);
     std::thread::spawn(move || {
         let _ = discovery.serve(&socket);
     });
+    udp
+}
 
+/// Runs the suite with `args` and checks what it reports: no failure, the
+/// `required` checks passed, the levels reached.
+fn run_suite(args: &[String], port: u16, required: &[&str], levels: &str) {
+    let python = std::env::var("LANTERN_PYTHON").unwrap();
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/conformance/run.py");
     let output = Command::new(python)
         .arg(&suite)
         .arg(format!("http://127.0.0.1:{port}/"))
-        .args(["--origin", demo::ORIGIN, "--discover", "127.0.0.1"])
-        .args(["--discover-port", &discovery_port.to_string()])
+        .args(["--origin", demo::ORIGIN])
+        .args(args)
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -160,7 +219,7 @@ fn the_suite_passes_against_the_demo_server() {
         .captures(&report)
         .unwrap_or_else(|| panic!("no count in:\n{}", tail(&report, 20)));
     assert_eq!(&count[2], "0", "failed checks:\n{}", tail(&report, 60));
-    for id in REQUIRED {
+    for id in required {
         let passed = Regex::new(&format!(r"(?m)^PASS\s+§ \S+\s+{}\s", regex::escape(id))).unwrap();
         assert!(
             passed.is_match(&report),
@@ -172,9 +231,162 @@ fn the_suite_passes_against_the_demo_server() {
                 .join("\n")
         );
     }
-    let levels = Regex::new(r"(?m)^Levels reached \([^)]*\): (.*)$")
+    let reached = Regex::new(r"(?m)^Levels reached \([^)]*\): (.*)$")
         .unwrap()
         .captures(&report)
         .unwrap_or_else(|| panic!("no levels in:\n{}", tail(&report, 14)));
-    assert_eq!(&levels[1], LEVELS, "{}", tail(&report, 14));
+    assert_eq!(&reached[1], levels, "{}", tail(&report, 14));
+}
+
+fn python_available() -> bool {
+    if std::env::var("LANTERN_PYTHON").is_err() {
+        eprintln!("LANTERN_PYTHON is not set: no conformance suite to run");
+        return false;
+    }
+    true
+}
+
+#[test]
+fn the_suite_passes_against_the_demo_server() {
+    if !python_available() {
+        return;
+    }
+    let server = demo_server(options());
+    let port = serve(&server);
+    let udp = discover(&server, port);
+    let args: Vec<String> = [
+        "--discover",
+        "127.0.0.1",
+        "--discover-port",
+        &udp.to_string(),
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    run_suite(&args, port, REQUIRED, LEVELS);
+}
+
+/// One HTTP/1.1 exchange over loopback, for the test to pair a device.
+fn http(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> (u16, Vec<u8>) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    for (name, value) in headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    stream.write_all(head.as_bytes()).unwrap();
+    stream.write_all(b"\r\n").unwrap();
+    stream.write_all(body).unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).unwrap();
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let status = String::from_utf8_lossy(&raw[..split])
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    (status, raw[split + 4..].to_vec())
+}
+
+#[test]
+fn the_suite_passes_with_a_token_and_its_key_on_a_server_that_pairs() {
+    if !python_available() {
+        return;
+    }
+    let accounts = Arc::new(MemoryAccounts::new());
+    accounts.insert(AccountInfo::new("lea", &["library"]));
+    let mut auth = Auth::new(accounts, Arc::new(MemoryTokens::new()), Arc::new(Counter));
+    auth.public = false;
+    let mut options = options();
+    options.auth = Some(auth);
+    let server = demo_server(options);
+    let port = serve(&server);
+    let udp = discover(&server, port);
+
+    // A device pairs with a key; the server's side approves; the device collects its token.
+    let mut seed = [0u8; 32];
+    Counter.fill(&mut seed);
+    let key = DeviceKey::from_seed(seed);
+    let body = serde_json::to_vec(&serde_json::json!({
+        "schema": 1, "device": "Conformance", "scopes": ["library"], "key": key.document()
+    }))
+    .unwrap();
+    let (status, answer) = http(
+        port,
+        "POST",
+        "/api/lantern/v1/pairing",
+        &[("Content-Type".to_owned(), "application/json".to_owned())],
+        &body,
+    );
+    assert_eq!(status, 200);
+    let code: serde_json::Value = serde_json::from_slice(&answer).unwrap();
+    let waiting = server.pairings();
+    assert_eq!(waiting.len(), 1);
+    server
+        .approve_pairing(&waiting[0].id, "lea", None, None)
+        .unwrap();
+    let poll = code["poll"].as_str().unwrap();
+    let created = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let mut nonce = [0u8; 16];
+    Counter.fill(&mut nonce);
+    let signed = key
+        .sign_request(
+            "GET",
+            &format!("http://127.0.0.1:{port}{poll}"),
+            None,
+            &[],
+            created,
+            &new_nonce(nonce),
+        )
+        .unwrap();
+    let (status, answer) = http(
+        port,
+        "GET",
+        poll,
+        &[
+            ("Signature-Input".to_owned(), signed.signature_input),
+            ("Signature".to_owned(), signed.signature),
+        ],
+        &[],
+    );
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&answer));
+    let token: serde_json::Value = serde_json::from_slice(&answer).unwrap();
+    let token = token["token"].as_str().unwrap().to_owned();
+    let seed_file = std::env::temp_dir().join(format!("lantern-rust-seed-{port}"));
+    std::fs::write(&seed_file, key.seed_base64()).unwrap();
+
+    let responder = Responder::for_server(&server, port);
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let dns = socket.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let _ = responder.serve(&socket, Some("127.0.0.1".parse().unwrap()));
+    });
+
+    let args: Vec<String> = [
+        "--token",
+        &token,
+        "--key",
+        seed_file.to_str().unwrap(),
+        "--discover",
+        "127.0.0.1",
+        "--discover-port",
+        &udp.to_string(),
+        "--dns-sd",
+        &format!("127.0.0.1:{dns}"),
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    run_suite(&args, port, REQUIRED_WITH_TOKEN, LEVELS);
+    std::fs::remove_file(seed_file).unwrap();
 }
