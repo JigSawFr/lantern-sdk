@@ -590,7 +590,7 @@ LANTERN_API lantern_status lantern_server_approve_pairing(const lantern_server* 
     {
         if (scopes[i] == nullptr)
             return usage(error, "a scope is NULL");
-        wanted.push_back(scopes[i]);
+        wanted.emplace_back(scopes[i]);
     }
     const auto as_view = [](lantern_str value) {
         return value.data == nullptr ? std::string_view() : std::string_view(value.data, value.size);
