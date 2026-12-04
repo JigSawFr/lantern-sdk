@@ -456,10 +456,15 @@ fn pairings_waiting_are_approved_or_refused_through_the_api() {
     let (first, second) = (start("Kid's Switch"), start("Lost Switch"));
     let listed = r.get("/admin/pairings", &ana).json();
     assert_eq!(listed["total"], 2);
-    let (a, b) = (
-        listed["items"][0]["id"].as_str().unwrap().to_owned(),
-        listed["items"][1]["id"].as_str().unwrap().to_owned(),
-    );
+    // The list has no promised order: `a` is the pairing of the first device.
+    let items = listed["items"].as_array().unwrap();
+    let id_of = |device: &str| {
+        items.iter().find(|i| i["device"] == device).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (a, b) = (id_of("Kid's Switch"), id_of("Lost Switch"));
     assert!(listed["items"][0]["code"].as_str().unwrap().contains('-'));
     let approved = r.post(
         &format!("/admin/pairings/{a}"),
