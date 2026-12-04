@@ -50,28 +50,42 @@ pub fn router(server: Arc<Server>, secure: bool) -> Router {
         .with_state(Shared { server, secure })
 }
 
-fn stream_of(reader: Box<dyn Read + Send>) -> AxumBody {
-    let blocks = stream::unfold(Some(reader), |reader| async move {
-        let mut reader = reader?;
-        let (reader, read) = tokio::task::spawn_blocking(move || {
-            let mut block = vec![0u8; BLOCK];
-            let read = reader.read(&mut block).map(|n| {
-                block.truncate(n);
-                block
-            });
-            (reader, read)
-        })
-        .await
-        .ok()?;
-        match read {
-            Ok(block) if block.is_empty() => None,
-            Ok(block) => Some((
-                Ok::<Bytes, std::io::Error>(Bytes::from(block)),
-                Some(reader),
-            )),
-            Err(error) => Some((Err(error), None)),
+/// Calls what a stream wants called when nobody reads it any more.
+struct Closing(Option<Arc<dyn Fn() + Send + Sync>>);
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        if let Some(close) = self.0.take() {
+            close();
         }
-    });
+    }
+}
+
+fn stream_of(reader: Box<dyn Read + Send>, close: Option<Arc<dyn Fn() + Send + Sync>>) -> AxumBody {
+    let blocks = stream::unfold(
+        (Some(reader), Closing(close)),
+        |(reader, closing)| async move {
+            let mut reader = reader?;
+            let (reader, read) = tokio::task::spawn_blocking(move || {
+                let mut block = vec![0u8; BLOCK];
+                let read = reader.read(&mut block).map(|n| {
+                    block.truncate(n);
+                    block
+                });
+                (reader, read)
+            })
+            .await
+            .ok()?;
+            match read {
+                Ok(block) if block.is_empty() => None,
+                Ok(block) => Some((
+                    Ok::<Bytes, std::io::Error>(Bytes::from(block)),
+                    (Some(reader), closing),
+                )),
+                Err(error) => Some((Err(error), (None, closing))),
+            }
+        },
+    );
     AxumBody::from_stream(blocks)
 }
 
@@ -112,7 +126,8 @@ async fn handle(State(shared): State<Shared>, request: AxumRequest) -> Response<
     let mut response = Response::new(match reply.body {
         Body::Empty => AxumBody::empty(),
         Body::Bytes(bytes) => AxumBody::from(bytes),
-        Body::Reader { reader, .. } => stream_of(reader),
+        Body::Reader { reader, .. } => stream_of(reader, None),
+        Body::Stream { reader, close } => stream_of(reader, Some(close)),
     });
     *response.status_mut() =
         StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);

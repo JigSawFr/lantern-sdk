@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::events::{ChangeListener, LibraryChange};
 use super::problem::{LibraryError, Problem};
 use super::time::format_rfc3339;
 use sha2::{Digest, Sha256};
@@ -271,6 +272,16 @@ pub trait Library: Send + Sync {
         None
     }
 
+    /// Told of the server's wish to know the library's changes (the events of SPEC.md § 18.2):
+    /// the server calls it once, at its start, with a function the library calls at each change,
+    /// with the position of its journal after it (0 without a journal). The function does not
+    /// call back into the library: call it after the change, or while holding the library's own
+    /// lock. A library that does not call it tells the server with
+    /// [`Server::library_changed`](super::Server::library_changed).
+    fn on_change(&self, listen: ChangeListener) {
+        let _ = listen;
+    }
+
     /// Whether clients may write cheat sets (scope `cheats.write`, SPEC.md
     /// § 10): then [`Library::write_cheat`] and [`Library::delete_cheat`] are
     /// the library's to implement. A server that does not pair never takes them.
@@ -353,6 +364,7 @@ struct State {
     journal: Vec<Entry>,
     position: u64,
     floor: u64,
+    listeners: Vec<ChangeListener>,
 }
 
 impl State {
@@ -370,6 +382,14 @@ impl State {
                 self.floor = last.position;
             }
             self.journal.drain(..dropped);
+        }
+    }
+
+    /// Tells the listeners of a change, with the journal's position after it. The library's
+    /// lock is held: a listener does not call back into the library.
+    fn announce(&self, change: &LibraryChange) {
+        for listen in &self.listeners {
+            listen(self.position, vec![change.clone()]);
         }
     }
 
@@ -507,6 +527,7 @@ impl MemoryLibrary {
         state.record(Change::Added, app.id.clone(), &app.platform);
         state.apps.push(app.clone());
         state.files.insert(file_id, file);
+        state.announce(&LibraryChange::new("apps", &app.platform).title(&app.title_id));
         Ok(app)
     }
 
@@ -538,6 +559,7 @@ impl MemoryLibrary {
             let file_id = app.file.rsplit('/').next().unwrap_or("").to_owned();
             state.files.remove(&file_id);
             state.record(Change::Removed, app.id.clone(), &app.platform);
+            state.announce(&LibraryChange::new("apps", &app.platform).title(&app.title_id));
         }
     }
 
@@ -583,6 +605,7 @@ impl MemoryLibrary {
             (title.platform.clone(), title.title_id.clone()),
             title.clone(),
         );
+        state.announce(&LibraryChange::new("titles", &title.platform).title(&title.title_id));
         Ok(title)
     }
 
@@ -595,6 +618,7 @@ impl MemoryLibrary {
                 .is_some()
         {
             state.record(Change::Title, format!("{platform}/{title_id}"), platform);
+            state.announce(&LibraryChange::new("titles", platform).title(title_id));
         }
     }
 
@@ -674,6 +698,9 @@ impl MemoryLibrary {
             }
         }
         state.files.extend(stored);
+        state.announce(
+            &LibraryChange::new("homebrew", &entry.platform).rated(entry.ratings.clone()),
+        );
         Ok(entry)
     }
 
@@ -686,6 +713,7 @@ impl MemoryLibrary {
                 let file = package.file.rsplit('/').next().unwrap_or("");
                 state.files.remove(file);
             }
+            state.announce(&LibraryChange::new("homebrew", platform).rated(old.ratings.clone()));
         }
     }
 
@@ -734,6 +762,7 @@ impl MemoryLibrary {
         let mut state = self.write()?;
         state.cheats.insert(set.id.clone(), set.clone());
         state.cheat_files.insert(set.id.clone(), file);
+        state.announce(&LibraryChange::new("cheats", &set.platform).title(&set.title_id));
         Ok(set)
     }
 
@@ -948,6 +977,12 @@ impl Library for MemoryLibrary {
         Some(self)
     }
 
+    fn on_change(&self, listen: ChangeListener) {
+        if let Ok(mut state) = self.state.write() {
+            state.listeners.push(listen);
+        }
+    }
+
     fn writes_cheats(&self) -> bool {
         true
     }
@@ -969,7 +1004,11 @@ impl Library for MemoryLibrary {
             .write()
             .map_err(|_| LibraryError::Other("the library's lock is poisoned".into()))?;
         state.cheat_files.remove(id);
-        Ok(state.cheats.remove(id).is_some())
+        let gone = state.cheats.remove(id);
+        if let Some(set) = &gone {
+            state.announce(&LibraryChange::new("cheats", &set.platform).title(&set.title_id));
+        }
+        Ok(gone.is_some())
     }
 }
 

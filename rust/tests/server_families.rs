@@ -906,7 +906,8 @@ impl Transport for InMemory {
                 lantern_protocol::server::Body::Bytes(bytes) => {
                     Box::new(std::io::Cursor::new(bytes))
                 }
-                lantern_protocol::server::Body::Reader { reader, .. } => reader,
+                lantern_protocol::server::Body::Reader { reader, .. }
+                | lantern_protocol::server::Body::Stream { reader, .. } => reader,
             },
         })
     }

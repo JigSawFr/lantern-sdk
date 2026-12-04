@@ -212,6 +212,15 @@ impl Cursors {
     }
 }
 
+/// What an event id holds: the journal's epoch and position, and the events' epoch and the
+/// last event (a plain `changes` token holds the last two).
+pub(crate) struct EventToken {
+    pub(crate) epoch: String,
+    pub(crate) position: u64,
+    pub(crate) events: Option<String>,
+    pub(crate) last: Option<u64>,
+}
+
 /// The `since` tokens of the change routes (SPEC.md § 6.4, § 7.3): a position
 /// in the journal of an epoch, sealed so that the server reads back only what
 /// it gave. The same position gives the same token.
@@ -228,6 +237,36 @@ impl Since {
     /// apps, `t` for titles): a token of one kind is not read as another's.
     pub(crate) fn give(&self, kind: &str, epoch: &str, position: u64) -> String {
         self.sealer.seal(kind, &json!({"e": epoch, "n": position}))
+    }
+
+    /// The token that is an event's id (SPEC.md § 18.1, L-18.1-1): a token of `changes` (the
+    /// position of the journal of `epoch`) that also holds the epoch of the events and the
+    /// event's sequence number.
+    pub(crate) fn give_event(&self, epoch: &str, position: u64, events: &str, last: u64) -> String {
+        self.sealer.seal(
+            "s",
+            &json!({"e": epoch, "n": position, "v": events, "m": last}),
+        )
+    }
+
+    /// What an event id holds: 400 when the server never gave it.
+    pub(crate) fn open_event(&self, token: &str) -> Result<EventToken, Problem> {
+        let unknown = || Problem::bad_request("Unknown event id: one this server never gave.");
+        let raw = self.sealer.open("s", token).ok_or_else(unknown)?;
+        let payload: Value = serde_json::from_slice(&raw).map_err(|_| unknown())?;
+        Ok(EventToken {
+            epoch: payload
+                .get("e")
+                .and_then(Value::as_str)
+                .ok_or_else(unknown)?
+                .to_owned(),
+            position: payload
+                .get("n")
+                .and_then(Value::as_u64)
+                .ok_or_else(unknown)?,
+            events: payload.get("v").and_then(Value::as_str).map(str::to_owned),
+            last: payload.get("m").and_then(Value::as_u64),
+        })
     }
 
     /// The token of an approval form (SPEC.md § 5.2): it names the pairing and

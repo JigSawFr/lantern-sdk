@@ -266,7 +266,21 @@ README says what is there.
     SPEC.md § 11): the table of states, and a request done when its title
     arrives in the library.
 
-Not done yet in the server: `events`, `peers`, `sync`, `deltas`, IPv6 for
+  - **Events** (`Options::events`, `EventOptions`; SPEC.md § 18): the stream
+    at `<base>/v1/events` (`Body::Stream`: a reader that waits, read by a
+    thread of its own, which `axum_adapter` does; `retry`, `ready`, `id`s that
+    are tokens of `changes`, `Last-Event-ID` or `?since=`, a heartbeat, an end
+    at the lifetime or when the token is revoked or the account frozen) and
+    the long poll (`changes?since=&wait=`). `library` events come from the
+    library (`Library::on_change`, which `MemoryLibrary` calls; a library that
+    does not calls `Server::library_changed`), `request`, `save` and
+    `pairing` events from the server itself, each told only to the callers
+    that may see it (scope, account, platform, rating cap).
+    `Server::shutdown` tells the streams and ends them. A client that is gone
+    frees its slot at once (`Body::Stream::close`). `sync` events follow
+    with `sync`.
+
+Not done yet in the server: `peers`, `sync`, `deltas`, IPv6 for
 DNS-SD, and the generator of static libraries, a slice at a time as in the
 other languages. The table of families in the repository's README says where
 each stands.

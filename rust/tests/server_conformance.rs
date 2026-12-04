@@ -30,8 +30,8 @@ use lantern_protocol::client::Entropy;
 use lantern_protocol::server::axum_adapter::router;
 use lantern_protocol::server::mdns::Responder;
 use lantern_protocol::server::{
-    AccountInfo, Auth, Discovery, MemoryAccounts, MemoryRequests, MemorySaves, MemoryTokens,
-    Options, SaveOptions, Server,
+    AccountInfo, Auth, Discovery, EventOptions, MemoryAccounts, MemoryRequests, MemorySaves,
+    MemoryTokens, Options, SaveOptions, Server,
 };
 use lantern_protocol::signatures::{DeviceKey, new_nonce};
 use regex::Regex;
@@ -40,7 +40,7 @@ use regex::Regex;
 /// token that may use saves, requests and the administration: `tools/site_data.py` reads
 /// them from here for the site. Anonymously, it reaches [`ANONYMOUS_LEVELS`].
 #[rustfmt::skip]
-const LEVELS: &str = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves";
+const LEVELS: &str = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +encrypted_saves";
 
 /// The levels reached without a token.
 const ANONYMOUS_LEVELS: &str = "Lantern Core +titles +homebrew +cheats";
@@ -363,6 +363,7 @@ fn the_suite_passes_with_a_token_and_its_key_on_a_server_that_pairs() {
     options.auth = Some(auth);
     options.saves = Some(SaveOptions::new(Arc::new(MemorySaves::new())));
     options.requests = Some(Arc::new(MemoryRequests::new()));
+    options.events = Some(EventOptions::new(&Counter));
     let server = demo_server(options);
     let port = serve(&server);
     let udp = discover(&server, port);
