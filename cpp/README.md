@@ -194,7 +194,8 @@ library's **changes, sections, titles, homebrew and cheat sets**, the
   a client does over a static library;
 - the files (§ 6.6): `Range`, `If-Range`, 206, 416 with `Content-Range`,
   `Repr-Digest` of the whole file on every answer, HEAD, a strong ETag; a
-  file is read piece by piece through a `FileReader`, never held whole;
+  file is read piece by piece through a `FileReader`, never held whole; the
+  strong ETag answers `If-None-Match` (or `*`) with 304, before any `Range`;
 - `ETag` and `If-None-Match` (304), `Vary` and `Cache-Control` (§ 14),
   errors as `application/problem+json` (§ 12), request documents read with
   the `schema` rule (§ 3.2), I-JSON and § 13's bounds (§ 2.3), a parameter
@@ -248,7 +249,8 @@ offer none, so that a library written for the first slice keeps working:
   without `since`, `GET <base>/v1/changes` gives no app and the token of now;
   a token the server never gave is a `400`, one of another epoch or older than
   the journal a `410`. `GET <base>/v1/titles/changes` follows the same rules,
-  with `more` for a journal that gives part of them; without a journal, it
+  with `more` for a journal that gives part of them (`TitleDelta::more`, and `through`, the position
+  its token goes on from; `MemoryLibrary::limit_title_changes()`); without a journal, it
   gives a token that no one can use (`410`). With the events, `wait` makes it
   a long poll (see **Events** below).
 - **Sections** (§ 6.5): `offers_sections()` and `sections(languages)`; the
@@ -458,7 +460,9 @@ grant (`make_grant()` in `peers.hpp`, `<payload>.<signature>`) for an app or a h
 package the caller may read (its platform, its rating cap), and `404` for any other file,
 upper case hex included; the answer is `no-store`. Keep the seed for grants alone. The
 peers themselves (§ 19.4, `PeerGate`) are consoles, and mirrors (§ 19.2) are the library's
-`mirrors` members: neither is a server's route.
+`mirrors` members: neither is a server's route. The demo server runs a mirror of its own (a second
+server of the same files, with no token, on another port) for the android app, and the conformance
+run reads it (`--fetch-mirrors`).
 
 **Deltas** (§ 22; `options.deltas`). The server's side of the family is the **chunk index**:
 `MemoryLibrary::offer_deltas({.chunker_size, .min_file_size})` (call it before adding) gives
@@ -519,7 +523,7 @@ and deleted), +requests, +admin (accounts, pairings approved with a rating cap
 that hides what is above it, devices revoked, an invitation redeemed, requests
 decided, an account deleted), +events (the stream and its resuming, the
 heartbeat, the streams a token holds, a revoked device's stream ended, the
-long poll), +peers (the grant key, grants that verify; the checks of a peer program
+long poll), +peers (the grant key, grants that verify, the mirrors announced and their bytes; the checks of a peer program
 need `--peer` and are left out), +sync (the overview, the merge rule, a date far ahead,
 If-Match, another generation, another device's item, malformed items), +deltas (the demo's two updates of one game carry chunk indexes: their bytes, their cut
 again, the route, a newer version put together from the older) and +encrypted_saves (except without it, where a backup with an

@@ -347,6 +347,64 @@ fn a_long_answer_is_gzipped_with_an_etag_of_its_own() {
     assert_eq!(refused.headers.get("Content-Encoding"), None);
 }
 
+fn decoded(coding: &str, bytes: &[u8]) -> String {
+    use std::io::Read;
+    let mut text = String::new();
+    match coding {
+        "gzip" => flate2::read::GzDecoder::new(bytes).read_to_string(&mut text),
+        "zstd" => ruzstd::decoding::StreamingDecoder::new(bytes)
+            .unwrap()
+            .read_to_string(&mut text),
+        _ => brotli::Decompressor::new(bytes, 4096).read_to_string(&mut text),
+    }
+    .unwrap();
+    text
+}
+
+#[test]
+fn a_long_answer_is_sent_in_the_coding_the_client_weighs_most() {
+    let s = server();
+    let plain = get(&s, "/api/lantern/v1/apps", &[]);
+    let plain_text = String::from_utf8(plain.into_bytes().unwrap()).unwrap();
+    for (header, coding) in [
+        ("br", "br"),
+        ("zstd", "zstd"),
+        ("gzip", "gzip"),
+        ("gzip, deflate, br, zstd", "br"),
+        ("gzip;q=0.9, zstd;q=0.8, br;q=0.1", "gzip"),
+        ("gzip;q=0.5, zstd", "zstd"),
+        ("br;q=0, zstd;q=0, *;q=0.5", "gzip"),
+        ("br;q=0, *", "zstd"),
+        ("*", "br"),
+    ] {
+        let reply = get(&s, "/api/lantern/v1/apps", &[("Accept-Encoding", header)]);
+        assert_eq!(
+            reply.headers.get("Content-Encoding"),
+            Some(coding),
+            "{header}"
+        );
+        assert!(
+            reply
+                .headers
+                .get("ETag")
+                .unwrap()
+                .ends_with(&format!("-{coding}\""))
+        );
+        let bytes = reply.into_bytes().unwrap();
+        assert_eq!(decoded(coding, &bytes), plain_text, "{header}");
+    }
+    // Nothing taken: JSON as it is, whatever else is listed.
+    for header in [
+        "identity",
+        "deflate",
+        "br;q=0, zstd;q=0, gzip;q=0",
+        "br;q=0, *;q=0",
+    ] {
+        let reply = get(&s, "/api/lantern/v1/apps", &[("Accept-Encoding", header)]);
+        assert_eq!(reply.headers.get("Content-Encoding"), None, "{header}");
+    }
+}
+
 fn file_of(s: &Server, name: &str, kind: &str, code: i64) -> (String, i64, String) {
     let page = json_of(get(s, "/api/lantern/v1/apps?platform=switch", &[]));
     let app = page["items"]

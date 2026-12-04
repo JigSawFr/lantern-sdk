@@ -73,7 +73,7 @@ import type {
   Upload,
 } from "../generated/models.ts";
 import * as models from "../generated/models.ts";
-import { JSON_TYPE, mediaType, origin, PLATFORM_HEADER, plainHttpAllowed, quote } from "../http.ts";
+import { JSON_TYPE, mediaType, origin, PLATFORM_HEADER, plainHttpAllowed, quote, splitZone } from "../http.ts";
 import { CHEAT_SET, JSON_DOCUMENT, loadJson, NOTE, PROFILE, printable, TITLES_AT_ONCE } from "../limits.ts";
 import type { Check } from "../model.ts";
 import { blobUrl, GRANT_HEADER, type GrantPayload, grantKey, type Peer, usableMirrors, verifyGrant } from "../peers.ts";
@@ -343,6 +343,8 @@ export function whatFits(apps: Iterable<App>, free: number): [App[], App[]] {
 
 export class LanternClient {
   readonly root: string;
+  /** The zone of a link-local address the server was given with (`[fe80::1%25eth0]`), which `root` cannot hold. */
+  readonly zone: string | undefined;
   /** Whether the platform goes in the query (Annex A.7), not in a header. */
   readonly platformInQuery: boolean;
   readonly userAgent: string;
@@ -370,7 +372,9 @@ export class LanternClient {
   #key: DeviceKey | undefined;
 
   constructor(url: string, options: ClientOptions = {}) {
-    const full = url.includes("://") ? url : `https://${url}`;
+    const { url: bare, zone } = splitZone(url.includes("://") ? url : `https://${url}`);
+    const full = bare;
+    this.zone = zone;
     if (!plainHttpAllowed(full))
       throw new InsecureTransport(`${full}: plain HTTP is allowed only to a loopback address (SPEC.md § 2)`);
     if (options.token !== undefined && options.credentials !== undefined)
@@ -414,6 +418,13 @@ export class LanternClient {
       });
     } else this.transport = options.transportFactory?.({ verify: true }) ?? new FetchTransport();
     this.#elsewhere = options.elsewhere ?? (() => new FetchTransport());
+    if (zone !== undefined) {
+      if (this.transport.useZone === undefined)
+        throw new Unsupported(
+          `${url}: an address with a zone needs a transport that can connect to one: NodeTransport (lantern-protocol/node)`,
+        );
+      this.transport.useZone(parsed.hostname, zone);
+    }
     const credentials = options.token !== undefined ? new BearerToken(options.token) : options.credentials;
     this.pipeline = new Pipeline(origin(full), credentials, options.signer);
     if (options.key !== undefined) this.setToken(options.token, options.key);
@@ -475,6 +486,13 @@ export class LanternClient {
   }
 
   // Plumbing.
+
+  /** The server's address as a record keeps it: its root, with its zone (RFC 6874) when it has one. */
+  serverUrl(): string {
+    if (this.zone === undefined) return `${this.root}/`;
+    const close = this.root.indexOf("]"); // the end of the IPv6 host, the one place the zone goes
+    return `${this.root.slice(0, close)}%25${this.zone}${this.root.slice(close)}/`;
+  }
 
   /** An absolute URL for a path or URL a document gave (`file`, `poll`…), on the server's origin unless it names another. */
   url(path: string): string {
@@ -1045,7 +1063,7 @@ export class LanternClient {
         const hello = await this.handshake();
         const record: ServerRecord = {
           uid: hello.uid,
-          url: `${this.root}/`,
+          url: this.serverUrl(),
           token: token.token,
           name: hello.name,
           scopes: [...token.scopes],

@@ -1,5 +1,5 @@
 //! How the server writes an answer: a document with its `ETag`, compressed
-//! when the client takes gzip (SPEC.md § 2.1, § 14), the query and the
+//! with br, zstd or gzip when the client takes one (SPEC.md § 2.1, § 14), the query and the
 //! platform it names (SPEC.md § 2.4, § 4.3), an error.
 
 use std::collections::HashMap;
@@ -32,9 +32,68 @@ pub(crate) fn set_caching(headers: &mut Headers, request: &Request) {
     );
 }
 
-/// Whether `Accept-Encoding` takes gzip (SPEC.md § 2.1). zstd and br are not
-/// offered here: a client that asks for them alone gets JSON as it is.
-fn accepts_gzip(header: &str) -> bool {
+/// A content coding the server writes (SPEC.md § 2.1), in the order it prefers
+/// when the client weighs them alike: br, then zstd, then gzip.
+#[derive(Clone, Copy)]
+enum Coding {
+    Brotli,
+    Zstd,
+    Gzip,
+}
+
+impl Coding {
+    const PREFERRED: [Self; 3] = [Self::Brotli, Self::Zstd, Self::Gzip];
+
+    /// The coding's name in `Accept-Encoding` and `Content-Encoding`.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Brotli => "br",
+            Self::Zstd => "zstd",
+            Self::Gzip => "gzip",
+        }
+    }
+
+    /// Compresses `body`; `None` if the encoder fails.
+    fn compress(self, body: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            Self::Gzip => {
+                let mut encoder = GzEncoder::new(Vec::new(), Compression::new(6));
+                encoder.write_all(body).ok()?;
+                encoder.finish().ok()
+            }
+            Self::Zstd => Some(ruzstd::encoding::compress_to_vec(
+                body,
+                ruzstd::encoding::CompressionLevel::Fastest,
+            )),
+            Self::Brotli => {
+                let mut out = Vec::new();
+                {
+                    let mut encoder = brotli::CompressorWriter::new(
+                        &mut out,
+                        BROTLI_BUFFER,
+                        BROTLI_QUALITY,
+                        BROTLI_WINDOW,
+                    );
+                    encoder.write_all(body).ok()?;
+                    encoder.flush().ok()?;
+                }
+                Some(out)
+            }
+        }
+    }
+}
+
+/// Brotli: quality 4 (JSON gains little from more, and it costs a request's
+/// time), a 4 MiB window, a 4 KiB write buffer.
+const BROTLI_QUALITY: u32 = 4;
+const BROTLI_WINDOW: u32 = 22;
+const BROTLI_BUFFER: usize = 4096;
+
+/// The coding `Accept-Encoding` asks for (SPEC.md § 2.1): the one with the
+/// highest weight, `*` standing for the codings not named; a tie goes to br,
+/// then zstd, then gzip. `None` when the client takes none of them, and JSON
+/// is sent as it is.
+fn choose_coding(header: &str) -> Option<Coding> {
     let mut accepted: HashMap<String, f64> = HashMap::new();
     for part in header.split(',') {
         let (name, params) = part.trim().split_once(';').unwrap_or((part.trim(), ""));
@@ -52,12 +111,18 @@ fn accepts_gzip(header: &str) -> bool {
         }
         accepted.insert(name, q);
     }
-    let q = accepted
-        .get("gzip")
-        .or_else(|| accepted.get("*"))
-        .copied()
-        .unwrap_or(0.0);
-    q > 0.0
+    let mut best: Option<(Coding, f64)> = None;
+    for coding in Coding::PREFERRED {
+        let q = accepted
+            .get(coding.name())
+            .or_else(|| accepted.get("*"))
+            .copied()
+            .unwrap_or(0.0);
+        if q > 0.0 && best.is_none_or(|(_, top)| q > top) {
+            best = Some((coding, q));
+        }
+    }
+    best.map(|(coding, _)| coding)
 }
 
 /// `If-None-Match` as HTTP says (SPEC.md § 14): `*`, or a tag compared weakly.
@@ -70,8 +135,8 @@ fn etag_matches(header: &str, etag: &str) -> bool {
 }
 
 /// An answer with a document: a strong `ETag` on a 200 to GET or HEAD, 304 for
-/// an `If-None-Match` that holds it (SPEC.md § 14), compressed with gzip as
-/// `Accept-Encoding` asks, with an `ETag` of its own (SPEC.md § 2.1). A
+/// an `If-None-Match` that holds it (SPEC.md § 14), compressed as
+/// `Accept-Encoding` asks (br, zstd or gzip), with an `ETag` of its own (SPEC.md § 2.1). A
 /// document is written as I-JSON: UTF-8, no byte order mark.
 pub(crate) fn json_reply<T: Serialize>(
     request: &Request,
@@ -88,13 +153,12 @@ pub(crate) fn json_reply<T: Serialize>(
     headers.set("Content-Type", "application/json");
     let mut tag: String = to_hex(&Sha256::digest(&body)).chars().take(32).collect();
     if body.len() >= COMPRESS_FROM
-        && accepts_gzip(request.headers.get("Accept-Encoding").unwrap_or(""))
+        && let Some(coding) = choose_coding(request.headers.get("Accept-Encoding").unwrap_or(""))
     {
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::new(6));
-        encoder.write_all(&body).map_err(|_| Problem::internal())?;
-        body = encoder.finish().map_err(|_| Problem::internal())?;
-        headers.set("Content-Encoding", "gzip");
-        tag.push_str("-gzip");
+        body = coding.compress(&body).ok_or_else(Problem::internal)?;
+        headers.set("Content-Encoding", coding.name());
+        tag.push('-');
+        tag.push_str(coding.name());
     }
     let head = request.method == "HEAD";
     if status == 200 && (request.method == "GET" || head) {

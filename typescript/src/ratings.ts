@@ -32,6 +32,21 @@ export function capAge(cap: RatingCap): number | undefined {
   return undefined;
 }
 
+/**
+ * The one cap that holds both `a` and `b` (a token's and its account's): the lower age, and `hide` for the
+ * unrated when either hides them. A cap the table cannot read hides everything rated (see `hidden`), so it is
+ * the stricter; between equal ages `a` stays. Undefined is no cap.
+ */
+export function stricter(a: RatingCap | undefined, b: RatingCap | undefined): RatingCap | undefined {
+  if (a === undefined || b === undefined) return a ?? b;
+  const ageA = capAge(a);
+  const ageB = capAge(b);
+  let chosen = ageA === undefined || (ageB !== undefined && ageA <= ageB) ? a : b;
+  if ((a.unrated === "hide" || b.unrated === "hide") && chosen.unrated !== "hide")
+    chosen = { ...chosen, unrated: "hide" };
+  return chosen;
+}
+
 function highest(ages: (number | undefined)[]): number | undefined {
   const known = ages.filter((a): a is number => a !== undefined);
   return known.length > 0 ? Math.max(...known) : undefined;

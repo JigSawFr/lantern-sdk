@@ -102,7 +102,7 @@ func (s *Server) handleHomebrewEntry(w http.ResponseWriter, r *http.Request) *Pr
 	if p != nil {
 		return p
 	}
-	id, _ := r.Context().Value(argKey{}).(string)
+	id := argsOf(r)[0]
 	if !lantern.IsHomebrewID(id) {
 		return NotFound("No such homebrew.")
 	}

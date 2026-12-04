@@ -165,7 +165,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) *Problem {
 	if p != nil {
 		return p
 	}
-	id, _ := r.Context().Value(argKey{}).(string)
+	id := argsOf(r)[0]
 	all, err := s.titleSource().Titles(r.Context(), languagesOf(r))
 	if err != nil {
 		return s.fail(r, err)
@@ -241,7 +241,7 @@ func (s *Server) handleTitleChanges(w http.ResponseWriter, r *http.Request) *Pro
 // handleMedia is GET <base>/v1/media/{name}: an image of a title on this origin, content-addressed (SPEC.md § 7.1,
 // L-7.1-2), hidden like the titles that show it.
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) *Problem {
-	name, _ := r.Context().Value(argKey{}).(string)
+	name := argsOf(r)[0]
 	source, ok := s.lib.(MediaSource)
 	if !ok {
 		return NotFound("No such image.")

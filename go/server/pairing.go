@@ -107,10 +107,12 @@ type Pairing struct {
 	// Device is the device's name, and Scopes what it asks for.
 	Device string
 	Scopes []string
-	// Bound reports whether the device sent a key.
-	Bound   bool
-	Created time.Time
-	Expires time.Time
+	// Bound reports whether the device sent a key, and Fingerprint is that key's short fingerprint (SPEC.md § 5.3),
+	// empty without one.
+	Bound       bool
+	Fingerprint string
+	Created     time.Time
+	Expires     time.Time
 }
 
 // ApproveOptions say what a user approved of a pairing.
@@ -120,6 +122,8 @@ type ApproveOptions struct {
 	Scopes []string
 	// RatingCap is the cap the token carries (SPEC.md § 5.6): the device never sets it.
 	RatingCap *lantern.RatingCap
+	// Invitation is the id of the invitation that approved it (SPEC.md § 5.5).
+	Invitation string
 }
 
 type entry struct {
@@ -133,6 +137,7 @@ type entry struct {
 	user     string
 	granted  []string
 	cap      *lantern.RatingCap
+	invited  string // the invitation's id
 }
 
 // PairingDesk holds the pairings that wait, and gives the tokens of those approved. The server makes
@@ -194,7 +199,7 @@ func (d *PairingDesk) start(device string, scopes []string, key []byte) (*entry,
 	}
 	e := &entry{
 		Pairing: Pairing{ID: randomText("pr_", 9), Code: code, Device: device, Scopes: scopes, Bound: key != nil,
-			Created: now.UTC(), Expires: now.Add(time.Duration(d.expires) * time.Second).UTC()},
+			Fingerprint: keyFingerprint(key), Created: now.UTC(), Expires: now.Add(time.Duration(d.expires) * time.Second).UTC()},
 		poll: randomText("p_", 24), // 192 bits: whoever has it collects the token
 		key:  key, until: now.Add(time.Duration(d.expires) * time.Second), interval: d.interval, state: "pending",
 	}
@@ -247,6 +252,15 @@ func (d *PairingDesk) Waiting() []Pairing {
 // The token is made when the device polls, and given once: the desk never holds one. Approval is the
 // server's alone, through its own page or its administration (L-5.2-2): never through the device.
 func (d *PairingDesk) Approve(ctx context.Context, typed, user string, opts ApproveOptions) ([]string, error) {
+	return d.approve(ctx, func() *entry { return d.byCode(typed) }, user, opts)
+}
+
+// ApproveID is Approve for the pairing of this id, as the administration API names it (SPEC.md § 5.7).
+func (d *PairingDesk) ApproveID(ctx context.Context, id, user string, opts ApproveOptions) ([]string, error) {
+	return d.approve(ctx, func() *entry { return d.byID(id) }, user, opts)
+}
+
+func (d *PairingDesk) approve(ctx context.Context, find func() *entry, user string, opts ApproveOptions) ([]string, error) {
 	account, err := d.accounts.User(ctx, user)
 	if err != nil {
 		return nil, err
@@ -257,25 +271,62 @@ func (d *PairingDesk) Approve(ctx context.Context, typed, user string, opts Appr
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.purge(d.now())
-	e := d.byCode(typed)
+	e := find()
 	if e == nil {
 		return nil, ErrNoPairing
 	}
+	return d.approveEntry(e, account, opts), nil
+}
+
+// approveEntry approves e for account, with the scopes it asked for (or those of opts among them) that the
+// account holds. Called under the desk's lock.
+func (d *PairingDesk) approveEntry(e *entry, account *User, opts ApproveOptions) []string {
 	wanted := e.Scopes
 	if opts.Scopes != nil {
 		wanted = slices.DeleteFunc(slices.Clone(wanted), func(s string) bool { return !slices.Contains(opts.Scopes, s) })
 	}
 	granted := slices.DeleteFunc(slices.Clone(wanted), func(s string) bool { return !slices.Contains(account.Scopes, s) })
-	e.state, e.user, e.granted, e.cap = "approved", user, granted, opts.RatingCap
-	return slices.Clone(granted), nil
+	e.state, e.user, e.granted, e.cap, e.invited = "approved", account.Name, granted, opts.RatingCap, opts.Invitation
+	return slices.Clone(granted)
+}
+
+// startInvited is a pairing approved at once by an invitation (SPEC.md § 5.5): its device collects its token at
+// its first poll.
+func (d *PairingDesk) startInvited(device string, scopes []string, key []byte, account *User, inv *Invitation) (*entry, *Problem) {
+	e, p := d.start(device, scopes, key)
+	if p != nil {
+		return nil, p
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.approveEntry(e, account, ApproveOptions{Scopes: inv.Scopes, RatingCap: inv.RatingCap, Invitation: inv.ID})
+	return e, nil
+}
+
+func (d *PairingDesk) byID(id string) *entry {
+	for _, e := range d.pending {
+		if e.state == "pending" && e.ID == id {
+			return e
+		}
+	}
+	return nil
 }
 
 // Refuse refuses the pairing with this code: its device is told 410 at its next poll.
 func (d *PairingDesk) Refuse(typed string) error {
+	return d.refuse(func() *entry { return d.byCode(typed) })
+}
+
+// RefuseID is Refuse for the pairing of this id (SPEC.md § 5.7).
+func (d *PairingDesk) RefuseID(id string) error {
+	return d.refuse(func() *entry { return d.byID(id) })
+}
+
+func (d *PairingDesk) refuse(find func() *entry) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.purge(d.now())
-	e := d.byCode(typed)
+	e := find()
 	if e == nil {
 		return ErrNoPairing
 	}
@@ -283,7 +334,8 @@ func (d *PairingDesk) Refuse(typed string) error {
 	return nil
 }
 
-// ForgetUser drops the pairings approved for an account that is deleted and not yet collected.
+// ForgetUser drops the pairings approved for an account that is deleted and not yet collected: their devices
+// are told 410 at their next poll (SPEC.md § 5.7, L-5.7-7).
 func (d *PairingDesk) ForgetUser(user string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -331,7 +383,7 @@ func (d *PairingDesk) poll(ctx context.Context, poll string) (*lantern.PairingTo
 		return nil, nil, nil
 	}
 	token, device, err := d.accounts.Issue(ctx, e.user, e.Device, e.granted,
-		IssueOptions{Key: e.key, RatingCap: e.cap, Lifetime: d.lifetime})
+		IssueOptions{Key: e.key, RatingCap: e.cap, Lifetime: d.lifetime, Invitation: e.invited})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -421,20 +473,43 @@ func (s *Server) handlePairStart(w http.ResponseWriter, r *http.Request) *Proble
 	if wait := s.pairLimit.hit(addr, now); wait > 0 {
 		return slowDown(wait, "Too many pairing requests from this address.")
 	}
-	if req.Invitation != nil { // invitations are the family `admin`'s: this server holds none
+	var inv *Invitation
+	if req.Invitation != nil { // a device with an invitation is approved at once (SPEC.md § 5.5)
 		if wait := s.attempts.wait(addr, now); wait > 0 {
 			return slowDown(wait, "Too many attempts at invitations from this address.")
 		}
-		s.attempts.record(addr, now)
-		p := Gone("This invitation is unknown, expired, revoked or used up.")
-		p.Title = "Invitation gone"
-		return p
+		admin, _ := s.accounts.(AccountAdmin)
+		if admin != nil {
+			found, err := admin.Redeem(r.Context(), *req.Invitation)
+			if err != nil {
+				return s.fail(r, err)
+			}
+			inv = found
+		}
+		if inv == nil {
+			s.attempts.record(addr, now)
+			p := Gone("This invitation is unknown, expired, revoked or used up.")
+			p.Title = "Invitation gone"
+			return p
+		}
 	}
 	verify, p := s.verifyURL(r)
 	if p != nil {
 		return p
 	}
-	e, p := s.desk.start(device, scopes, key)
+	var e *entry
+	if inv != nil {
+		account, err := s.accounts.User(r.Context(), inv.User)
+		if err != nil {
+			return s.fail(r, err)
+		}
+		if account == nil {
+			return Gone("This invitation is unknown, expired, revoked or used up.")
+		}
+		e, p = s.desk.startInvited(device, scopes, key, account, inv)
+	} else {
+		e, p = s.desk.start(device, scopes, key)
+	}
 	if p != nil {
 		return p
 	}
@@ -454,7 +529,7 @@ func (s *Server) handlePairPoll(w http.ResponseWriter, r *http.Request) *Problem
 	if _, p := query(r); p != nil {
 		return p
 	}
-	poll, _ := r.Context().Value(argKey{}).(string)
+	poll := argsOf(r)[0]
 	if key := s.desk.peek(poll); key != nil {
 		if p := s.verifySignature(r, key, false); p != nil {
 			return p

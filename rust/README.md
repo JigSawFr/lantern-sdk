@@ -184,7 +184,7 @@ README says what is there.
   their filters, search and sorts, the pages by sealed keyset cursor
   (a cursor of another list, a forged one and an expired one are refused),
   what a device is missing (`missing`, also a function of its own), and the
-  files with `Range`, `If-Range`, `ETag` and `Repr-Digest`; gzip, `ETag` and
+  files with `Range`, `If-Range`, `ETag` and `Repr-Digest`; br, zstd or gzip as the client weighs them (pure-Rust `brotli` and `ruzstd`), `ETag` and
   `304`, CORS for the origins named and a browser's preflight, `HSTS`,
   problem+json for every error, `Date` on every answer, and `Discovery`, the
   answer to LAN discovery (only to a local address, five a second at most).

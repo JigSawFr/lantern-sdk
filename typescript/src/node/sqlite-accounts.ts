@@ -21,6 +21,7 @@ import {
   AccountError,
   type Accounts,
   type Device,
+  type DeviceChange,
   INVITATION_SYMBOLS,
   type Invitation,
   type IssueOptions,
@@ -35,6 +36,7 @@ import {
   tokenHash,
   typedCode,
   type User,
+  type UserChange,
   utc,
 } from "../server/accounts.ts";
 import { SqliteFile, type SqlRow, text } from "./sqlite.ts";
@@ -78,8 +80,8 @@ CREATE TABLE invitations (
     created TEXT NOT NULL
 )`;
 
-const USER = "name, scopes, state, created";
-const DEVICE = "id, token_hash, user, device, scopes, created, key, rating_cap, invitation, expires";
+const USER = "name, scopes, state, created, rating_cap";
+const DEVICE = "id, token_hash, user, device, scopes, created, key, rating_cap, invitation, expires, suspended";
 const INVITATION = "id, code, user, scopes, expires, devices, used, rating_cap, note, created";
 
 const capText = (cap: RatingCap | undefined): string | null => (cap === undefined ? null : JSON.stringify(cap));
@@ -88,12 +90,15 @@ const capOf = (value: unknown): RatingCap | undefined =>
 const list = (value: unknown): string[] => JSON.parse(String(value)) as string[];
 
 function user(row: SqlRow): User {
-  return {
+  const out: User = {
     name: String(row["name"]),
     scopes: list(row["scopes"]),
     state: row["state"] === "frozen" ? "frozen" : "active",
     created: String(row["created"]),
   };
+  const cap = capOf(row["rating_cap"]);
+  if (cap !== undefined) out.ratingCap = cap;
+  return out;
 }
 
 function device(row: SqlRow): Device {
@@ -112,6 +117,7 @@ function device(row: SqlRow): Device {
   if (invitation !== undefined) out.invitation = invitation;
   const expires = text(row["expires"]);
   if (expires !== undefined) out.expires = expires;
+  if (Number(row["suspended"]) === 1) out.suspended = true;
   return out;
 }
 
@@ -194,12 +200,14 @@ export class SqliteAccounts implements Accounts {
     });
   }
 
-  updateUser(name: string, change: { state?: "active" | "frozen"; scopes?: readonly string[] }): User {
+  updateUser(name: string, change: UserChange): User {
     return this.#file.transaction((db) => {
       const row = db.prepare(`SELECT ${USER} FROM users WHERE name = ?`).get(name);
       if (row === undefined) throw new AccountError(404, "not_found", "No such account.");
       const found = user(row);
       if (change.state !== undefined) found.state = change.state;
+      if (change.ratingCap === null) delete found.ratingCap;
+      else if (change.ratingCap !== undefined) found.ratingCap = change.ratingCap;
       if (change.scopes !== undefined) {
         found.scopes = orderedScopes(change.scopes);
         // Its devices' scopes are cut back with its own.
@@ -209,9 +217,10 @@ export class SqliteAccounts implements Accounts {
             String(d["id"]),
           );
       }
-      db.prepare("UPDATE users SET scopes = ?, state = ? WHERE name = ?").run(
+      db.prepare("UPDATE users SET scopes = ?, state = ?, rating_cap = ? WHERE name = ?").run(
         JSON.stringify(found.scopes),
         found.state,
+        capText(found.ratingCap),
         name,
       );
       return found;
@@ -267,7 +276,7 @@ export class SqliteAccounts implements Accounts {
     }
     this.#file.transaction((db) =>
       db
-        .prepare(`INSERT INTO devices (${DEVICE}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .prepare(`INSERT INTO devices (${DEVICE}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`)
         .run(
           record.id,
           record.tokenHash,
@@ -294,6 +303,30 @@ export class SqliteAccounts implements Accounts {
       .map(device)
       .filter((d) => live(d))
       .sort((a, b) => (a.user + a.created + a.id < b.user + b.created + b.id ? -1 : 1));
+  }
+
+  updateDevice(deviceId: string, change: DeviceChange): Device {
+    return this.#file.transaction((db) => {
+      const row = db.prepare(`SELECT ${DEVICE} FROM devices WHERE id = ?`).get(deviceId);
+      if (row === undefined) throw new AccountError(404, "not_found", "No such device.");
+      const record = device(row);
+      if (change.device !== undefined) record.device = change.device;
+      if (change.scopes !== undefined) record.scopes = record.scopes.filter((s) => change.scopes?.includes(s));
+      if (change.ratingCap === null) delete record.ratingCap;
+      else if (change.ratingCap !== undefined) record.ratingCap = change.ratingCap;
+      if (change.suspended !== undefined) {
+        if (change.suspended) record.suspended = true;
+        else delete record.suspended;
+      }
+      db.prepare("UPDATE devices SET device = ?, scopes = ?, rating_cap = ?, suspended = ? WHERE id = ?").run(
+        record.device,
+        JSON.stringify(record.scopes),
+        capText(record.ratingCap),
+        record.suspended === true ? 1 : 0,
+        deviceId,
+      );
+      return record;
+    });
   }
 
   revoke(deviceId: string): boolean {

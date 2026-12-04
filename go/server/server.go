@@ -11,7 +11,9 @@
 //
 // This version serves the family `library` (the handshake, the platforms, the apps, what a device is
 // missing, and the files with ranges and their digest), the families a Library offers by implementing their
-// interface (`titles`, `changes`, `sections`, `homebrew` and `cheats`: sources.go), the rating caps that hide what a
+// interface (`titles`, `changes`, `sections`, `homebrew` and `cheats`: sources.go), the families `saves`, `encrypted_saves`
+// and `requests` (Options.Saves, Options.EncryptedSaves, Options.Requests) and `admin` with invitations (an
+// Accounts that implements AccountAdmin), the rating caps that hide what a
 // token's cap hides (SPEC.md § 5.6), and, with Options.Accounts, who may read it:
 //
 //   - without Accounts, everyone, anonymously: the scope `library` for all, no token, no pairing. A
@@ -109,6 +111,16 @@ type Options struct {
 	// CheatWrites lets a token with the scope `cheats.write` write cheat sets (SPEC.md § 10), when the Library
 	// implements CheatWriter; without it, POST, PUT and DELETE answer 405.
 	CheatWrites bool
+
+	// Saves is where the server keeps save backups (SPEC.md § 9), which it offers, with the scope `saves`, when
+	// Accounts is set; SaveLimits are theirs, announced in the handshake. EncryptedSaves keeps backups encrypted on
+	// the device too, as they come (§ 9.4), and offers `encrypted_saves`.
+	Saves          SaveStore
+	SaveLimits     SaveLimits
+	EncryptedSaves bool
+	// Requests is where the server keeps its accounts' requests for games (SPEC.md § 11), offered with the scope
+	// `requests` when Accounts is set.
+	Requests RequestStore
 }
 
 const hstsMin = 15552000
@@ -150,6 +162,14 @@ type Server struct {
 	attempts     *limiter
 	cheatWrites  bool
 	cheatsMu     sync.Mutex // serializes the writes of cheat sets
+	spki         string     // the server's key, whole, for invitations' links (SPEC.md § 5.5)
+
+	saves      SaveStore
+	saveLimits SaveLimits
+	encrypted  bool
+	savesMu    sync.Mutex // serializes what the saves' store keeps
+	requests   RequestStore
+	requestsMu sync.Mutex
 }
 
 // New is a server over lib.
@@ -222,6 +242,22 @@ func New(lib Library, opts Options) (*Server, error) {
 	if err := s.setupAccounts(opts); err != nil {
 		return nil, err
 	}
+	if opts.Saves != nil || opts.EncryptedSaves || opts.Requests != nil {
+		if opts.Accounts == nil {
+			return nil, errors.New("lantern: save backups and requests belong to an account: they need Options.Accounts")
+		}
+		if opts.EncryptedSaves && opts.Saves == nil {
+			return nil, errors.New("lantern: EncryptedSaves needs Options.Saves")
+		}
+	}
+	if opts.Saves != nil {
+		limits, err := opts.SaveLimits.withDefaults()
+		if err != nil {
+			return nil, err
+		}
+		s.saves, s.saveLimits, s.encrypted = opts.Saves, limits, opts.EncryptedSaves
+	}
+	s.requests = opts.Requests
 	return s, nil
 }
 
@@ -275,6 +311,23 @@ var routes = []route{
 	{"cheats.write", []string{"cheats"}, []string{"POST"}, (*Server).handleCheatPost},
 	{"cheats", []string{"cheats", "{}"}, []string{"GET", "HEAD"}, (*Server).handleCheatText},
 	{"cheats.write", []string{"cheats", "{}"}, []string{"PUT", "DELETE"}, (*Server).handleCheatWrite},
+	{"saves", []string{"saves"}, []string{"GET", "HEAD"}, (*Server).handleSaves},
+	{"saves", []string{"saves", "{}"}, []string{"POST"}, (*Server).handleSavePost},
+	{"saves", []string{"saves", "{}", "uploads"}, []string{"POST"}, (*Server).handleUploadOpen},
+	{"saves", []string{"saves", "{}", "{}"}, []string{"GET", "HEAD", "DELETE"}, (*Server).handleSaveOne},
+	{"saves", []string{"uploads", "{}"}, []string{"HEAD", "PATCH", "DELETE"}, (*Server).handleUpload},
+	{"requests", []string{"requests"}, []string{"GET", "HEAD", "POST"}, (*Server).handleRequests},
+	{"requests", []string{"requests", "{}"}, []string{"DELETE"}, (*Server).handleRequestDelete},
+	{"admin", []string{"admin", "users"}, []string{"GET", "HEAD", "POST"}, (*Server).handleAdminUsers},
+	{"admin", []string{"admin", "users", "{}"}, []string{"PATCH", "DELETE"}, (*Server).handleAdminUser},
+	{"admin", []string{"admin", "devices"}, []string{"GET", "HEAD"}, (*Server).handleAdminDevices},
+	{"admin", []string{"admin", "devices", "{}"}, []string{"DELETE"}, (*Server).handleAdminDevice},
+	{"admin", []string{"admin", "pairings"}, []string{"GET", "HEAD"}, (*Server).handleAdminPairings},
+	{"admin", []string{"admin", "pairings", "{}"}, []string{"POST"}, (*Server).handleAdminPairing},
+	{"admin", []string{"admin", "invitations"}, []string{"GET", "HEAD", "POST"}, (*Server).handleAdminInvitations},
+	{"admin", []string{"admin", "invitations", "{}"}, []string{"DELETE"}, (*Server).handleAdminInvitation},
+	{"admin.requests", []string{"admin", "requests"}, []string{"GET", "HEAD"}, (*Server).handleAdminRequests},
+	{"admin.requests", []string{"admin", "requests", "{}"}, []string{"POST"}, (*Server).handleAdminRequest},
 	{"pairing", []string{"pairing"}, []string{"POST"}, (*Server).handlePairStart},
 	{"pairing", []string{"pairing", "{}"}, []string{"GET"}, (*Server).handlePairPoll},
 }
@@ -290,8 +343,14 @@ func callerOf(r *http.Request) *caller {
 	return c
 }
 
-// argKey holds the route's one argument (a file's id, a pairing's poll address) in the request's context.
+// argKey holds the route's arguments (a file's id, a pairing's poll address, a title and a save) in the
+// request's context.
 type argKey struct{}
+
+func argsOf(r *http.Request) []string {
+	args, _ := r.Context().Value(argKey{}).([]string)
+	return args
+}
 
 // ServeHTTP implements http.Handler: it never panics (a failure of the server answers 500
 // `internal`, SPEC.md § 12).
@@ -433,7 +492,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 	}
 	r = r.WithContext(context.WithValue(r.Context(), callerKey{}, acct))
 	if len(args) > 0 {
-		r = r.WithContext(context.WithValue(r.Context(), argKey{}, args[0]))
+		r = r.WithContext(context.WithValue(r.Context(), argKey{}, args))
 	}
 	return rt.handler(s, w, r)
 }
