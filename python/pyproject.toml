@@ -41,6 +41,10 @@ fastapi = ["fastapi>=0.110"]
 # Ed25519 in constant time, and the XChaCha20-Poly1305 of encrypted saves (ChaCha20-Poly1305, SPEC.md § 9.4).
 crypto = ["cryptography>=42"]
 dnssd = ["zeroconf>=0.132"]
+# The device key in the system's keyring (SPEC.md § 5.4, L-5.4-5): lantern.keyring_store.
+keyring = ["keyring>=25"]
+# zstd (RFC 8878) before Python 3.14, which has it in the standard library (compression.zstd): the same module, backported.
+zstd = ["backports.zstd>=1.0; python_full_version < '3.14'"]
 
 [project.scripts]
 # The generator of static libraries (SPEC.md § 21): python -m lantern.static is the same.
@@ -69,6 +73,8 @@ dev = [
     "uvicorn>=0.30",
     "cryptography>=42",
     "zeroconf>=0.132",
+    "keyring>=25",
+    "backports.zstd>=1.0; python_full_version < '3.14'",
     "jsonschema>=4.23",
     "referencing>=0.35",
     "rfc3339-validator>=0.1.4",

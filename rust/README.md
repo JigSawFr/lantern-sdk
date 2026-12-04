@@ -134,9 +134,30 @@ README says what is there.
   `vectors/sync-merge.json`, with the times of items (`parse_sync_time`,
   `format_sync_time`).
 
+- **The server, first slice** (feature `server`, SPEC.md § 4 to § 6): a
+  `Server` over a `Library` the application implements (or the `MemoryLibrary`
+  for demos and small servers) answers a `Request` with a `Reply`, without
+  input or output of its own, random bytes or clock but the ones it is given
+  (`Options`). It serves the family `library` anonymously: the handshake (at
+  `/.well-known/lantern` and under its base), the platforms, the apps with
+  their filters, search and sorts, the pages by sealed keyset cursor
+  (a cursor of another list, a forged one and an expired one are refused),
+  what a device is missing (`missing`, also a function of its own), and the
+  files with `Range`, `If-Range`, `ETag` and `Repr-Digest`; gzip, `ETag` and
+  `304`, CORS for the origins named and a browser's preflight, `HSTS`,
+  problem+json for every error, a 401 with the Bearer challenge for a token
+  (this server knows none), and `Discovery`, the answer to LAN discovery
+  (only to a local address, five a second at most). With the feature `axum`,
+  `server::axum_adapter::router` gives a `Router` to serve or to nest, files
+  read in blocks on tokio's blocking threads. `examples/demo.rs` serves a
+  fictional library; the specification's conformance suite runs against it in
+  CI, in the tests and as a program (`tests/server_conformance.rs`, `Lantern
+  Core`).
+
 What follows, a slice at a time, the same as the other languages: deltas and the
-static library, then the server toolkit. The table of families in the repository's README says where each
-stands.
+static library for the client, and the rest of the server (tokens and pairing, signed
+requests, `titles`, `homebrew`, `saves`, `admin`, `events`, zstd and br for its JSON). The
+table of families in the repository's README says where each stands.
 
 ## Checks
 
@@ -145,6 +166,7 @@ python3 tools/generate.py --check   # the generated files are those of the pinne
 cargo fmt --check
 cargo clippy --locked --all-targets --all-features
 cargo test --locked --all-features
+LANTERN_PYTHON=python cargo test --locked --all-features --test server_conformance  # the conformance suite (needs jsonschema, referencing: spec/tools/requirements.txt)
 cargo doc --locked --no-deps
 cargo deny check                     # licences and advisories (cargo install cargo-deny)
 ```

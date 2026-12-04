@@ -211,8 +211,9 @@ GRANT_SEED = hashlib.sha256(b"Hostile shelf's grant key").digest()
 FORGER_SEED = hashlib.sha256(b"A forger's grant key").digest()
 
 
-def make_certificate(name: str = "Hostile shelf") -> tuple[str, str]:
-    """A self-signed certificate for 127.0.0.1 and localhost, and its key (PEM): needs `cryptography`."""
+def make_certificate(name: str = "Hostile shelf", *, expired: bool = False) -> tuple[str, str]:
+    """A self-signed certificate for 127.0.0.1 and localhost, and its key (PEM): needs `cryptography`.
+    `expired` makes one that ended yesterday (a LAN server that was never renewed)."""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -227,8 +228,8 @@ def make_certificate(name: str = "Hostile shelf") -> tuple[str, str]:
         .issuer_name(subject)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(days=1))
-        .not_valid_after(now + timedelta(days=30))
+        .not_valid_before(now - timedelta(days=(400 if expired else 1)))
+        .not_valid_after(now + timedelta(days=(-1 if expired else 30)))
         .add_extension(
             x509.SubjectAlternativeName([x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
             critical=False,

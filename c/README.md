@@ -73,6 +73,9 @@ cd c
 cmake --preset dev -DLANTERN_WERROR=ON && cmake --build --preset dev && ctest --preset dev
 python3 tools/gen_c.py --check          # the documents' accessors match the C++ types
 python3 tools/abi_dump.py --check       # the ABI is the one kept in abi/lantern.abi
+# the compiled library against another build's (RelWithDebInfo, libabigail's abidiff):
+python3 tools/abi_compare.py --old-library OLD/liblantern_c.so --old-include OLD/c/include \
+  --new-library build/liblantern_c.so --new-include include
 git ls-files '*.c' '*.h' '*.cpp' '*.hpp' ':!:src/generated/**' ':!:include/lantern/lantern_documents.h' \
   | xargs clang-format --dry-run --Werror      # clang-format 18, with .clang-format
 run-clang-tidy -config-file .clang-tidy -p build/dev 'c/src/[^g].*\.cpp$'   # clang-tidy 22
@@ -92,22 +95,13 @@ C program links it with the C++ runtime (CMake does, `LINKER_LANGUAGE CXX`).
 
 ### Apple: an XCFramework
 
-Not built by the CI; the recipe, from a Mac with Xcode:
+`c/tools/xcframework.sh`, from a Mac with Xcode, builds `Lantern.xcframework`
+(the C API and the C++ library under it, one static library for iOS, the iOS
+simulator and macOS, with the headers) and checks its slices. The CI runs it
+(`xcframework` in `c.yml`, not required) and keeps the result for the run.
 
 ```sh
-for sdk in iphoneos iphonesimulator macosx; do
-  cmake -S c -B build/$sdk -G Xcode -DCMAKE_SYSTEM_NAME=$([ $sdk = macosx ] && echo Darwin || echo iOS) \
-    -DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
-    -DLANTERN_C_SHARED=OFF -DLANTERN_C_BUILD_TESTS=OFF -DLANTERN_CURL=OFF -DLANTERN_MBEDTLS=OFF
-  cmake --build build/$sdk --config Release
-  # One archive: the C API and the C++ library under it
-  libtool -static -o build/$sdk/liblantern.a build/$sdk/Release*/liblantern_c.a build/$sdk/cpp/Release*/liblantern.a
-done
-xcodebuild -create-xcframework \
-  -library build/iphoneos/liblantern.a -headers c/include \
-  -library build/iphonesimulator/liblantern.a -headers c/include \
-  -library build/macosx/liblantern.a -headers c/include \
-  -output Lantern.xcframework
+c/tools/xcframework.sh [build/xcframework]
 ```
 
 `bindings/swift` is a Swift package over the library, with a module map
@@ -118,12 +112,18 @@ keychain through the callbacks below.
 
 ### Android: JNI
 
-`bindings/kotlin` is a sketch: `Lantern.kt` (a client over the app's HTTP
-stack, errors as exceptions) and `lantern_jni.c`, its JNI side, one native
-method per C call. The CI builds the JNI library with the NDK for
-`arm64-v8a`, and with the desktop's JDK in the Linux jobs; the Kotlin file
-is not compiled (that is an app's Gradle build), and nothing of it is
-published.
+`bindings/kotlin` is an example: `Lantern.kt` (a client over the app's HTTP
+stack, errors as exceptions; the handshake and a page of apps) and
+`lantern_jni.c`, its JNI side, one native method per C call. It is a Gradle
+build too: the CI (`kotlin` in `c.yml`) compiles the file with warnings as
+errors and runs `src/test` on the JVM against the real library (the
+specification's examples answered by a Kotlin `Transport`), and builds the JNI
+library with the NDK for `arm64-v8a` and `x86_64`. Nothing of it is published.
+
+```sh
+cmake -S c/bindings/kotlin/src/main/c -B build/jni -G Ninja && cmake --build build/jni
+cd c/bindings/kotlin && gradle test -PlanternJniDir=$PWD/../../../build/jni
+```
 
 ```sh
 cmake -S c/bindings/kotlin/src/main/c -B build/jni -G Ninja -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
@@ -241,7 +241,10 @@ by the client and its transport, on the client's thread.
   `abi/lantern.abi`. The CI fails when the headers differ from it, says
   whether the change breaks the ABI or only adds to it, and that the right
   version went up; the shared library must export exactly the functions it
-  lists. A change to the ABI is a change to that file, reviewed with it.
+  lists. A change to the ABI is a change to that file, reviewed with it. The
+compiled library is checked too: `tools/abi_compare.py` runs libabigail's
+`abidiff` between the base's build and this one (the `abi` job), and fails on
+a removal or a changed type while `LANTERN_C_ABI_VERSION` stays.
 
 ## Documents: accessors, and the `schema` rule
 
@@ -616,7 +619,10 @@ the reference server.
   format filter, `formats` and `satisfies`, the install decision) against
   the same server and the library as files.
 - **The header** compiled alone as C11, C17 and C++23 with every warning,
-  and **the ABI** (`tools/abi_dump.py --check`, with the library's exports).
+  and **the ABI** (`tools/abi_dump.py --check`, with the library's exports;
+  `tools/abi_compare.py` against the base's build).
+- **The bindings**: the Kotlin file compiled and its JVM tests run through
+  the JNI library, the Swift package's tests on macOS, the XCFramework built.
 - ASan and UBSan builds (`asan`, `ubsan` presets), and clang-tidy with
   `.clang-tidy` (`cpp/.clang-tidy`'s checks, the C ABI's arrays aside).
 
@@ -636,4 +642,5 @@ the reference server.
 | `abi/lantern.abi` | The ABI as kept, from `tools/abi_dump.py` |
 | `examples/` | The example above |
 | `tests/` | Unit and integration tests, in C |
-| `bindings/swift`, `bindings/kotlin` | The bindings' sketches |
+| `bindings/swift`, `bindings/kotlin` | The bindings' examples (handshake, a page of apps), tested in CI |
+| `tools/abi_compare.py`, `tools/xcframework.sh` | The binary-interface check against the base; the XCFramework's build |

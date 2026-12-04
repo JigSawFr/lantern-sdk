@@ -35,6 +35,7 @@ export {
 } from "./accounts.ts";
 export { type AdapterOptions, fetchHandler, listen, nodeHandler } from "./adapters.ts";
 export { CHEAT_BODY, checkContentDigest, LanternApp, type LanternAppOptions } from "./app.ts";
+export { Deprecated, type DeprecatedOptions } from "./deprecation.ts";
 export { DiscoveryResponder, discoveryReply, isLocalAddress } from "./discovery.ts";
 export {
   type Audience,

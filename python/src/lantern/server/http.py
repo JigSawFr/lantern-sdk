@@ -15,6 +15,7 @@ from typing import Protocol
 from urllib.parse import quote, urlencode
 
 from lantern._base import SCHEMA, DocumentError, JSONObject
+from lantern._zstd import zstd
 from lantern.http import JSON, PLATFORM_HEADER, PROBLEM_JSON, Headers, accept_languages, media_type
 from lantern.limits import STRING_CAPS, load_json
 from lantern.signatures import received_uri
@@ -250,9 +251,7 @@ def problem_response(request: ServerRequest, error: ProblemError) -> ServerRespo
 
 
 def _zstd() -> Callable[[bytes], bytes] | None:
-    try:
-        from compression import zstd  # type: ignore[import-not-found, unused-ignore]  # Python 3.14
-    except ImportError:
+    if zstd is None:
         return None
     compress: Callable[[bytes], bytes] = zstd.compress
     return compress
@@ -293,7 +292,7 @@ def json_response(request: ServerRequest, document: JSONObject, status: int = 20
     If-None-Match with 304 (SPEC.md § 14), and the caching headers: private
     to an authenticated caller, varying on Authorization, Lantern-Platform,
     Accept-Language and Accept-Encoding. It is compressed as Accept-Encoding
-    asks (zstd on Python 3.14, gzip), with an ETag of its own (SPEC.md § 2.1)."""
+    asks (zstd where this Python has it, gzip), with an ETag of its own (SPEC.md § 2.1)."""
     return json_bytes_response(
         request, json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode(), status
     )
