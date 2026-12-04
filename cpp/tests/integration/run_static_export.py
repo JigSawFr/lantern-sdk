@@ -11,6 +11,7 @@ Fails when a check is not a pass, or a warning is raised, or Lantern Static is n
 only."""
 import argparse
 import hashlib
+import importlib.util
 import json
 import subprocess
 import sys
@@ -51,7 +52,10 @@ def main() -> int:
             if run.returncode != 0:
                 return 1
             first = tree(out)
-            suite = subprocess.run([sys.executable, args.suite, "--static", str(out)], capture_output=True, text=True)
+            command = [sys.executable, args.suite, "--static", str(out)]
+            if any(importlib.util.find_spec(m) is None for m in ("jsonschema", "referencing")):
+                command.append("--no-schemas")  # the suite's schema checks need them, as run_conformance.py does
+            suite = subprocess.run(command, capture_output=True, text=True)
             print(suite.stdout + suite.stderr, end="")
             if suite.returncode != 0 or " 0 failed, 0 warning(s)" not in suite.stdout or "Lantern Static" not in suite.stdout:
                 print(f"== {label}: the suite is not all pass, or Lantern Static is not reached", file=sys.stderr)
