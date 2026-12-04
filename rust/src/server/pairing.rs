@@ -591,8 +591,13 @@ impl Server {
             until: now + gate.pairings.expires,
             polled: None,
         };
+        let waiting = matches!(entry.phase, Phase::Waiting).then(|| entry.view());
         table.entries.insert(poll.clone(), entry);
         drop(table);
+        if let Some(waiting) = waiting {
+            // A pairing waits for approval (SPEC.md § 18.2): the administrators' streams are told.
+            self.emit(super::events::pairing_data(&waiting));
+        }
         let verify = format!("{}{}", Self::origin(request)?, gate.auth.pair_path);
         let shown = shown(&code);
         let document = PairingCode {

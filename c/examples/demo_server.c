@@ -4,6 +4,12 @@
  *     lantern_c_demo_server [port] [--accounts] [--private]
  *     python3 spec/conformance/run.py http://127.0.0.1:PORT/ --origin https://app.example.org
  *
+ * The same library written as a static library (SPEC.md § 21), as plain
+ * files for a web host, a USB key or an SD card, with no server at all:
+ *
+ *     lantern_c_demo_server --export OUT [--page-size N]
+ *     python3 spec/conformance/run.py --static OUT
+ *
  * It serves Lantern Core (the handshake, the platforms, the apps with their
  * filters, sorts and pages, what a device is missing, and the files with
  * their ranges), as `lantern.h` offers it: anonymously, or with `--accounts`
@@ -20,11 +26,15 @@
  * The games do not exist: the packages' bytes are made from their names, the
  * same each run, and are no real game's. */
 #define _POSIX_C_SOURCE 200809L
+/* macOS hides O_NOFOLLOW behind _POSIX_C_SOURCE alone */
+#define _DARWIN_C_SOURCE
 
 #include <lantern/lantern.h>
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -36,9 +46,12 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "folder_sink.h"
 
 #define DEMO_UID "3d5c7e1a-0b2f-4c6d-9e8a-1f2b3c4d5e6f"
 #define DEMO_BASE "/api/lantern"
@@ -653,12 +666,103 @@ static int fail_with(const char* what, const lantern_error* error)
     return 1;
 }
 
+/* ---------------------------------------------------- A static library */
+
+/* The folder sink (folder_sink.h) is in a file of its own, so that the example the website shows stays short
+ */
+/* The time the export is made, UTC: the core has no clock */
+static void utc_now(char out[32])
+{
+    const time_t now = time(NULL);
+    struct tm parts;
+    gmtime_r(&now, &parts);
+    strftime(out, 32, "%Y-%m-%dT%H:%M:%SZ", &parts);
+}
+
+static int export_static(lantern_library* library, const char* out, unsigned page_size)
+{
+    static folder_sink folder;
+    if (snprintf(folder.root, sizeof(folder.root), "%s", out) >= (int)sizeof(folder.root))
+    {
+        fprintf(stderr, "demo server: the folder's name is too long\n");
+        return 1;
+    }
+    if (mkdir(out, 0777) != 0 && errno != EEXIST)
+    {
+        fprintf(stderr, "demo server: cannot make %s: %s\n", out, strerror(errno));
+        return 1;
+    }
+    lantern_error error;
+    lantern_error_init(&error);
+    lantern_static_sink_callbacks callbacks = LANTERN_INIT(lantern_static_sink_callbacks);
+    callbacks.user                          = &folder;
+    callbacks.read_handshake                = folder_read_handshake;
+    callbacks.has_tree                      = folder_has_tree;
+    callbacks.remove_tree                   = folder_remove_tree;
+    callbacks.begin                         = folder_begin;
+    callbacks.append                        = folder_append;
+    callbacks.end                           = folder_end;
+    lantern_static_sink* sink               = NULL;
+    if (lantern_static_sink_create(&callbacks, NULL, &sink, &error) != LANTERN_OK)
+        return fail_with("sink", &error);
+
+    char generated[32];
+    utc_now(generated);
+    lantern_static_export_options options  = LANTERN_INIT(lantern_static_export_options);
+    options.uid                            = DEMO_UID;
+    options.name                           = "Demo shelf (C)";
+    options.generated                      = generated;
+    options.software_name                  = "lantern-sdk C demo";
+    options.software_version               = "0.1";
+    options.page_size                      = page_size;
+    lantern_static_export_summary* summary = NULL;
+    const lantern_status status
+        = lantern_export_static_library(library, sink, &options, NULL, &summary, &error);
+    lantern_static_sink_free(sink);
+    if (status != LANTERN_OK)
+        return fail_with("export", &error);
+    printf("wrote %zu documents, %zu files and %zu chunk indexes to %s (",
+        lantern_static_export_summary_documents(summary), lantern_static_export_summary_files(summary),
+        lantern_static_export_summary_indexes(summary), out);
+    for (size_t i = 0; i < lantern_static_export_summary_platform_count(summary); ++i)
+    {
+        const lantern_str platform = lantern_static_export_summary_platform_at(summary, i);
+        printf("%s%.*s", i > 0 ? ", " : "", (int)platform.size, platform.data);
+    }
+    printf(")\n");
+    lantern_static_export_summary_free(summary);
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
-    unsigned port      = 0;
-    bool with_accounts = false;
-    bool is_private    = false;
-    for (int i = 1; i < argc; ++i)
+    unsigned port         = 0;
+    const char* export_to = NULL;
+    unsigned page_size    = 0;
+    bool with_accounts    = false;
+    bool is_private       = false;
+    int first             = 1;
+    if (argc >= 3 && strcmp(argv[1], "--export") == 0)
+    {
+        export_to = argv[2];
+        first     = argc;
+        if (argc == 5 && strcmp(argv[3], "--page-size") == 0)
+        {
+            const long given = strtol(argv[4], NULL, 10);
+            if (given < 1 || given > 1000)
+            {
+                fprintf(stderr, "demo server: --page-size is 1 to 1000\n");
+                return 2;
+            }
+            page_size = (unsigned)given;
+        }
+        else if (argc != 3)
+        {
+            fprintf(stderr, "usage: lantern_c_demo_server --export OUT [--page-size N]\n");
+            return 2;
+        }
+    }
+    for (int i = first; i < argc; ++i)
     {
         if (strcmp(argv[i], "--accounts") == 0)
         {
@@ -703,6 +807,14 @@ int main(int argc, char** argv)
     callbacks.file                      = library_file;
     if (lantern_library_create(&callbacks, NULL, &library, &error) != LANTERN_OK)
         return fail_with("library", &error);
+    if (export_to != NULL)
+    {
+        const int exported = export_static(library, export_to, page_size);
+        lantern_library_free(library);
+        lantern_clock_free(clock);
+        lantern_random_free(random);
+        return exported;
+    }
 
     lantern_account_store* accounts = NULL;
     if (with_accounts && make_accounts(&accounts, &error) != LANTERN_OK)

@@ -9,7 +9,7 @@
 go get github.com/JigSawFr/lantern-sdk/go
 ```
 
-Go 1.25 or later. The standard library and one module, `golang.org/x/crypto`, for the XChaCha20-Poly1305 of encrypted saves (its licence: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)).
+Go 1.25 or later. The standard library and three modules: `golang.org/x/crypto` for the XChaCha20-Poly1305 of encrypted saves, `github.com/klauspost/compress` and `github.com/andybalholm/brotli` for the `zstd` and `br` codings of JSON responses (the client asks for `br, zstd, gzip` and reads any; the server answers with the one the client weighs most, `br` then `zstd` then `gzip` on a tie). Their licences: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## What is there
 

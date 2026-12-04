@@ -172,6 +172,11 @@ struct lantern_library final : lantern::Library, CallbackHolder<lantern_library_
     }
 };
 
+lantern::Library& lantern_c::library_of(lantern_library* library) noexcept
+{
+    return *library;
+}
+
 // A server, and what it was made of: borrowed, held for as long as it lives.
 struct lantern_server
 {

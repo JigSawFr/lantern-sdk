@@ -208,6 +208,19 @@ impl Server {
             .map_err(|e| self.requests_failed(request, &e))
     }
 
+    /// Tells the streams that a request changed (SPEC.md § 18.2): its status, or that it was
+    /// withdrawn (`deleted`).
+    fn request_event(&self, stored: &StoredRequest, status: &str) {
+        self.emit(
+            super::events::request_data(&stored.id, &stored.platform, &stored.title_id, status)
+                .about(
+                    Some(&stored.user),
+                    Some(&stored.platform),
+                    Some(&stored.title_id),
+                ),
+        );
+    }
+
     /// A title's name: from the library's titles, else its apps.
     fn title_name(&self, platform: &str, title_id: &str) -> Option<String> {
         if self.lib.offers("titles")
@@ -247,10 +260,13 @@ impl Server {
             .collect();
         for q in open {
             if have.contains(&(q.platform.clone(), q.title_id.clone())) {
-                requests
+                let done = requests
                     .store
                     .set_status(&q.id, "done", None, self.now())
                     .map_err(fail)?;
+                if let Some(done) = done {
+                    self.request_event(&done, "done");
+                }
             }
         }
         Ok(())
@@ -333,6 +349,7 @@ impl Server {
             reason: None,
         };
         requests.store.add(made.clone()).map_err(fail)?;
+        self.request_event(&made, "open");
         let mut doc = made.doc(false);
         doc.schema = Some(SCHEMA);
         json_reply(request, 201, &doc)
@@ -356,11 +373,12 @@ impl Server {
         let owner = Self::owner_of(caller)?;
         query(request)?;
         let _only_one = requests.lock.lock().unwrap_or_else(PoisonError::into_inner);
-        requests
+        let removed = requests
             .store
             .remove(owner, id)
             .map_err(|e| self.requests_failed(request, &e))?
             .ok_or_else(|| Problem::not_found("No such request of this account."))?;
+        self.request_event(&removed, "deleted");
         Ok(no_content(request))
     }
 
@@ -469,6 +487,7 @@ impl Server {
             .set_status(id, status, body.reason.as_deref(), self.now())
             .map_err(fail)?
             .ok_or_else(|| Problem::not_found("No such request."))?;
+        self.request_event(&after, status);
         let mut doc = after.doc(true);
         doc.schema = Some(SCHEMA);
         json_reply(request, 200, &doc)

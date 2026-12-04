@@ -39,7 +39,8 @@ set(LANTERN_C_UNIT_SOURCES
     unit/v07_tests.c
     unit/v09_tests.c
     unit/server_tests.c
-    unit/accounts_tests.c)
+    unit/accounts_tests.c
+    unit/static_export_tests.c)
 
 # Against the shared library (what it exports is enough) and the static one
 set(LANTERN_C_UNIT_VARIANTS static)
@@ -120,6 +121,16 @@ if (TARGET lantern_c_demo_server)
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/conformance/run_conformance.py
             --demo $<TARGET_FILE:lantern_c_demo_server> --suite ${LANTERN_SPEC_DIR}/conformance/run.py)
     set_tests_properties(c_conformance PROPERTIES TIMEOUT 300)
+endif ()
+
+# The same library written as a static library (SPEC.md § 21) through the C API, read by the suite's
+# --static run: pages of 100 and of 2, and a second export over the first
+if (TARGET lantern_c_demo_server)
+    add_test(NAME c_static_export
+        COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/../cpp/tests/integration/run_static_export.py
+            --exporter $<TARGET_FILE:lantern_c_demo_server> --exporter-arg=--export
+            --suite ${LANTERN_SPEC_DIR}/conformance/run.py)
+    set_tests_properties(c_static_export PROPERTIES TIMEOUT 300)
 endif ()
 
 # The JNI sketch's glue, where a JDK is (c/bindings/kotlin); Android's is
