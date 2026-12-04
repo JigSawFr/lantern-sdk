@@ -6,7 +6,7 @@ client library: a thin, stable C ABI over the C++23 library of
 through JNI) and any language with a C FFI. One header,
 `include/lantern/lantern.h` (C11 or later, and C++), and one library,
 `Lantern::c` (shared) or `Lantern::c_static`. It follows the
-specification's **draft 0.11** (C API version 8).
+specification's **draft 0.11** (C API version 9).
 
 **Status: draft 0.11, the C++ client whole.** The handshake, pairing with a
 device key, signed requests, invitations, the library and its cursors,
@@ -27,7 +27,8 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 `lantern_transport_create_mbedtls()` offer no protocol older than TLS 1.2
 (SPEC.md § 2), as the C++ adapters do; the `uid` shape check of the C++
 `is_valid_server_uid()` is not exported. Since C API version 8, a server too
-(below): so far Lantern Core, the library of apps and their files.
+(below): so far Lantern Core, the library of apps and their files; since
+version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -311,6 +312,7 @@ where it is given a `lantern_error`.
 | `lantern_held_files_callbacks` | What a console that shares holds whole, for its `lantern_peer_gate` (§ 19.4) |
 | `lantern_library` | What a server serves (§ 17): its platforms, apps and files; `apps()` and `platforms()` put what they answer in the sink they are given (`lantern_app_sink_add()`), `file()` a file and its reader (`lantern_file_sink_set()`) |
 | `lantern_static_files` | A static library's files (§ 21): the app's own (a USB key, an SD card), pushed into the sink it is lent with `lantern_download_sink_write()`; or `lantern_static_files_create_http()` |
+| `lantern_static_sink` | Where a static library is written (§ 21): a folder, a card, memory; `begin()`, `append()`, `end()` for each file, so that a reader never sees half of one |
 
 The library's own transports, `lantern_transport_create_curl()` (libcurl
 and its TLS) and `lantern_transport_create_mbedtls()` (mbedTLS, for the
@@ -445,6 +447,17 @@ Each family maps onto the C++ client's, with the rules above:
   checked (Annex B.4). `lantern_read_chunk_index()`
   reads one the app kept; `lantern_static_library_chunk_index()` and
   `lantern_static_library_download_with_seeds()` do it over files.
+- **Writing a static library (§ 21).** `lantern_export_static_library()` reads
+  a `lantern_library` (the one of a server's callbacks, no server needed) and
+  writes `lantern.json` and `v1/` into a `lantern_static_sink`: the same files
+  as the C++ library's `export_static_library()`, in the same order, with
+  every package copied by its SHA-256 and checked again once copied, and
+  `lantern.json` last. An export replaces an earlier one's files and nothing
+  else of the folder, and never writes over a `lantern.json` of a newer
+  schema. The app gives the time (`generated`: the core has no clock); the
+  summary says how many documents, files and chunk indexes were written, and
+  for which platforms. `examples/demo_server.c --export OUT` is a complete
+  folder sink in plain POSIX.
 - **Where an address leads (§ 21.3).** `lantern_find_library()`: the
   origin's server, else the address's static library
   (`lantern_found_library`).
@@ -694,6 +707,14 @@ the reference server.
   (`spec/conformance/run.py`) against `examples/demo_server.c`, which must
   reach Lantern Core (`tests/conformance/run_conformance.py`, ctest's
   `c_conformance`).
+- **The static library's generator** (`tests/unit/static_export_tests.c`): a
+  library written into a sink of memory, and again over itself, what is
+  never written over (a `v1/` no export wrote, a `lantern.json` of a newer
+  schema), a package that is missing or lies about its bytes, a failing
+  sink, a misuse; and the specification's `run.py --static` over the demo's
+  folder (`examples/demo_server.c --export`, in pages of 100 and of 2, a
+  second export over the first giving the same files), which must reach
+  Lantern Static (ctest's `c_static_export`).
 - **The header** compiled alone as C11, C17 and C++23 with every warning,
   and **the ABI** (`tools/abi_dump.py --check`, with the library's exports;
   `tools/abi_compare.py` against the base's build).
@@ -709,8 +730,7 @@ the reference server.
 - The server's other slices: accounts,
   tokens, pairing and signatures with their stores; titles, changes,
   sections, homebrew and cheats; saves, requests and administration; then
-  events, peers, sync, differential updates and the static library's
-  generator. Until they are there, `lantern_server_*` serves the library family
+  events, peers, sync and differential updates. Until they are there, `lantern_server_*` serves the library family
   alone.
 - The Swift and Kotlin bindings are examples, not packages: an app copies
   the pattern, or a later binding builds on it.
@@ -722,7 +742,7 @@ the reference server.
 | `include/lantern/lantern.h` | The API; it includes `lantern_documents.h`, generated |
 | `src/` | The library, C++ over `cpp/`; `src/generated/` from `tools/gen_c.py` |
 | `abi/lantern.abi` | The ABI as kept, from `tools/abi_dump.py` |
-| `examples/` | The example above, and `demo_server.c`, the server over a library of callbacks |
+| `examples/` | The example above, and `demo_server.c`, the server over a library of callbacks, which also writes it as a static library (`--export`) |
 | `tests/` | Unit, integration and conformance tests, in C (and the Python that runs the suite) |
 | `bindings/swift`, `bindings/kotlin` | The bindings' examples (handshake, a page of apps), tested in CI |
 | `tools/abi_compare.py`, `tools/xcframework.sh` | The binary-interface check against the base; the XCFramework's build |
