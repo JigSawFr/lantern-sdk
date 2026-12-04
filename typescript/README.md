@@ -110,7 +110,7 @@ of the app's own over OPFS or IndexedDB).
 ```ts
 import { FileServerStore, NodeLanternClient } from "lantern-protocol/node";
 
-const store = new FileServerStore("servers.json"); // its owner's alone; or your keychain's
+const store = new FileServerStore("servers.json"); // its owner's alone; or `await KeyringServerStore.open()`, below
 const client = new NodeLanternClient("https://192.0.2.10:8443/", { verify: false, platform: "switch" });
 const pairing = await client.pair("Lea's console", ["library", "saves"]);
 show(pairing.code, pairing.verify, pairing.fingerprint); // and pairing.verifyComplete as a QR code
@@ -466,6 +466,13 @@ the device's free space (§ 6.3).
 - Stores (`lantern-protocol/node`): `FileServerStore` and `FileKeyPins` keep
   their files by the `schema` rule (a newer file is never written over,
   unknown keys are kept, a file is written whole or not at all).
+  `KeyringServerStore` keeps the servers in the system's keyring (Keychain,
+  Credential Manager, Secret Service) through the optional
+  `@napi-rs/keyring` package (`npm install @napi-rs/keyring`; SPEC.md § 5.4,
+  L-5.4-5): `await KeyringServerStore.open()`, or `new KeyringServerStore(keyring)`
+  over any object with `getPassword`, `setPassword` and `deletePassword`. A
+  machine with no keyring throws `StoreUnavailable`: nothing falls back to a
+  file silently. The same `schema` rule holds, entry by entry.
 
 ## Adding Lantern to a Node server
 
@@ -625,6 +632,20 @@ caller's platform and rating cap as for the file, `404` otherwise) and offers
 index's canonical bytes) and puts `chunks` in its documents
 (`chunksRef()`, `chunkIndex()`), and lists `deltas` among its `families`.
 
+Routes going away carry `Deprecation`, `Sunset` and `Link` on every answer,
+errors included (SPEC.md § 3.4, L-3.4-1, L-3.4-2); the longest key that covers
+a path wins. `since` and `sunset` are `Date`s, `link` an https URL:
+
+```ts
+new LanternApp(library, {
+  uid,
+  name,
+  deprecated: { "/v1/legacy-list": new Deprecated({ since: new Date("2026-12-01"), sunset: new Date("2027-08-01") }) },
+});
+```
+
+Answering until the `Sunset` (L-3.4-3) is the server's own duty.
+
 CORS is off until you name the origins whose pages may read the server:
 
 ```ts
@@ -682,7 +703,7 @@ and `GenerationChanged` (sync). All derive from `LanternError`.
 
 ## What is not there yet
 
-- In the server toolkit: DNS-SD, and the routes it could mark deprecated.
+- In the server toolkit: DNS-SD.
 - `PeerServer` over TLS (it speaks plain HTTP on a private network, as
   § 19.4 allows), and DNS-SD of peers (`_lantern-peer._tcp`).
 - DNS-SD on the client over IPv6 (the question goes to `224.0.0.251`), and in
