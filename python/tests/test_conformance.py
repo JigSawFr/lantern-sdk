@@ -40,6 +40,7 @@ from demo import (
     serve,
 )
 from lantern import ed25519, static
+from lantern.models import Title
 from lantern.peer import Peer
 from lantern.server.discovery import DiscoveryResponder
 from lantern.server.files import FileRef
@@ -347,6 +348,7 @@ def test_the_generator_orders_names_as_the_text_does(tmp_path: Path) -> None:
             format="nsp",
             added=f"2026-10-{10 + i:02d}T12:00:00Z",
         )
+        lib.add_title(Title(platform="switch", title_id=f"0100AB12000{i}0000", name=name))
     static.export(lib, tmp_path / "library", uid=UID, name="Shelf", page_size=10)
     page = json.loads((tmp_path / "library/v1/apps/switch/pages/1.json").read_text())
     assert [a["name"] for a in page["items"]] == ["Ärger im Hafen", "Éclat du Verger", "Frostline", "Zephyr Cove"]
