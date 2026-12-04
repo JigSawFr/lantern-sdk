@@ -415,6 +415,11 @@ def test_homebrew(app: LanternApp) -> None:
     problem(call(app, "GET", BASE + "/homebrew/org.example.starjar"), 400, "bad_request")  # two platforms
     problem(call(app, "GET", BASE + "/homebrew/org.example.nothing"), 404, "not_found")
     problem(call(app, "GET", BASE + "/homebrew/Not-an-id"), 404, "not_found")
+    # `updates` is the POST route's, not an entry: reading it answers 405 and names POST (SPEC.md § 2.4).
+    for method in ("GET", "HEAD"):
+        r = call(app, method, BASE + "/homebrew/updates")
+        assert r.status == 405 and r.headers["Allow"] == "POST", method
+    problem(call(app, "GET", BASE + "/homebrew/updates"), 405, "bad_request")
     ports = body(call(app, "GET", BASE + "/homebrew", query={"kind": "port"}))["items"]
     assert {e["id"] for e in ports} == {"org.example.tidewalk-port", "org.example.harborglow"}
     assert [e["id"] for e in body(call(app, "GET", BASE + "/homebrew", query={"genre": "puzzle"}))["items"]] == [
