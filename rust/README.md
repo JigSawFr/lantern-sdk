@@ -76,6 +76,13 @@ README says what is there.
   open: `Error::RefusedBackup`). Checked byte for byte against
   `vectors/encrypted-saves.json`.
 
+- **Administration** (SPEC.md § 5.7, scope `admin`): accounts (list, make,
+  freeze or change scopes, delete with `confirm`), devices (list, revoke),
+  waiting pairings (list, approve with its grant, refuse), invitations (list,
+  make, revoke) and every account's requests (filter, decline, done). Every
+  list has its `all_admin_*` that follows the pages. What the specification
+  refuses (a name, a scope, a state, a limit) is refused before it is sent.
+
 - **Save backups** (SPEC.md § 9):
   the account's backups, download checked against `size` and `sha256`,
   deletion, a backup in one request with its `Content-Digest`, and a
