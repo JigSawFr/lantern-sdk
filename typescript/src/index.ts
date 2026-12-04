@@ -81,7 +81,7 @@ export * as signatures from "./signatures.ts";
 export { DeviceKey } from "./signatures.ts";
 export { CertificateError, checkPin, short, spkiDer, spkiDigest, spkiSha256 } from "./spki.ts";
 export * as staticLibrary from "./static.ts";
-export { HttpStaticSource, StaticLibrary, type StaticSource } from "./static.ts";
+export { type FoundLibrary, findLibrary, HttpStaticSource, StaticLibrary, type StaticSource } from "./static.ts";
 export * as sync from "./sync.ts";
 export { ConsentRequired, GenerationChanged, type SyncState } from "./sync.ts";
 export * as variants from "./variants.ts";

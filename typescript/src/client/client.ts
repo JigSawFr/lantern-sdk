@@ -2016,7 +2016,7 @@ export class LanternClient {
             return await (sources[i] as Source).read(start, end);
           } catch (e) {
             failure = e;
-            first = i + 1 > sources.length - 1 ? sources.length - 1 : i + 1; // the server is never passed by
+            first = Math.min(i + 1, sources.length - 1); // the server is never passed by
           }
         }
         throw failure;

@@ -99,6 +99,34 @@ jobs:
       - name: node --test
         run: npm test
 
+  # The unit tests on the other systems a console's tools run on; the
+  # integration suites need the Python and the openssl of Linux runners.
+  # Not required, as c.yml's macos: GitHub's macOS runners sometimes leave a
+  # job without a machine. A failure is still shown, and looked at.
+  other-systems:
+    name: unit tests (${{ matrix.os }}, Node 26)
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'windows-2025' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ "xcode-27", "windows-2025" ]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: node --test
+        run: npm test
+
   hostile:
     name: the malicious test server (Node ${{ matrix.node }})
     runs-on: ubuntu-26.04

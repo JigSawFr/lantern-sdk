@@ -160,6 +160,25 @@ def test_pairing_without_a_key_and_the_limits() -> None:
     assert code(call(app, "GET", BASE + "/pairing/p_unknown")) == "gone"
 
 
+def test_a_refused_poll_does_not_move_the_interval() -> None:
+    """L-5.2-15: `interval` counts from the last poll answered, not from one refused with 429."""
+    app = lantern()
+    assert app.desk is not None
+    now = [1000.0]
+    app.desk.clock = lambda: now[0]
+    first = start(app, key=None)
+    assert call(app, "GET", first["poll"]).status == 202  # answered at t=1000
+    interval = app.desk._pending[first["poll"].rsplit("/", 1)[1]].interval
+    now[0] += 1.0
+    refused = call(app, "GET", first["poll"])
+    assert code(refused) == "slow_down"
+    assert int(refused.headers["Retry-After"]) == int(interval * 0.8 - 1.0 + 0.999)  # what is left, not `interval`
+    now[0] += 1.0
+    assert code(call(app, "GET", first["poll"])) == "slow_down"  # a second refusal does not push it back
+    now[0] = 1000.0 + interval * 0.8 + 0.01  # as long as the first answer's interval, from the answered poll
+    assert call(app, "GET", first["poll"]).status == 202
+
+
 def test_a_bearer_only_token_on_a_server_that_wants_keys() -> None:
     accounts = demo_accounts()
     accounts.add_token("et_old-console-token-0000000000000000", "noor", "Noor's old console", ["library"])

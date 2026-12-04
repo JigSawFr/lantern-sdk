@@ -112,7 +112,7 @@ signed by it (§ 5.4).
 ```python
 from lantern.pinning import FileServerStore
 
-store = FileServerStore("servers.json")  # its owner's alone; or your keychain's
+store = FileServerStore("servers.json")  # its owner's alone; or KeyringServerStore(), below
 client = lantern.LanternClient("https://192.0.2.10:8443/", verify=False, platform="switch")
 pairing = client.pair("Lea's console", ["library", "saves"])
 show(pairing.code, pairing.verify, pairing.fingerprint)  # and pairing.verify_complete as a QR code
@@ -131,8 +131,11 @@ with lantern.LanternClient.paired(store.server(record.uid)) as client:
   (show both fingerprints, pair again only when the user asks).
 - `pair(key=False)` asks for a bearer-only token; a server may refuse it
   (`key_required`). The private key never leaves the device: a
-  `ServerStore` keeps it with the token (`FileServerStore`, or one over the
-  system's keychain).
+  `ServerStore` keeps it with the token: `FileServerStore` (a file, 0600), or
+  `lantern.keyring_store.KeyringServerStore()`, over the system's keyring
+  (Keychain, Credential Manager, Secret Service; `pip install keyring`, SPEC.md
+  § 5.4, L-5.4-5). A machine with no keyring raises `StoreUnavailable`: nothing
+  falls back to a file without being asked.
 - The clock: the client takes the offset of the server's `Date` from the
   handshake when it is off by half the server's `auth.skew` or more, and
   signs again once, with the server's `Date`, after `signature_expired`;
@@ -718,6 +721,13 @@ before serving an entry), `make_package()` and `zip_manifest()`.
 anonymous: it gets `anonymous_scopes` on a `public` server, nothing on a
 private one.
 
+### Routes going away
+
+`LanternApp(..., deprecated={"/v1/apps": Deprecated(since, sunset, link)})` puts `Deprecation`, `Sunset` and
+`Link: <...>; rel="deprecation"` on every answer of that route and of what lies under it, errors included (SPEC.md
+§ 3.4, L-3.4-1, L-3.4-2); the longest key that covers a path wins. `since` and `sunset` are aware datetimes, `link`
+an https URL. Answering until the `Sunset` (L-3.4-3) is the server's own duty.
+
 ### TLS floor, HSTS, `uid` and immutable answers (draft 0.11)
 
 - The client offers nothing older than TLS 1.2 on any context it builds (the standard-library and httpx
@@ -777,14 +787,17 @@ that a harness checks what its client sent. The TLS scenarios need the
 
 ## What is not there yet
 
-- In the server toolkit: the routes it could mark deprecated
-  (`Deprecation`, `Sunset`), and a store of requests on disk (a server
-  gives its own `RequestStore`). Its event streams, and its locks of saves
-  and requests, live in one process: a server of several processes gives
-  each its own, or shares stores and a hub of its own making.
+- Event streams, and the locks of saves and requests, live in one process:
+  a server of several processes gives each its own hub, or shares stores
+  and a hub of its own making (the stores on disk, `SqliteAccounts`,
+  `SqliteRequests`, `SqliteJournal`, `SqliteSyncStore`, are shared by
+  processes; the event hub is not).
 - Drawing the QR code of `verify_complete`: the client gives its text; an
   app draws it with its own toolkit (SPEC.md § 5.2 wants no image from the
-  server).
+  server, and the library takes no drawing dependency for it).
+- Pinning a key through httpx trusts the one certificate it read: a
+  self-signed certificate that has expired fails there, and does not with
+  the standard-library transport.
 - Installing: the library says what to write and where, and checks it; it
   writes nothing on a device.
 
