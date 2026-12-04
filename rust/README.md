@@ -155,6 +155,25 @@ README says what is there.
   a chunk fails (L-22.3-4). The ranges are read from the server alone; a mirror
   or a peer is read through `assemble`'s own `read` callback.
 
+- **Static libraries, read** (SPEC.md § 21): `static_library::StaticLibrary`
+  reads a library served as files, over a `StaticSource` it is given: a folder
+  (`FolderSource`, which refuses a path or a link leading out of its root) or
+  a web host (`TransportSource`, over the caller's `Transport`: HTTPS or
+  loopback, no credential, no redirect followed, any `Content-Type` read as
+  JSON). Its pages are read in their chain (`apps`, `titles`, `homebrew`), a
+  title, an entry, cheat sets and their text, every `file` a document names
+  must be a path below the root (`relative_ok`, the vectors' paths), and every
+  file is checked by its size and SHA-256 as it arrives (nothing is kept
+  otherwise). What a static library cannot answer is computed from its pages:
+  `missing` by § 6.3's rules (the function `missing::missing` is the server's
+  too) and `homebrew_updates` by `build`. Differential updates read its chunk
+  indexes and ranges (`download_with_seeds`, the whole file on any failure).
+  `find_library(address, transport)` tells a server from a static library in
+  the order of L-21.3-3. A newer `schema` is `Error::NewerSchema`. Tested
+  against a library written to a folder and read from it and over a scripted
+  web host, with the layout vectors (`tests/static_library.rs`). Writing one
+  (the generator) is not in this library yet.
+
 - **The server** (feature `server`, SPEC.md § 4 to § 6; tokens, pairing and
   signed requests, § 5): a
   `Server` over a `Library` the application implements (or the `MemoryLibrary`
@@ -215,7 +234,7 @@ README says what is there.
 Not done yet in the server: invitations and rating caps (they come with `admin`
 and `titles`: a token carries its cap, nothing filters by it yet), and the rest of the families,
 a slice at a time as in the other languages: `titles`, `homebrew`, `saves`, `admin`, `events`,
-`peers`, `sync`, `deltas`, zstd and br for its JSON, and the static library for the client.
+`peers`, `sync`, `deltas`, zstd and br for its JSON, and the generator of static libraries.
 The table of families in the repository's README says where each stands.
 
 ## Checks
