@@ -916,6 +916,7 @@ TEST_CASE("server: an adapter answers what it cannot read as problem+json")
     REQUIRE(*read);
     CHECK((*read)->code == "too_large");
     CHECK((*read)->title == "Too large");
+    CHECK(status_text(202) == "Accepted");
     CHECK(status_text(416) == "Range Not Satisfiable");
     CHECK(status_text(299) == "Unknown");
 }

@@ -1,12 +1,17 @@
 /* The server of the C API over a small fictional library, for a look and for
  * the conformance run:
  *
- *     lantern_c_demo_server [port]
+ *     lantern_c_demo_server [port] [--accounts] [--private]
  *     python3 spec/conformance/run.py http://127.0.0.1:PORT/ --origin https://app.example.org
  *
- * It serves Lantern Core, anonymously (the handshake, the platforms, the apps
- * with their filters, sorts and pages, what a device is missing, and the
- * files with their ranges), as `lantern.h` offers it: the library is this
+ * It serves Lantern Core (the handshake, the platforms, the apps with their
+ * filters, sorts and pages, what a device is missing, and the files with
+ * their ranges), as `lantern.h` offers it: anonymously, or with `--accounts`
+ * with the tokens, the pairing, the invitations and the signed requests of
+ * § 5 over the library's accounts in memory (mira, who holds every scope, and
+ * her console's token, bound to a key made from a fixed phrase; noor, who
+ * reads the library: the same as the C++ demo's). `--private` asks for a
+ * token on the library. The library is this
  * file's callbacks, and the HTTP server a few lines of POSIX sockets, one
  * thread per connection, which only read the request, give it to
  * lantern_server_handle() and send what it answers. Plain HTTP on 127.0.0.1;
@@ -254,6 +259,54 @@ static int64_t clock_now(void* user)
 {
     (void)user;
     return (int64_t)time(NULL);
+}
+
+/* -------------------------------------------------------------- The accounts */
+
+/* The demo console's token and the phrase its device key is made from: the
+ * same as the C++ demo's (cpp/examples/demo_accounts.hpp), for the demo only,
+ * never a real device's. */
+#define DEMO_TOKEN "et_demo-0123456789abcdef0123456789abcdef"
+#define DEMO_KEY_PHRASE "Mira's fictional console key"
+
+static const char* const all_scopes[] = { "library", "saves", "cheats", "cheats.write", "requests", "admin",
+    "sync.read", "sync.write" };
+
+/* mira, noor and the console's token, in the library's memory store */
+static lantern_status make_accounts(lantern_account_store** out, lantern_error* error)
+{
+    lantern_status status = lantern_account_store_create_memory(NULL, out, error);
+    if (status != LANTERN_OK)
+        return status;
+    const int64_t now = clock_now(NULL);
+    lantern_account_info mira = LANTERN_INIT(lantern_account_info);
+    mira.name                 = "mira";
+    mira.scopes               = all_scopes;
+    mira.scope_count          = sizeof(all_scopes) / sizeof(all_scopes[0]);
+    mira.created              = now;
+    if ((status = lantern_account_store_add_account(*out, &mira, error)) != LANTERN_OK)
+        return status;
+    const char* const library_only[] = { "library" };
+    lantern_account_info noor        = LANTERN_INIT(lantern_account_info);
+    noor.name                        = "noor";
+    noor.scopes                      = library_only;
+    noor.scope_count                 = 1;
+    noor.created                     = now;
+    if ((status = lantern_account_store_add_account(*out, &noor, error)) != LANTERN_OK)
+        return status;
+    uint8_t seed[32];
+    lantern_sha256((const uint8_t*)DEMO_KEY_PHRASE, strlen(DEMO_KEY_PHRASE), seed);
+    lantern_device_key* key = NULL;
+    if ((status = lantern_device_key_from_seed(seed, NULL, &key, error)) != LANTERN_OK)
+        return status;
+    uint8_t public_key[32];
+    lantern_device_key_public_key(key, public_key);
+    lantern_device_key_free(key);
+    const lantern_str token = { DEMO_TOKEN, strlen(DEMO_TOKEN) };
+    const lantern_str owner = { "mira", 4 };
+    const lantern_str name  = { "Mira's console", 14 };
+    return lantern_account_store_add_token(*out, token, owner, name, all_scopes,
+        sizeof(all_scopes) / sizeof(all_scopes[0]), public_key, now, NULL, error);
 }
 
 /* ------------------------------------------------------------------ HTTP */
@@ -602,19 +655,27 @@ static int fail_with(const char* what, const lantern_error* error)
 
 int main(int argc, char** argv)
 {
-    unsigned port = 0;
-    if (argc > 2)
+    unsigned port    = 0;
+    bool with_accounts = false;
+    bool is_private    = false;
+    for (int i = 1; i < argc; ++i)
     {
-        fprintf(stderr, "usage: lantern_c_demo_server [port]\n");
-        return 2;
-    }
-    if (argc == 2)
-    {
-        char* end        = NULL;
-        const long given = strtol(argv[1], &end, 10);
-        if (end == argv[1] || *end != '\0' || given < 0 || given > 65535)
+        if (strcmp(argv[i], "--accounts") == 0)
         {
-            fprintf(stderr, "usage: lantern_c_demo_server [port]\n");
+            with_accounts = true;
+            continue;
+        }
+        if (strcmp(argv[i], "--private") == 0)
+        {
+            with_accounts = true;
+            is_private    = true;
+            continue;
+        }
+        char* end        = NULL;
+        const long given = strtol(argv[i], &end, 10);
+        if (end == argv[i] || *end != '\0' || given < 0 || given > 65535)
+        {
+            fprintf(stderr, "usage: lantern_c_demo_server [port] [--accounts] [--private]\n");
             return 2;
         }
         port = (unsigned)given;
@@ -643,6 +704,10 @@ int main(int argc, char** argv)
     if (lantern_library_create(&callbacks, NULL, &library, &error) != LANTERN_OK)
         return fail_with("library", &error);
 
+    lantern_account_store* accounts = NULL;
+    if (with_accounts && make_accounts(&accounts, &error) != LANTERN_OK)
+        return fail_with("accounts", &error);
+
     const char* const origins[]    = { DEMO_ORIGIN };
     lantern_server_options options = LANTERN_INIT(lantern_server_options);
     options.uid                    = DEMO_UID;
@@ -653,6 +718,8 @@ int main(int argc, char** argv)
     options.cors_origin_count      = 1;
     options.software_name          = "lantern-sdk C demo";
     options.software_version       = "0.1";
+    options.accounts               = accounts;
+    options.require_auth           = is_private;
     if (lantern_server_create(&options, library, random, clock, NULL, &server, &error) != LANTERN_OK)
         return fail_with("server", &error);
 
@@ -681,6 +748,7 @@ int main(int argc, char** argv)
         nanosleep(&pause, NULL);
     }
     lantern_server_free(server);
+    lantern_account_store_free(accounts);
     lantern_library_free(library);
     lantern_clock_free(clock);
     lantern_random_free(random);

@@ -96,6 +96,7 @@ endfunction()
 
 # The library -------------------------------------------------------------
 set(LANTERN_C_SOURCES
+    src/accounts.cpp
     src/callbacks.cpp
     src/client.cpp
     src/common.cpp

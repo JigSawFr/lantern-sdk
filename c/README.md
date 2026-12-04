@@ -6,7 +6,7 @@ client library: a thin, stable C ABI over the C++23 library of
 through JNI) and any language with a C FFI. One header,
 `include/lantern/lantern.h` (C11 or later, and C++), and one library,
 `Lantern::c` (shared) or `Lantern::c_static`. It follows the
-specification's **draft 0.11** (C API version 8).
+specification's **draft 0.11** (C API version 9).
 
 **Status: draft 0.11, the C++ client whole.** The handshake, pairing with a
 device key, signed requests, invitations, the library and its cursors,
@@ -27,7 +27,8 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 `lantern_transport_create_mbedtls()` offer no protocol older than TLS 1.2
 (SPEC.md § 2), as the C++ adapters do; the `uid` shape check of the C++
 `is_valid_server_uid()` is not exported. Since C API version 8, a server too
-(below): so far Lantern Core, the library of apps and their files.
+(below): so far Lantern Core, the library of apps and their files, and, since version 9, the accounts of § 5:
+tokens, pairing, invitations and signed requests.
 
 ## Building
 
@@ -310,6 +311,7 @@ where it is given a `lantern_error`.
 | `lantern_event_callbacks` | Each event of a stream (§ 18), for the call of `lantern_client_events()` only |
 | `lantern_held_files_callbacks` | What a console that shares holds whole, for its `lantern_peer_gate` (§ 19.4) |
 | `lantern_library` | What a server serves (§ 17): its platforms, apps and files; `apps()` and `platforms()` put what they answer in the sink they are given (`lantern_app_sink_add()`), `file()` a file and its reader (`lantern_file_sink_set()`) |
+| `lantern_account_store` | Where a server keeps its accounts, devices, pairings and invitations (§ 5): the library's own in memory (`lantern_account_store_create_memory()`), or your database through `lantern_account_callbacks`; each callback answers in a sink (`lantern_account_sink_add()`, `lantern_device_sink_add()`…) |
 | `lantern_static_files` | A static library's files (§ 21): the app's own (a USB key, an SD card), pushed into the sink it is lent with `lantern_download_sink_write()`; or `lantern_static_files_create_http()` |
 
 The library's own transports, `lantern_transport_create_curl()` (libcurl
@@ -329,12 +331,16 @@ library, with no HTTP framework and no socket of its own: an HTTP server of
 yours (a console's, an embedded one, libmicrohttpd, a few lines of sockets)
 hands `lantern_server_handle()` each request as it parsed it, and sends what
 the answer holds. It is built a slice at a time, like the C++ server and the
-Go and Rust ones; for now it serves **Lantern Core**, anonymously: the
+Go and Rust ones; for now it serves **Lantern Core**: the
 handshake (`/.well-known/lantern` and `<base>/v1`, which lists only what the
 server serves), the platforms, the apps with their filters, sorts, pages and
 cursors, what a device is missing, and the files with `Range` and
-`Repr-Digest`. Accounts (tokens, pairing, signatures) and the other families
-come with the next versions of the API.
+`Repr-Digest`; anonymously, or, with an account store (below), with the tokens,
+the pairing, the invitations and the signed requests of § 5 (`pairing` and
+`signatures`). The administration API (§ 5.7) is there too, as the C++ core
+offers it with a store that administers, but the family is not claimed until its
+checks all pass (with the titles and the requests of the next slices). The other
+families come with the next versions of the API.
 
 ```c
 lantern_library_callbacks callbacks = LANTERN_INIT(lantern_library_callbacks);
@@ -383,10 +389,59 @@ lantern_server_response_free(response);
   it serves. `random` and `clock` are borrowed, like the library, and outlive
   the server; a library serves one server (the base it gives its files).
 
-`examples/demo_server.c` serves ten fictional apps; ctest's `c_conformance`
+### Accounts, tokens and pairing
+
+An account store (`lantern_account_store`, passed as `options.accounts`) is
+where the server keeps its accounts, the devices paired to them, the pairings
+waiting for their user and the invitations. Without one the server is anonymous.
+Two kinds:
+
+- **The library's own, in memory**, behind a mutex:
+  `lantern_account_store_create_memory()`; you set the accounts up with
+  `lantern_account_store_add_account()` and, for a token that did not come by
+  pairing, `lantern_account_store_add_token()` (a key binds it to a device,
+  § 5.4); the server adds the devices and the pairings. All is lost with the
+  store, which is for a demo, a test, or a server whose accounts are few and
+  set up at start.
+- **Your own database**, through `lantern_account_callbacks`: the accounts, the
+  devices (by the SHA-256 of their token: the server never keeps a token), the
+  pairings and, when you also give the administration callbacks (all of them or
+  none), the invitations. Every callback puts what it finds in the sink it is
+  given (`lantern_account_sink_add()`, `lantern_device_sink_add()`,
+  `lantern_pairing_sink_add()`, `lantern_invitation_sink_add()`,
+  `lantern_pairing_poll_sink_set()`): nothing found, nothing added; a callback
+  that fails makes the request a 500. They are called from whichever thread calls
+  `lantern_server_handle()`: the store must be safe for that, and
+  `redeem_invitation()` and `poll_pairing()` atomic (L-5.5-2, L-5.2-15).
+
+```c
+lantern_account_store* accounts = NULL;
+lantern_account_store_create_memory(NULL, &accounts, &error);
+lantern_account_info mira = LANTERN_INIT(lantern_account_info);
+mira.name = "mira"; mira.scopes = scopes; mira.scope_count = scope_count;
+lantern_account_store_add_account(accounts, &mira, &error);
+
+options.accounts     = accounts;   /* borrowed: it outlives the server */
+options.require_auth = false;      /* true: a private server, a token on the library */
+options.bound_only   = false;      /* true: only tokens bound to a device key */
+```
+
+The server answers `POST <base>/v1/pairing` and the polls itself, and checks the
+signed requests (RFC 9421). The approval is the app's: its page, once the user is
+signed in there, reads the code the user typed with
+`lantern_server_waiting_pairing()` (the device, the scopes it asks for and, with
+`lantern_waiting_pairing_get_bound()`, whether it has a key), shows the server's
+short fingerprint beside it (`options.spki` says the key), and calls
+`lantern_server_approve_pairing()` for an account (and the scopes it agrees to)
+or `lantern_server_refuse_pairing()`. The token waits for the device's next poll.
+The two functions answer `LANTERN_ABSENT` when nothing waits under that code.
+
+`examples/demo_server.c` serves ten fictional apps, and with `--accounts` the
+accounts of the C++ demo (mira, noor and a console's token);  ctest's `c_conformance`
 starts it and runs the specification's conformance suite against it
 (`tests/conformance/run_conformance.py`): the checks of Lantern Core must
-pass.
+pass, anonymously, with accounts and with a token on a private server. Its one
+expected failure, `admin.rating-cap`, needs the titles of the next slice.
 
 ## Draft 0.5
 

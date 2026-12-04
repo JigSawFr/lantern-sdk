@@ -38,7 +38,8 @@ set(LANTERN_C_UNIT_SOURCES
     unit/v05_tests.c
     unit/v07_tests.c
     unit/v09_tests.c
-    unit/server_tests.c)
+    unit/server_tests.c
+    unit/accounts_tests.c)
 
 # Against the shared library (what it exports is enough) and the static one
 set(LANTERN_C_UNIT_VARIANTS static)
