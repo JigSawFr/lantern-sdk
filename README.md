@@ -44,8 +44,8 @@ Client and server libraries for the [Lantern protocol](https://github.com/JigSaw
 | [`c/`](c/README.md) | C | A C ABI over the C++ client, for Swift and Kotlin (JNI); documents read through accessors generated from the schemas |
 | [`python/`](python/README.md) | Python 3.11+ | `lantern-protocol`: the client (sync and async), a server toolkit with Flask and FastAPI adapters, the generator of static libraries, the malicious test server |
 | [`typescript/`](typescript/README.md) | TypeScript | `lantern-protocol`: the client for browsers and Node, with no runtime dependency, and a server toolkit for Node and web Requests (Hono) |
-| [`go/`](go/README.md) | Go 1.25+ | `github.com/JigSawFr/lantern-sdk/go`: being built, family by family: a full client and, so far, the server's `library`, `pairing` and `signatures` |
-| [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` (handshake, apps, pairing, downloads); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); DNS-SD, the rest of the client and the server toolkit follow, in slices |
+| [`go/`](go/README.md) | Go 1.25+ | `github.com/JigSawFr/lantern-sdk/go`: being built, family by family: a full client; the server's `library`, `pairing` and `signatures`; and static libraries read and written, with a `lantern-static` command |
+| [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` (handshake, apps, pairing, downloads); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); the server toolkit's first slice (feature `server`: the `library` family, over axum with feature `axum`); DNS-SD, the rest of the client and of the server follow, in slices |
 
 Each folder's README has the details: installing, every call, what is not there yet.
 
@@ -137,18 +137,18 @@ FastAPI is `lantern.server.fastapi.include(app, lantern_app)`; in Node, `Lantern
 
 ## 🧩 Families by language
 
-Each family of the specification (SPEC.md § 4.2), read as a client and served (client / server): ✓ yes, – no, ◐ part of it. C++ has a peer's side (`PeerGate`, § 19.4) and the first slices of a server core (the library family with its `titles`, `changes`, `sections` and `homebrew`, and the `cheats` sets, written with the scope `cheats.write`, read anonymously or with a token; the `saves` backups, `requests` for games, `pairing` with invitations and `signatures`, and the `admin` API (accounts, devices, pairings, invitations, rating caps, deleting an account, deciding requests); the `events`, a stream and the long poll of `changes`; the grants of `peers` and the `sync` collections; the chunk indexes of `deltas`; gzip for its JSON; all with their conformance run in CI, so ◐ until `tools/check_matrix.py` knows that run; the other families follow), and the C API wraps the C++ client. Rust is being built, a slice at a time ([`rust/`](rust/README.md)): its column is – until a family is read and served, with its conformance run in CI. CI checks the rows against the Python and TypeScript libraries' families and against what their demo servers offer ([`tools/check_matrix.py`](tools/check_matrix.py)); a server marked ✓ is one whose conformance suite runs in CI.
+Each family of the specification (SPEC.md § 4.2), read as a client and served (client / server): ✓ yes, – no, ◐ part of it. C++ has a peer's side (`PeerGate`, § 19.4) and the first slices of a server core (the library family with its `titles`, `changes`, `sections` and `homebrew`, and the `cheats` sets, written with the scope `cheats.write`, read anonymously or with a token; the `saves` backups, `requests` for games, `pairing` with invitations and `signatures`, and the `admin` API (accounts, devices, pairings, invitations, rating caps, deleting an account, deciding requests); the `events`, a stream and the long poll of `changes`; the grants of `peers` and the `sync` collections; the chunk indexes of `deltas`; gzip for its JSON; all with their conformance run in CI, so ◐ until `tools/check_matrix.py` knows that run; the other families follow), and the C API wraps the C++ client. Rust is being built, a slice at a time ([`rust/`](rust/README.md)): its column is – until a family is read and served, with its conformance run in CI (`library` is, anonymously). CI checks the rows against the Python, TypeScript, Go and Rust libraries' families and against what their demo servers offer ([`tools/check_matrix.py`](tools/check_matrix.py)); a server marked ✓ is one whose conformance suite runs in CI.
 
 <!-- families:start -->
 | Family | C++ | C | Python | TypeScript | Go | Rust |
 |---|---|---|---|---|---|---|
-| `library` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
-| `titles` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
-| `changes` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
-| `sections` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | – / – | – / – |
-| `homebrew` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
+| `library` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
+| `titles` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `changes` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `sections` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `homebrew` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
 | `saves` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
-| `cheats` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
+| `cheats` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
 | `requests` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | – / – |
 | `pairing` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
 | `signatures` | ✓ / ◐ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |

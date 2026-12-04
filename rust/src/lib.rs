@@ -27,8 +27,11 @@ pub mod pairing;
 pub mod peers;
 pub mod problem;
 pub mod profiles;
+#[cfg(feature = "server")]
+pub mod server;
 pub mod signatures;
 pub mod spki;
+pub mod sync;
 pub mod transport;
 pub mod uid;
 pub mod variants;

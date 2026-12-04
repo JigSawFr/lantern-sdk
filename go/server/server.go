@@ -10,7 +10,9 @@
 //	mux.Handle("/api/lantern/", s) // or: for _, p := range s.Patterns() { mux.Handle(p, s) }
 //
 // This version serves the family `library` (the handshake, the platforms, the apps, what a device is
-// missing, and the files with ranges and their digest), and, with Options.Accounts, who may read it:
+// missing, and the files with ranges and their digest), the families a Library offers by implementing their
+// interface (`titles`, `changes`, `sections`, `homebrew` and `cheats`: sources.go), the rating caps that hide what a
+// token's cap hides (SPEC.md § 5.6), and, with Options.Accounts, who may read it:
 //
 //   - without Accounts, everyone, anonymously: the scope `library` for all, no token, no pairing. A
 //     request that carries a token is refused with 401, as SPEC.md § 4.2 says of a token the server
@@ -31,6 +33,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
@@ -103,6 +106,9 @@ type Options struct {
 	Scheme string
 	// ClientAddr names the address a request's limits (pairing) count against; by default its peer's.
 	ClientAddr func(*http.Request) string
+	// CheatWrites lets a token with the scope `cheats.write` write cheat sets (SPEC.md § 10), when the Library
+	// implements CheatWriter; without it, POST, PUT and DELETE answer 405.
+	CheatWrites bool
 }
 
 const hstsMin = 15552000
@@ -142,6 +148,8 @@ type Server struct {
 	nonces       *nonces
 	pairLimit    *limiter
 	attempts     *limiter
+	cheatWrites  bool
+	cheatsMu     sync.Mutex // serializes the writes of cheat sets
 }
 
 // New is a server over lib.
@@ -209,6 +217,7 @@ func New(lib Library, opts Options) (*Server, error) {
 		now = time.Now
 	}
 	s.cursors = &cursors{sealer: newSealer(opts.Secret), lifetime: lifetime, now: now}
+	s.cheatWrites = opts.CheatWrites
 	s.now = now
 	if err := s.setupAccounts(opts); err != nil {
 		return nil, err
@@ -253,8 +262,32 @@ var routes = []route{
 	{"library", []string{"apps"}, []string{"GET", "HEAD"}, (*Server).handleApps},
 	{"library", []string{"apps", "missing"}, []string{"POST"}, (*Server).handleMissing},
 	{"library", []string{"files", "{}"}, []string{"GET", "HEAD"}, (*Server).handleFile},
+	{"changes", []string{"changes"}, []string{"GET", "HEAD"}, (*Server).handleChanges},
+	{"sections", []string{"sections"}, []string{"GET", "HEAD"}, (*Server).handleSections},
+	{"titles", []string{"titles"}, []string{"GET", "HEAD"}, (*Server).handleTitles},
+	{"titles", []string{"titles", "changes"}, []string{"GET", "HEAD"}, (*Server).handleTitleChanges},
+	{"titles", []string{"titles", "{}"}, []string{"GET", "HEAD"}, (*Server).handleTitle},
+	{"titles", []string{"media", "{}"}, []string{"GET", "HEAD"}, (*Server).handleMedia},
+	{"homebrew", []string{"homebrew"}, []string{"GET", "HEAD"}, (*Server).handleHomebrewList},
+	{"homebrew", []string{"homebrew", "updates"}, []string{"POST"}, (*Server).handleHomebrewUpdates},
+	{"homebrew", []string{"homebrew", "{}"}, []string{"GET", "HEAD"}, (*Server).handleHomebrewEntry},
+	{"cheats", []string{"cheats"}, []string{"GET", "HEAD"}, (*Server).handleCheats},
+	{"cheats.write", []string{"cheats"}, []string{"POST"}, (*Server).handleCheatPost},
+	{"cheats", []string{"cheats", "{}"}, []string{"GET", "HEAD"}, (*Server).handleCheatText},
+	{"cheats.write", []string{"cheats", "{}"}, []string{"PUT", "DELETE"}, (*Server).handleCheatWrite},
 	{"pairing", []string{"pairing"}, []string{"POST"}, (*Server).handlePairStart},
 	{"pairing", []string{"pairing", "{}"}, []string{"GET"}, (*Server).handlePairPoll},
+}
+
+// callerKey holds who calls in the request's context, for the handlers that hide what a rating cap hides.
+type callerKey struct{}
+
+func callerOf(r *http.Request) *caller {
+	c, _ := r.Context().Value(callerKey{}).(*caller)
+	if c == nil {
+		return &caller{state: "anonymous"}
+	}
+	return c
 }
 
 // argKey holds the route's one argument (a file's id, a pairing's poll address) in the request's context.
@@ -337,8 +370,11 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 		}
 		segments[i] = unescaped
 	}
-	var matched []route
-	var args []string
+	type candidate struct {
+		route
+		args []string
+	}
+	var matched []candidate
 	for _, rt := range routes {
 		if len(rt.pattern) != len(segments) {
 			continue
@@ -353,15 +389,19 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 			}
 		}
 		if ok {
-			matched, args = append(matched, rt), found
-			break
+			matched = append(matched, candidate{rt, found})
+		}
+	}
+	var offered []candidate // those of a family the server has: a route not offered is as good as none
+	for _, m := range matched {
+		if s.offered(m.family) {
+			offered = append(offered, m)
 		}
 	}
 	if len(matched) == 0 {
 		return NotFound("No such route on this server.")
 	}
-	rt := matched[0]
-	if !s.offered(rt.family) {
+	if len(offered) == 0 {
 		return NotFound("This server does not offer it.")
 	}
 	acct, p := s.account(r)
@@ -371,12 +411,27 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 	if p := s.checkSignature(r, acct); p != nil {
 		return p
 	}
-	if !slices.Contains(rt.methods, r.Method) {
-		return methodNotAllowed(rt.methods)
+	// A method of a family the server does not offer (writing cheat sets) is one the route does not take.
+	var rt route
+	var args []string
+	var allowed []string
+	for _, m := range offered {
+		for _, method := range m.methods {
+			if !slices.Contains(allowed, method) {
+				allowed = append(allowed, method)
+			}
+		}
+		if rt.handler == nil && slices.Contains(m.methods, r.Method) {
+			rt, args = m.route, m.args
+		}
+	}
+	if rt.handler == nil {
+		return methodNotAllowed(allowed)
 	}
 	if p := s.allow(acct, rt.family); p != nil {
 		return p
 	}
+	r = r.WithContext(context.WithValue(r.Context(), callerKey{}, acct))
 	if len(args) > 0 {
 		r = r.WithContext(context.WithValue(r.Context(), argKey{}, args[0]))
 	}

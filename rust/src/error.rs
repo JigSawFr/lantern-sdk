@@ -58,6 +58,19 @@ pub enum Error {
         /// The status, when there was one.
         status: Option<u16>,
     },
+    /// Sync without its user's consent (SPEC.md § 20.1): nothing of it is read
+    /// or written, and the application asks first. Agreeing to one collection
+    /// does not cover another (L-20.1-2).
+    ConsentRequired(String),
+    /// The generation a client kept is no longer the server's (SPEC.md § 20.3,
+    /// L-20.3-2): the user's sync data was deleted. The client dropped its copy
+    /// of the state and turned sync off: ask the user again before it syncs.
+    GenerationChanged {
+        /// The generation kept.
+        kept: String,
+        /// The server's now.
+        now: String,
+    },
 }
 
 impl Error {
@@ -104,6 +117,14 @@ impl fmt::Display for Error {
             ),
             Self::InsecureTransport(message) => write!(f, "insecure transport: {message}"),
             Self::UnexpectedResponse { message, .. } => f.write_str(message),
+            Self::ConsentRequired(message) => {
+                write!(f, "sync without the user's consent: {message}")
+            }
+            Self::GenerationChanged { kept, now } => write!(
+                f,
+                "the sync data was deleted on the server (generation {kept} is now {now}): \
+                 sync is off until asked again"
+            ),
         }
     }
 }

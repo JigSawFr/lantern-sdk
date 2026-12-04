@@ -24,7 +24,10 @@ type File struct {
 	SHA256 string // lower-case hex
 	// ContentType is the file's media type; application/octet-stream when empty.
 	ContentType string
-	Open        func() (io.ReadSeekCloser, error)
+	// Immutable says what its address names never changes (an image or a chunk named by its SHA-256, SPEC.md
+	// § 14, L-14-5): the answer is kept for a year.
+	Immutable bool
+	Open      func() (io.ReadSeekCloser, error)
 }
 
 // FileOfPath is the file at path, hashed now.
@@ -115,6 +118,13 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, file File) *P
 	contentType := file.ContentType
 	if contentType == "" {
 		contentType = "application/octet-stream"
+	}
+	if file.Immutable {
+		visibility := "public"
+		if r.Header.Get("Authorization") != "" {
+			visibility = "private"
+		}
+		h.Set("Cache-Control", visibility+", max-age=31536000, immutable")
 	}
 	h.Set("Content-Type", contentType)
 	h.Set("Accept-Ranges", "bytes")

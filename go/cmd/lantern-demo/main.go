@@ -78,7 +78,7 @@ func run(addr, cert, key, discovery, dnssd string, multicast bool, acc accountsO
 		if err != nil {
 			return err
 		}
-		opts.Accounts, opts.Public = accounts, acc.public
+		opts.Accounts, opts.Public, opts.CheatWrites = accounts, acc.public, true
 		if acc.tokenFile != "" {
 			if err := os.WriteFile(acc.tokenFile, []byte(creds.Token), 0o600); err != nil {
 				return err

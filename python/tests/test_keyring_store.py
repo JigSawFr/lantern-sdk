@@ -95,5 +95,5 @@ def test_the_package_missing_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
 
     monkeypatch.setitem(sys.modules, "keyring", None)  # import raises ImportError
-    with pytest.raises(StoreUnavailable, match="pip install keyring"):
+    with pytest.raises(StoreUnavailable, match="the keyring is not installed"):
         KeyringServerStore()

@@ -3,8 +3,10 @@
 # C++ library built without exceptions too), MSVC and Xcode, its tests (unit,
 # against the specification's reference server, the header as C11, C17 and
 # C++, the ABI and the shared library's exports), the sanitizers,
-# clang-tidy, the install, and its bindings' sketches: the Swift package on
-# macOS, the JNI glue with the NDK.
+# clang-tidy, the install, and its bindings: the Kotlin file compiled and
+# tested on the JVM against the JNI library, the Swift package on macOS, the
+# JNI glue with the NDK, the XCFramework built for the Apple platforms, and
+# the binary interface compared with the base's by abidiff.
 name: c
 
 # Called by ci.yml when the C API's files change: its folder, the C++
@@ -327,3 +329,114 @@ jobs:
             -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release -DLANTERN_WERROR=ON
           cmake --build build
           test -f build/liblantern_jni.so
+
+  # Lantern.kt compiled (warnings are errors) and its tests run on the JVM,
+  # through the JNI library of c/bindings/kotlin/src/main/c, over the real
+  # C library: the specification's examples answered by a Transport of Kotlin.
+  # The Gradle and the JDK are the runner's.
+  kotlin:
+    name: kotlin (JVM, JNI)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: ./.github/actions/cmake
+        with:
+          ccache: c-kotlin
+      - name: JNI library
+        run: |
+          cmake -S c/bindings/kotlin/src/main/c -B build/jni -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DLANTERN_WERROR=ON -DLANTERN_C_BUILD_TESTS=OFF -DLANTERN_C_BUILD_EXAMPLES=OFF
+          cmake --build build/jni
+          ccache --show-stats
+      - name: Kotlin
+        working-directory: c/bindings/kotlin
+        run: |
+          gradle --version | grep -E '^(Gradle|Kotlin|JVM)'
+          gradle test --no-daemon --console=plain "-PlanternJniDir=$GITHUB_WORKSPACE/build/jni"
+
+  # The binary interface against the base's (a pull request's base, or the
+  # push's previous commit): abi_dump.py checks the headers' text, this the
+  # compiled library's types, with libabigail. c/tools/abi_compare.py says what
+  # fails: a removal or a change while LANTERN_C_ABI_VERSION stays.
+  abi:
+    name: binary interface (abidiff)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/cmake
+        with:
+          ccache: c-abi
+      - name: abidiff
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends abigail-tools libcurl4-openssl-dev libmbedtls-dev
+      - name: Base
+        id: base
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          base=${PR_BASE:-$PUSH_BEFORE}
+          # A first push, or a base that had no C API yet: nothing to compare with
+          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ] \
+              || ! git cat-file -e "$base:c/include/lantern/lantern.h" 2>/dev/null; then
+            echo "No base with a C API to compare with"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The library does not need the specification's submodule, only the tests do
+          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+      # Debug information, which abidiff reads the types from; the shared
+      # library alone
+      - name: Build both
+        if: steps.base.outputs.found == 'true'
+        run: |
+          build() { # source tree, build folder
+            cmake -S "$1/c" -B "$2" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+              -DLANTERN_C_BUILD_TESTS=OFF -DLANTERN_C_BUILD_EXAMPLES=OFF -DLANTERN_C_SHARED=ON
+            cmake --build "$2" --target lantern_c
+          }
+          build "$RUNNER_TEMP/base" "$RUNNER_TEMP/build-old"
+          build "$GITHUB_WORKSPACE" "$RUNNER_TEMP/build-new"
+      - name: Compare
+        if: steps.base.outputs.found == 'true'
+        run: |
+          python3 c/tools/abi_compare.py \
+            --old-library "$RUNNER_TEMP/build-old/liblantern_c.so" --old-include "$RUNNER_TEMP/base/c/include" \
+            --new-library "$RUNNER_TEMP/build-new/liblantern_c.so" --new-include c/include
+
+  # Lantern.xcframework (c/tools/xcframework.sh): iOS, the simulator and
+  # macOS, built with Xcode, its slices checked. Kept for the run, to try an
+  # app against. Not required, as the macos job: the macOS runners sometimes
+  # leave a job without a machine.
+  xcframework:
+    runs-on: xcode-27
+    continue-on-error: true
+    timeout-minutes: 45
+    name: xcframework (Xcode)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: ./.github/actions/cmake
+      - name: Build
+        run: c/tools/xcframework.sh "$RUNNER_TEMP/xcframework"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Lantern.xcframework
+          path: ${{ runner.temp }}/xcframework/Lantern.xcframework
+          retention-days: 7
+          if-no-files-found: error
