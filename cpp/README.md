@@ -155,11 +155,24 @@ for peers and the sync: see
 ## Server core
 
 `lantern/server.hpp`: what answers the protocol's routes, with no HTTP
-framework and no socket of its own, as `PeerGate` is for a peer. Eight slices so
+framework and no socket of its own, as `PeerGate` is for a peer. Ten slices so
 far: **Lantern Core, read-only**, **tokens, pairing and signatures**, the
 library's **changes, sections, titles, homebrew and cheat sets**, the
 **save backups**, the **requests and the administration**, the **events**, and the
-**peers and sync**.
+**peers and sync**, the **chunk indexes** of differential updates, and the
+**compression** of JSON answers.
+
+- gzip (§ 2.1, L-2.1-1 to L-2.1-3): a JSON answer of `compression_min` bytes
+  (256) or more goes out with `Content-Encoding: gzip` when the client's
+  `Accept-Encoding` allows it (q-values, `*` and `identity` read as RFC 9110
+  says; `accepts_gzip()`), written by `gzip()` (`lantern/deflate.hpp`: LZ77 over
+  a 32 KiB window and the fixed Huffman code, CRC-32, no zlib, the same bytes
+  for the same input, read back by `gunzip()`). It carries `Vary:
+  Accept-Encoding` and an ETag of its own (`"tag-gzip"`, which answers
+  If-None-Match; a HEAD says what the GET would). A file, a range, a stream, a
+  304 and an answer that would not be smaller are never encoded.
+  `ServerOptions::compression` turns it off. `zstd` and `br` are not offered,
+  so the suite's `compression.json` check warns.
 
 - the handshake at `/.well-known/lantern` and `<base>/v1` (§ 4.2), which lists
   only what the server serves: `features` says `library`, `titles`, `changes`,
@@ -447,6 +460,20 @@ upper case hex included; the answer is `no-store`. Keep the seed for grants alon
 peers themselves (§ 19.4, `PeerGate`) are consoles, and mirrors (§ 19.2) are the library's
 `mirrors` members: neither is a server's route.
 
+**Deltas** (§ 22; `options.deltas`). The server's side of the family is the **chunk index**:
+`MemoryLibrary::offer_deltas({.chunker_size, .min_file_size})` (call it before adding) gives
+`chunks` (`url`, `size`, `sha256`) to each app and homebrew package whose file is at least
+`min_file_size` bytes (1 MiB by default), cut once by `lantern-cdc-1` with the library's own
+chunker (`chunks.hpp`: `chunker_size` 0 chooses the smallest that keeps its chunks about 16,384
+at most) and its index written once, in canonical JSON, cached by the file's SHA-256 and dropped
+with the last app that names the file. With `options.deltas` the handshake says `deltas` (for
+a caller who reads the library) and `GET <base>/v1/chunks/sha256/{hex}`, for the scope
+`library`, answers with the index of a file the caller may read (its platform, its rating cap),
+`immutable` for a year and with `Range` like any file, and `404` for any other, upper case hex
+and a file without `chunks` included. The chunks themselves are ranges of the file. Another
+`Library` gives its own indexes with `Library::chunk_index()`. `unit/server_deltas_tests.cpp`
+plays `vectors/chunks.json` against the library.
+
 **Sync** (§ 20; `options.sync`, a `SyncStore`, which needs accounts; `limits.sync_items` is the
 store's `item_limit()`). `GET <base>/v1/sync` (the scope `sync.read`) gives the account's
 `generation`, the revision and live items of `wishes` and `installed`, and the caller's own
@@ -494,7 +521,8 @@ decided, an account deleted), +events (the stream and its resuming, the
 heartbeat, the streams a token holds, a revoked device's stream ended, the
 long poll), +peers (the grant key, grants that verify; the checks of a peer program
 need `--peer` and are left out), +sync (the overview, the merge rule, a date far ahead,
-If-Match, another generation, another device's item, malformed items) and +encrypted_saves (except without it, where a backup with an
+If-Match, another generation, another device's item, malformed items), +deltas (the demo's two updates of one game carry chunk indexes: their bytes, their cut
+again, the route, a newer version put together from the older) and +encrypted_saves (except without it, where a backup with an
 encryption must be a 400); anonymously the suite leaves out the signed requests it has no key
 for and the writing of a set. `ctest -R server` plays the library read by this library's own
 client over the listener, `ctest -R unit` the server's cases in memory.
@@ -928,8 +956,9 @@ if (done)
 - **Compression** (§ 2.1) beyond gzip: the client asks for `gzip` on its JSON
   calls (never on a file or a stream) and reads it with `gunzip()`
   (`lantern/inflate.hpp`, no dependency, the limits of § 13 applying once
-  decompressed); `zstd` and `br` need a decoder of their own, which a
-  platform brings by an adapter later.
+  decompressed), the server writes it with `gzip()` (`lantern/deflate.hpp`);
+  `zstd` and `br` need a coder of their own, which a platform brings by an
+  adapter later.
 - **The mbedTLS adapter's connections**: one per request; keeping them is
   for a later version.
 - **Annex B's retries** (backoff with jitter, `Retry-After` as a floor):

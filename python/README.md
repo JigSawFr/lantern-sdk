@@ -448,13 +448,25 @@ FastAPI is the same with `lantern.server.fastapi.include(app, lantern_app)`.
 
 Rather than an `authenticate` hook over tokens of its own, a server can let
 the toolkit pair devices and issue their tokens: give it an `Accounts`
-store (`MemoryAccounts` is one; implement the interface over your
-database).
+store: `MemoryAccounts` for tests and demos, `SqliteAccounts` for a server
+that must remember its pairings across a restart (one SQLite file, the
+standard library only, readable by its owner alone, of a versioned
+`schema`: a file of a newer one is not opened, nor written to), or your own
+implementation of the interface over your database.
+
+An account can carry a `rating_cap` of its own (`update_user(name, rating_cap=…)`, `None` removes it): it holds
+for every device of the account, at once, and where a device has a cap too the stricter of the two applies
+(`ratings.stricter`). `update_device()` renames a device, cuts its scopes back, changes its own cap or suspends it
+(`suspended=True`): the device stays paired and is answered as a frozen account until it is lifted. Suspension is
+the toolkit's own, outside the specification; on the wire it reads as `frozen`.
 
 ```python
-from lantern.server import LanternApp, MemoryAccounts, User
+from lantern.server import LanternApp, SqliteAccounts
 
-accounts = MemoryAccounts([User("lea", ("library", "saves")), User("ada", ("library", "admin"))])
+accounts = SqliteAccounts("accounts.sqlite3")
+for name, scopes in (("lea", ("library", "saves")), ("ada", ("library", "admin"))):
+    if accounts.user(name) is None:
+        accounts.create_user(name, scopes)
 app = LanternApp(
     library,
     uid=SERVER_UID,
@@ -464,6 +476,18 @@ app = LanternApp(
     spki=MY_TLS_KEY_SHA256,
     secret=SECRET,
 )
+```
+
+A store of your own is checked against the contract the toolkit's stores pass,
+`lantern.server.contracts` (`ACCOUNTS_CONTRACT`, `REQUESTS_CONTRACT`,
+`CHANGELOG_CONTRACT`, `SYNC_CONTRACT`, `INDEX_CONTRACT`): each
+check takes a fresh, empty store and raises `AssertionError` when it behaves
+otherwise.
+
+```python
+@pytest.mark.parametrize("check", ACCOUNTS_CONTRACT, ids=lambda c: c.__name__)
+def test_my_accounts(check, tmp_path):
+    check(MyAccounts(tmp_path / "db"))
 ```
 
 It then offers `pairing` and `signatures` to every caller, and `admin` to

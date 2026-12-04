@@ -35,6 +35,7 @@ if (LANTERN_BUILD_TESTS)
         unit/main.cpp
         unit/client_tests.cpp
         unit/crypto_tests.cpp
+        unit/deflate_tests.cpp
         unit/dnssd_tests.cpp
         unit/document_tests.cpp
         unit/homebrew_tests.cpp
@@ -45,6 +46,7 @@ if (LANTERN_BUILD_TESTS)
         unit/requires_tests.cpp
         unit/server_auth_tests.cpp
         unit/server_catalog_tests.cpp
+        unit/server_deltas_tests.cpp
         unit/server_events_tests.cpp
         unit/server_homebrew_tests.cpp
         unit/server_requests_tests.cpp

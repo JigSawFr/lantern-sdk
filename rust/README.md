@@ -33,7 +33,8 @@ README says what is there.
   `signatures` and `ed25519-refused` vectors).
 - **The client** over a `Transport` trait that the caller implements (the
   library does no input or output, draws no random bytes and reads no clock
-  but the ones it is given): the handshake, the apps list and `missing`,
+  but the ones it is given): the handshake, the apps list and `missing`, `changes`, `sections` and
+  the titles (one, many, changes),
   pairing with a bound key, credentials and signature for the server's origin
   alone, a clock mended after `signature_expired`, downloads resumed with a
   `Range` and committed only once size and SHA-256 are right
@@ -53,6 +54,25 @@ README says what is there.
   read as hints (`read_reply`, fuzzed), the directed broadcast address, and
   `discover()` over a `Datagram` socket the caller can supply (`UdpDatagram`
   is the standard library's).
+
+- **Homebrew** (SPEC.md § 8): `homebrew_list`, `homebrew`, `homebrew_updates`;
+  and `lantern_protocol::homebrew`: device paths and manifests checked by the
+  vectors (canonical caseless match for two paths, via `caseless`), the digest
+  of a manifest, the bytes an author signs and their strict Ed25519 check,
+  the packages for an architecture, and the key pinned at the first install
+  (`check_pin`) with both short fingerprints to show on a change.
+
+- **Cheats and requests** (SPEC.md §§ 10, 11): the sets of a build, their text
+  checked against `size` and `sha256` (1 MiB at most), adding, replacing and
+  deleting a set (scope `cheats.write`), and the account's requests: list,
+  ask, withdraw.
+
+- **Save backups** (SPEC.md § 9, not yet the end-to-end encrypted ones):
+  the account's backups, download checked against `size` and `sha256`,
+  deletion, a backup in one request with its `Content-Digest`, and a
+  resumable upload (`save_upload_resumable`) that asks the server where it
+  stands after a conflict or a cut connection. An upload address on another
+  host is refused.
 
 - **A server that means harm** (`tests/hostile.rs`): a body that never ends,
   a document nested without end, something that is not JSON, a listing that

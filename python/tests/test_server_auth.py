@@ -17,8 +17,9 @@ from lantern import signatures as sig
 from lantern.http import Headers
 from lantern.models import RatingCap
 from lantern.server import LanternApp, ServerRequest, ServerResponse
-from lantern.server.accounts import AccountError, MemoryAccounts, User, typed_code
+from lantern.server.accounts import AccountError, MemoryAccounts, User, token_hash, typed_code
 from lantern.server.pairing import Limiter, approval_page
+from lantern.server.title_requests import StoredRequest
 
 HOST = "shelf.example.org"
 BASE = "/api/lantern/v1"
@@ -285,6 +286,81 @@ def test_a_rating_cap_hides_what_is_above_it() -> None:
     file_id = hidden[0]["file"].rsplit("/", 1)[-1]
     assert capped("GET", f"{BASE}/files/{file_id}").status == 404
     assert all(c["title_id"] != title for c in doc(capped("GET", BASE + "/cheats"))["cheats"])
+
+
+def test_an_account_cap_holds_for_its_devices() -> None:
+    accounts = demo_accounts()
+    accounts.add_token(
+        "et_wide-00000000000000000000000000000",
+        "mira",
+        "Wide",
+        ["library"],
+        key=KEY.public,
+        rating_cap=RatingCap(age=18),
+    )
+    app = lantern(accounts=accounts)
+
+    def cap_of(token: str, key: sig.DeviceKey) -> Any:
+        return doc(call(app, "GET", BASE, token=token, key=key))["account"].get("rating_cap")
+
+    assert cap_of(DEMO_TOKEN, DEMO_KEY) is None and cap_of("et_wide-00000000000000000000000000000", KEY) == {"age": 18}
+    accounts.update_user("mira", rating_cap=RatingCap(age=7, unrated="hide"))  # at once, for devices already paired
+    assert cap_of(DEMO_TOKEN, DEMO_KEY) == {"age": 7, "unrated": "hide"}
+    assert cap_of("et_wide-00000000000000000000000000000", KEY) == {"age": 7, "unrated": "hide"}
+    accounts.update_user("mira", rating_cap=RatingCap(age=18))
+    own = next(d for d in accounts.devices("mira") if d.token_hash == token_hash(DEMO_TOKEN))
+    accounts.update_device(own.id, rating_cap=RatingCap(age=3))  # a device's own cap, stricter than its account's
+    assert cap_of(DEMO_TOKEN, DEMO_KEY) == {"age": 3}
+    assert cap_of("et_wide-00000000000000000000000000000", KEY) == {"age": 18}  # the other keeps the account's
+    accounts.update_user("mira", rating_cap=None)
+    assert cap_of("et_wide-00000000000000000000000000000", KEY) == {"age": 18}  # then only its own
+
+
+def test_a_suspended_device_is_answered_as_a_frozen_account() -> None:
+    accounts = demo_accounts()
+    app = lantern(accounts=accounts)
+    device = accounts.devices("mira")[0]
+    assert mira(app, "GET", BASE + "/apps").status == 200
+    accounts.update_device(device.id, suspended=True)
+    held = mira(app, "GET", BASE + "/apps")
+    assert held.status == 403 and code(held) == "account_frozen"
+    assert doc(mira(app, "GET", BASE))["account"]["state"] == "frozen"  # the wire has no other word for it
+    accounts.update_device(device.id, suspended=False)
+    assert mira(app, "GET", BASE + "/apps").status == 200
+
+
+def test_a_server_deletes_an_account_and_what_is_kept_for_it() -> None:
+    accounts = demo_accounts()
+    app = lantern(accounts=accounts)
+    accounts.create_user("ines", ["library"])
+    token, _ = accounts.issue("ines", "console", ["library"])
+    assert app.requests is not None
+    app.requests.add(
+        StoredRequest(
+            id="r_1",
+            user="ines",
+            platform="switch",
+            title_id="0100000000010000",
+            status="open",
+            created="2026-11-08T00:00:00Z",
+        )
+    )
+    app.requests.add(
+        StoredRequest(
+            id="r_2",
+            user="mira",
+            platform="switch",
+            title_id="0100000000020000",
+            status="open",
+            created="2026-11-08T00:00:00Z",
+        )
+    )
+    app.delete_account("ines")
+    assert accounts.user("ines") is None and accounts.device_of(token) is None
+    assert [r.id for r in app.requests.requests()] == ["r_2"]  # only what was kept for her goes
+    with pytest.raises(AccountError) as unknown:
+        app.delete_account("ines")
+    assert unknown.value.status == 404
 
 
 def test_the_approval_page() -> None:
