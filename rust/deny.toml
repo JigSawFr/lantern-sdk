@@ -10,6 +10,12 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # curve25519-dalek's AVX-512 backend: the library never selects it (it is
+    # opt-in by a `curve25519_dalek_backend` cfg), and no fixed version exists
+    # yet. Remove once a patched release is out.
+    "RUSTSEC-2026-0620",
+]
 
 [licenses]
 version = 2
