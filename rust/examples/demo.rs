@@ -9,6 +9,11 @@
 //! It speaks plain HTTP on a loopback address only (SPEC.md § 2): TLS is the
 //! application's, and this demo has none. `--discovery 127.0.0.1:47115` also
 //! answers LAN discovery on that UDP address.
+//!
+//! `--pairing public` (or `private`, which asks for a token) also pairs
+//! devices (SPEC.md § 5.2) and takes tokens bound to a key (§ 5.4). A demo has
+//! no sign-in, so it approves nothing: an application's own page calls
+//! `Server::approve_pairing`, as the tests do.
 
 #![allow(clippy::assigning_clones)]
 
@@ -21,7 +26,9 @@ use std::sync::Arc;
 
 use lantern_protocol::client::OsEntropy;
 use lantern_protocol::server::axum_adapter::router;
-use lantern_protocol::server::{Discovery, Options, Server};
+use lantern_protocol::server::{
+    AccountInfo, Auth, Discovery, MemoryAccounts, MemoryTokens, Options, Server,
+};
 
 fn argument(name: &str) -> Option<String> {
     let mut args = std::env::args().skip(1);
@@ -62,6 +69,17 @@ async fn run() -> Result<(), String> {
     options.software_version = env!("CARGO_PKG_VERSION").to_owned();
     options.motd = "A fictional library, for tests.".to_owned();
     options.cors_origins = vec![demo::ORIGIN.to_owned()];
+    if let Some(mode) = argument("--pairing") {
+        let accounts = Arc::new(MemoryAccounts::new());
+        accounts.insert(AccountInfo::new("demo", &["library"]));
+        let mut auth = Auth::new(accounts, Arc::new(MemoryTokens::new()), entropy.clone());
+        auth.public = match mode.as_str() {
+            "public" => true,
+            "private" => false,
+            other => return Err(format!("--pairing: public or private, not {other}")),
+        };
+        options.auth = Some(auth);
+    }
     let server = Arc::new(Server::new(Arc::new(library), options).map_err(|e| e.to_string())?);
     if let Some(udp) = argument("--discovery") {
         let socket = UdpSocket::bind(&udp).map_err(|e| format!("--discovery {udp}: {e}"))?;
@@ -74,7 +92,11 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|e| format!("{addr}: {e}"))?;
     eprintln!("demo: serving on http://{addr}{}/v1", demo::BASE);
-    axum::serve(listener, router(server, false))
-        .await
-        .map_err(|e| e.to_string())
+    // With the callers' addresses, for the limits on pairing.
+    axum::serve(
+        listener,
+        router(server, false).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .map_err(|e| e.to_string())
 }

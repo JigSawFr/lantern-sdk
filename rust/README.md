@@ -155,7 +155,8 @@ README says what is there.
   a chunk fails (L-22.3-4). The ranges are read from the server alone; a mirror
   or a peer is read through `assemble`'s own `read` callback.
 
-- **The server, first slice** (feature `server`, SPEC.md § 4 to § 6): a
+- **The server** (feature `server`, SPEC.md § 4 to § 6; tokens, pairing and
+  signed requests, § 5): a
   `Server` over a `Library` the application implements (or the `MemoryLibrary`
   for demos and small servers) answers a `Request` with a `Reply`, without
   input or output of its own, random bytes or clock but the ones it is given
@@ -166,19 +167,56 @@ README says what is there.
   what a device is missing (`missing`, also a function of its own), and the
   files with `Range`, `If-Range`, `ETag` and `Repr-Digest`; gzip, `ETag` and
   `304`, CORS for the origins named and a browser's preflight, `HSTS`,
-  problem+json for every error, a 401 with the Bearer challenge for a token
-  (this server knows none), and `Discovery`, the answer to LAN discovery
-  (only to a local address, five a second at most). With the feature `axum`,
-  `server::axum_adapter::router` gives a `Router` to serve or to nest, files
-  read in blocks on tokio's blocking threads. `examples/demo.rs` serves a
-  fictional library; the specification's conformance suite runs against it in
-  CI, in the tests and as a program (`tests/server_conformance.rs`, `Lantern
-  Core`).
+  problem+json for every error, `Date` on every answer, and `Discovery`, the
+  answer to LAN discovery (only to a local address, five a second at most).
+  With the feature `axum`, `server::axum_adapter::router` gives a `Router` to
+  serve or to nest, files read in blocks on tokio's blocking threads.
+  `examples/demo.rs` serves a fictional library; the specification's
+  conformance suite runs against it in CI, in the tests and as a program
+  (`tests/server_conformance.rs`, `Lantern Core`).
+  - **Without `Options::auth`**, the library is served to everyone and a token
+    is a 401, as before.
+  - **With it** (`Auth`: the `Accounts` and `Tokens` the application keeps,
+    `MemoryAccounts` and `MemoryTokens` for tests and small servers, and the
+    entropy that makes tokens), the server pairs devices (SPEC.md § 5.2): the
+    code (8 symbols, 40 bits), the poll address (192 bits) that gives the
+    token once, `verify` and `verify_complete`, `202` while waiting, `410`
+    for a refusal, an expiry or a second collection, `slow_down` with a
+    `Retry-After` counted from the last poll answered, limits per address on
+    pairing requests and on wrong codes, and a page at `/pair` that shows the
+    device and the short fingerprint of the server's key and approves nothing.
+    The approval is the application's (no password goes through the
+    server's routes): its own sign-in calls `Server::pairings`,
+    `pairing_by_code` (a typed code read as L-5.2-14 says, its misses
+    counted), `approve_pairing` (the scopes are those asked, approved and the
+    account's) and `refuse_pairing`. Tokens are kept as SHA-256 hashes
+    (L-5.1-3), bound to the device key at pairing, which is refused when it is
+    not a canonical key or is of small order; a request that carries a bound
+    token is checked as § 5.4 orders it (`signature_required`,
+    `signature_invalid`, `signature_expired`, `signature_replayed`, a body
+    that does not match its `Content-Digest` is a 422, `Accept-Signature` on
+    each 401); the poll of a pairing with a key is signed by it; an
+    anonymous call is the `library` scope or a 401 as `Auth::public` says; a
+    frozen account is a 403 `account_frozen` with every feature at 0 but
+    `pairing` and `signatures`; a token never holds a scope its account lost.
+    `Request::remote` (the address; `axum_adapter` reads it when the router is
+    served with `into_make_service_with_connect_info`) keys the limits.
+    Tested without a network (`tests/server_auth.rs`, the Rust client pairing
+    with a key and reading signed included) and by the conformance suite with
+    the token and the key of a device the test pairs and approves.
+  - **DNS-SD** (`server::mdns::Responder`, SPEC.md § 4.1, L-4.1-4): the
+    service `_lantern._tcp` with the keys `uid`, `path` and `v`, answered to
+    the questions for the type, the instance, the host and the list of
+    services, by multicast or by unicast to a one-shot query, silent beyond
+    the local networks; `reply` is without input or output, `serve` reads the
+    socket the application bound to port 5353. The suite's `--dns-sd` check
+    passes against it.
 
-What follows, a slice at a time, the same as the other languages: the
-static library for the client, and the rest of the server (tokens and pairing, signed
-requests, `titles`, `homebrew`, `saves`, `admin`, `events`, zstd and br for its JSON). The
-table of families in the repository's README says where each stands.
+Not done yet in the server: invitations and rating caps (they come with `admin`
+and `titles`: a token carries its cap, nothing filters by it yet), and the rest of the families,
+a slice at a time as in the other languages: `titles`, `homebrew`, `saves`, `admin`, `events`,
+`peers`, `sync`, `deltas`, zstd and br for its JSON, and the static library for the client.
+The table of families in the repository's README says where each stands.
 
 ## Checks
 

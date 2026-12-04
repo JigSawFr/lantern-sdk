@@ -78,3 +78,7 @@ required-features = ["axum"]
 [[test]]
 name = "server"
 required-features = ["server"]
+
+[[test]]
+name = "server_auth"
+required-features = ["server"]
