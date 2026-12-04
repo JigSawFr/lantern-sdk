@@ -41,14 +41,14 @@ import socket
 import ssl
 import sys
 import threading
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 from lantern._base import SCHEMA, JSONValue
 from lantern.digest import sha256_file
-from lantern.discovery import PEER_SERVICE, PORT
+from lantern.discovery import PEER_SERVICE, PORT, IPVersion, dnssd_addresses, open_zeroconf
 from lantern.grants import grant_key, is_private, read_grant
 from lantern.http import Headers
 from lantern.limits import DATAGRAM, NAME, clip
@@ -271,18 +271,21 @@ class Peer(ThreadingHTTPServer):
         threading.Thread(target=loop, daemon=True).start()
         return sock
 
-    def advertise_dnssd(self, address: str, *, interfaces: Any = None) -> Any:
+    def advertise_dnssd(
+        self, address: str | Sequence[str], *, interfaces: Any = None, ip_version: IPVersion = "all"
+    ) -> Any:
         """Advertises the peer with DNS-SD as `_lantern-peer._tcp` (SPEC.md § 19.5), with the TXT keys
-        servers, path, v and tls; the zeroconf.Zeroconf to close(). The `dnssd` extra."""
+        servers, path, v and tls; the zeroconf.Zeroconf to close(). `address` is one address or several, IPv4 and
+        IPv6 alike. The `dnssd` extra."""
         try:
-            from zeroconf import InterfaceChoice, ServiceInfo, Zeroconf
+            from zeroconf import ServiceInfo
         except ImportError as e:  # pragma: no cover - the extra is missing
             raise ImportError("DNS-SD needs the dnssd extra: pip install 'lantern-protocol[dnssd]'") from e
         label = "".join(c if c.isalnum() or c in " -" else "-" for c in self.name)[:63].strip() or "Lantern peer"
         info = ServiceInfo(
             PEER_SERVICE,
             f"{label}.{PEER_SERVICE}",
-            addresses=[socket.inet_aton(address)],
+            addresses=dnssd_addresses(address),
             port=self.port,
             properties={
                 "servers": ",".join(sorted(self.keys)),
@@ -291,7 +294,7 @@ class Peer(ThreadingHTTPServer):
                 "tls": "1" if self.tls else "0",
             },
         )
-        zc = Zeroconf(interfaces=interfaces if interfaces is not None else InterfaceChoice.All)
+        zc = open_zeroconf(interfaces, ip_version)
         zc.register_service(info)
         return zc
 

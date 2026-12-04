@@ -188,7 +188,7 @@ jobs:
       - name: Fuzz
         working-directory: rust/fuzz
         run: |
-          for target in documents answers fields events peers; do
+          for target in documents answers fields events peers chunks; do
             cargo "+$NIGHTLY" fuzz run "$target" -- -max_total_time=30
           done
 

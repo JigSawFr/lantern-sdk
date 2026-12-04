@@ -18,10 +18,11 @@ import ipaddress
 import json
 import socket
 import threading
+from collections.abc import Sequence
 from typing import Any
 
 from lantern._base import SCHEMA, JSONValue
-from lantern.discovery import PORT, SERVICE
+from lantern.discovery import PORT, SERVICE, IPVersion, dnssd_addresses, open_zeroconf
 from lantern.limits import DATAGRAM, NAME, clip
 from lantern.server.app import LanternApp
 from lantern.server.pairing import Limiter
@@ -99,22 +100,31 @@ class DiscoveryResponder:
         self._thread.join(2)
 
 
-def advertise_dnssd(app: LanternApp, https_port: int, address: str, *, interfaces: Any = None) -> Any:
+def advertise_dnssd(
+    app: LanternApp,
+    https_port: int,
+    address: str | Sequence[str],
+    *,
+    interfaces: Any = None,
+    ip_version: IPVersion = "all",
+) -> Any:
     """Advertises the server with DNS-SD as `_lantern._tcp` (L-4.1-4), with the
     TXT keys uid, path and v; gives the zeroconf.Zeroconf to close() when the
-    server stops. Needs the `dnssd` extra (the zeroconf package)."""
+    server stops. `address` is one address or several, IPv4 and IPv6 alike (a
+    dual-stack server gives both); the advertisement answers on IPv4 and IPv6
+    (`ip_version`). Needs the `dnssd` extra (the zeroconf package)."""
     try:
-        from zeroconf import InterfaceChoice, ServiceInfo, Zeroconf
+        from zeroconf import ServiceInfo
     except ImportError as e:  # pragma: no cover - the extra is missing
         raise ImportError("DNS-SD needs the dnssd extra: pip install 'lantern-protocol[dnssd]'") from e
     label = "".join(c if c.isalnum() or c in " -" else "-" for c in app.name)[:63].strip() or "Lantern"
     info = ServiceInfo(
         SERVICE,
         f"{label}.{SERVICE}",
-        addresses=[socket.inet_aton(address)],
+        addresses=dnssd_addresses(address),
         port=https_port,
         properties={"uid": app.uid, "path": app.base, "v": "1"},
     )
-    zc = Zeroconf(interfaces=interfaces if interfaces is not None else InterfaceChoice.All)
+    zc = open_zeroconf(interfaces, ip_version)
     zc.register_service(info)
     return zc

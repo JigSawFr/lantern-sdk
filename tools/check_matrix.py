@@ -10,13 +10,18 @@ it ("client / server": ✓ yes, – no, ◐ part of it). What can be shown is:
 - a server toolkit that is checked (Python's, TypeScript's: a caller who holds
   every scope; Go's and Rust's: their demos' one anonymous caller) shows ✓ for exactly the
   families its demo offers;
-- no other server claims ✓: it would have no conformance run to show it.
+- the C++ server shows ✓ for exactly the families whose checks the conformance runs of ctest must pass
+  (cpp/tests/integration/run_conformance.py, which `ctest` runs against the C++ demo server);
+- the Rust and Go clients show ✓ for a family whose calls exist and are called by the library's own tests, ◐ when
+  only some are, – when none is (their calls are listed in CLIENTS below);
+- no other server claims ✓: it would have no conformance run to show it, and the C API has no server.
 
   tools/check_matrix.py        (from the repository's root; needs uv, node, go and cargo)
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import subprocess
@@ -27,6 +32,66 @@ ROOT = Path(__file__).resolve().parent.parent
 #: The columns of the table, in order, and which of them are servers that are checked.
 LIBRARIES = ("C++", "C", "Python", "TypeScript", "Go", "Rust")
 CHECKED = ("Python", "TypeScript", "Go", "Rust")
+#: The C++ server's conformance runs (ctest's `conformance`): the check that shows each family, as the runner names it.
+CPP_CONFORMANCE = {
+    "library": "features.library",
+    "titles": "features.titles",
+    "changes": "features.changes",
+    "sections": "features.sections",
+    "homebrew": "features.homebrew",
+    "saves": "features.saves",
+    "cheats": "features.cheats",
+    "requests": "features.requests",
+    "pairing": "features.pairing",
+    "signatures": "signatures.accept-signature",
+    "admin": "features.admin",
+    "events": "features.events",
+    "peers": "features.peers",
+    "sync": "features.sync",
+    "encrypted_saves": "e2e.upload",
+    "deltas": "features.deltas",
+}
+#: The calls that read each family in the Rust client (`fn name`, under rust/src) and the Go client (`func … Name`, under
+#: go/), which the libraries' tests must call. A family with no entry is not read.
+CLIENTS: dict[str, dict[str, list[str]]] = {
+    "Rust": {
+        "library": ["apps", "all_apps", "missing"],
+        "titles": ["title", "titles"],
+        "changes": ["changes", "title_changes"],
+        "sections": ["sections"],
+        "homebrew": ["homebrew_list", "homebrew", "homebrew_updates"],
+        "saves": ["saves", "save_upload", "save_download"],
+        "cheats": ["cheat_sets", "cheat_text", "cheat_add"],
+        "requests": ["requests", "request_title"],
+        "pairing": ["pair", "poll_pairing"],
+        "signatures": ["sign_request"],
+        "admin": ["admin_users", "admin_pairings", "admin_invitations", "admin_requests"],
+        "encrypted_saves": ["save_upload_encrypted", "save_download_encrypted"],
+    },
+    "Go": {
+        "library": ["AppsPage", "Apps", "MissingPage", "Missing"],
+        "titles": ["Title", "Titles"],
+        "changes": ["Changes", "TitleChanges"],
+        "sections": ["Sections"],
+        "homebrew": ["HomebrewEntry", "Homebrew", "HomebrewUpdates"],
+        "saves": ["Saves", "DownloadSave", "UploadSave"],
+        "cheats": ["Cheats", "CheatText", "AddCheat"],
+        "requests": ["Requests", "RequestTitle"],
+        "pairing": ["Pair", "WaitForPairing"],
+        "signatures": ["SignRequest"],
+        "admin": ["AdminUsers", "AdminDevices", "AdminInvitations", "AdminRequests"],
+        "encrypted_saves": ["UploadEncryptedSave", "DownloadEncryptedSave"],
+        "events": ["Events", "PollEvents"],
+        "peers": ["Grant", "OpenMirror"],
+        "sync": ["Syncer"],
+        "deltas": ["DownloadWithSeeds"],
+    },
+}
+#: Where each client's calls are defined, how a definition reads, and where its tests are.
+CLIENT_SOURCES = {
+    "Rust": ("rust/src", "*.rs", r"\bfn {name}\b", "rust/tests", "*.rs", r"\b{name}\("),
+    "Go": ("go", "*.go", r"^func (?:\([^)]*\) )?{name}\b", "go", "*_test.go", r"\b{name}\("),
+}
 CELL = re.compile(r"^(✓|–) / (✓|–|◐)$")
 
 
@@ -35,6 +100,42 @@ def run(command: list[str], folder: str) -> dict[str, list[str]]:
     if done.returncode != 0:
         sys.exit(f"{' '.join(command)} (in {folder}) failed:\n{done.stderr}")
     return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def client_support(library: str) -> dict[str, str]:
+    """For each family, ✓ (every call defined and called by a test), ◐ (some are), – (none)."""
+    src, src_glob, define, tests, tests_glob, use = CLIENT_SOURCES[library]
+    defined_text = "\n".join(
+        f.read_text(encoding="utf-8")
+        for f in sorted((ROOT / src).rglob(src_glob))
+        if not f.name.endswith("_test.go")
+    )
+    tests_text = "\n".join(f.read_text(encoding="utf-8") for f in sorted((ROOT / tests).rglob(tests_glob)))
+    out: dict[str, str] = {}
+    for family, names in CLIENTS[library].items():
+        ok = [
+            n
+            for n in names
+            if re.search(define.format(name=re.escape(n)), defined_text, re.M)
+            and re.search(use.format(name=re.escape(n)), tests_text)
+        ]
+        out[family] = "✓" if len(ok) == len(names) else ("◐" if ok else "–")
+    return out
+
+
+def cpp_conformed() -> set[str]:
+    """The families whose check every run of the C++ conformance must pass, once ctest has the run."""
+    cmake = (ROOT / "cpp/CMakeLists.txt").read_text(encoding="utf-8")
+    if "add_test(NAME conformance" not in cmake:
+        sys.exit("cpp/CMakeLists.txt no longer adds ctest's `conformance`: the C++ server has no run to show")
+    path = ROOT / "cpp/tests/integration/run_conformance.py"
+    spec = importlib.util.spec_from_file_location("run_conformance", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    must_pass = [set(required) for (_name, _flags, _token, _levels, required) in module.RUNS]
+    everywhere = set.union(*must_pass)
+    return {family for family, check in CPP_CONFORMANCE.items() if check in everywhere}
 
 
 def table() -> list[tuple[str, dict[str, str]]]:
@@ -73,6 +174,8 @@ def main() -> None:
         problems.append(f"the table's rows {[n for n, _ in rows]} are not the families {python['families']}")
     if python["families"] != rust["families"]:
         problems.append(f"Python's families {python['families']} are not Rust's {rust['families']}")
+    clients = {library: client_support(library) for library in CLIENTS}
+    conformed = cpp_conformed()
     served = {
         "Python": set(python["server"]),
         "TypeScript": set(typescript["server"]),
@@ -82,14 +185,26 @@ def main() -> None:
     for name, cells in rows:
         for library, cell in cells.items():
             server = cell.split(" / ")[1]
-            if library in CHECKED:
+            client = cell.split(" / ")[0]
+            if library in clients:
+                want = clients[library].get(name, "–")
+                if client != want:
+                    problems.append(f"{name} / {library}: the table says '{client}' as a client, its calls and tests say '{want}'")
+            if library == "C++":
+                want = "✓" if name in conformed else "–"
+                if server != want:
+                    problems.append(f"{name} / C++: the table says '{server}', the conformance runs say '{want}'")
+            elif library == "C":
+                if server != "–":
+                    problems.append(f"{name} / C: the C API has no server, the table says '{server}'")
+            elif library in CHECKED:
                 if (server == "✓") != (name in served[library]):
                     problems.append(f"{name} / {library}: the table says '{server}', the demo server {'offers' if name in served[library] else 'does not offer'} it")
-            elif server == "✓":
-                problems.append(f"{name} / {library}: a server marked ✓ needs a conformance run in CI, and this check knows none for it")
+            elif server != "–":
+                problems.append(f"{name} / {library}: a server marked '{server}' needs a conformance run in CI, and this check knows none for it")
     if problems:
         sys.exit("README.md's table of families:\n  " + "\n  ".join(problems))
-    print(f"the table of {len(rows)} families agrees with the Python, TypeScript, Go and Rust servers")
+    print(f"the table of {len(rows)} families agrees with the servers of Python, TypeScript, Go, Rust and C++, and the clients of Rust and Go")
 
 
 if __name__ == "__main__":
