@@ -711,7 +711,7 @@
       "where": {
         "cpp": "cpp/include/lantern/events.hpp",
         "python": "python/src/lantern/server/__init__.py",
-        "typescript": "typescript/src/server/accounts.ts"
+        "typescript": "typescript/src/node/sqlite-accounts.ts"
       }
     },
     {
