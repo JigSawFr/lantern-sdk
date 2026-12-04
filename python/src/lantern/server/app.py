@@ -323,8 +323,10 @@ class LanternApp:
     - `events`: offer the family events (SPEC.md § 18): a stream at
       <base>/v1/events, and long polls with changes?wait=; `heartbeat`,
       `event_streams` and `wait_limit` are the handshake's limits.heartbeat,
-      .event_streams and .wait. Streams are held in this process: run one
-      process, or give each its own hub. `stream_probe`: how often an idle
+      .event_streams and .wait. An open stream is held by the process that
+      answers it. The events are kept in memory, in this process: with several processes, give them all one
+      `SqliteEventHub` (and the same `secret`) as `events`, and an event emitted by one reaches the streams and
+      long polls of the others. `stream_probe`: how often an idle
       stream writes a blank line, to learn that its client left.
       `library_changed()` and `emit()` send events of the server's own.
     - `grant_seed`: the 32-byte seed of the server's grant key (SPEC.md
@@ -383,7 +385,7 @@ class LanternApp:
         token_lifetime: float | None = None,
         scheme: str | None = None,
         pair_page: Callable[[ServerRequest], ServerResponse] | None = None,
-        events: bool = True,
+        events: bool | EventHub = True,
         heartbeat: int = 15,
         event_streams: int = 2,
         wait_limit: int = 60,
@@ -446,7 +448,7 @@ class LanternApp:
             if accounts is not None
             else None
         )
-        self.hub = EventHub() if events else None
+        self.hub = events if isinstance(events, EventHub) else (EventHub() if events else None)
         self.heartbeat, self.event_streams, self.wait_limit = heartbeat, event_streams, wait_limit
         self.stream_probe, self.stream_lifetime = stream_probe, stream_lifetime
         self.grant_seed, self.grant_lifetime = grant_seed, grant_lifetime

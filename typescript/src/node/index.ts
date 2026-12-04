@@ -39,8 +39,14 @@ import { type KeyPins, readServerRecord, type ServerRecord, type ServerStore } f
 import { nodeSha256 } from "./hash.ts";
 import { NodeTransport, type NodeTransportOptions } from "./transport.ts";
 
+export {
+  KEYRING_SERVICE,
+  type Keyring,
+  KeyringServerStore,
+  StoreUnavailable,
+  systemKeyring,
+} from "./keyring.ts";
 export { NodeTransport, type NodeTransportOptions, socketSpki } from "./transport.ts";
-
 export { nodeSha256 };
 
 /** The hashes a client compares a port's data file with, for launchCheck() (SPEC.md § 8.6). */

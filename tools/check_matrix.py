@@ -8,11 +8,11 @@ it ("client / server": ✓ yes, – no, ◐ part of it). What can be shown is:
 - the rows are the families of the Python library's vocabulary, in its order,
   and those of the TypeScript and Go libraries', the same;
 - a server toolkit that is checked (Python's, TypeScript's: a caller who holds
-  every scope; Go's: its demo's one anonymous caller) shows ✓ for exactly the
+  every scope; Go's and Rust's: their demos' one anonymous caller) shows ✓ for exactly the
   families its demo offers;
 - no other server claims ✓: it would have no conformance run to show it.
 
-  tools/check_matrix.py        (from the repository's root; needs uv, node and go)
+  tools/check_matrix.py        (from the repository's root; needs uv, node, go and cargo)
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 #: The columns of the table, in order, and which of them are servers that are checked.
 LIBRARIES = ("C++", "C", "Python", "TypeScript", "Go", "Rust")
-CHECKED = ("Python", "TypeScript", "Go")
+CHECKED = ("Python", "TypeScript", "Go", "Rust")
 CELL = re.compile(r"^(✓|–) / (✓|–|◐)$")
 
 
@@ -62,6 +62,7 @@ def main() -> None:
     python = run(["uv", "run", "python", "tools/families.py"], "python")
     typescript = run(["node", "tools/families.ts"], "typescript")
     go = run(["go", "run", "./internal/tools/families"], "go")
+    rust = run(["cargo", "run", "--quiet", "--locked", "--example", "families", "--features", "server"], "rust")
     problems: list[str] = []
     if python["families"] != typescript["families"]:
         problems.append(f"Python's families {python['families']} are not TypeScript's {typescript['families']}")
@@ -70,7 +71,14 @@ def main() -> None:
     rows = table()
     if [name for name, _ in rows] != python["families"]:
         problems.append(f"the table's rows {[n for n, _ in rows]} are not the families {python['families']}")
-    served = {"Python": set(python["server"]), "TypeScript": set(typescript["server"]), "Go": set(go["server"])}
+    if python["families"] != rust["families"]:
+        problems.append(f"Python's families {python['families']} are not Rust's {rust['families']}")
+    served = {
+        "Python": set(python["server"]),
+        "TypeScript": set(typescript["server"]),
+        "Go": set(go["server"]),
+        "Rust": set(rust["server"]),
+    }
     for name, cells in rows:
         for library, cell in cells.items():
             server = cell.split(" / ")[1]
@@ -81,7 +89,7 @@ def main() -> None:
                 problems.append(f"{name} / {library}: a server marked ✓ needs a conformance run in CI, and this check knows none for it")
     if problems:
         sys.exit("README.md's table of families:\n  " + "\n  ".join(problems))
-    print(f"the table of {len(rows)} families agrees with the Python, TypeScript and Go servers")
+    print(f"the table of {len(rows)} families agrees with the Python, TypeScript, Go and Rust servers")
 
 
 if __name__ == "__main__":

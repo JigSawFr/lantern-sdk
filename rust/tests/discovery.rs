@@ -101,3 +101,150 @@ fn discovery_over_udp_takes_one_reply_per_server() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].name, "Living room shelf");
 }
+
+// Peers (SPEC.md § 19.5) and DNS-SD.
+
+const PEER: &str = r#"{"schema":1,"lantern":"peer","uid":"p1","name":"Lea's Switch","port":47116,"base":"/lantern","tls":false,"slots":2,"servers":["s1","s2"]}"#;
+
+#[test]
+fn a_peers_reply_is_read_and_a_hint_only() {
+    use lantern_protocol::discovery::read_peer_reply;
+    let lan: IpAddr = "192.168.1.30".parse().unwrap();
+    let peer = read_peer_reply(PEER.as_bytes(), lan).unwrap();
+    assert_eq!(peer.url, "http://192.168.1.30:47116/lantern");
+    assert_eq!((peer.slots, peer.servers.len()), (2, 2));
+    assert_eq!(peer.name, "Lea's Switch");
+    let bad = [
+        ("a server's", PEER.replace("\"peer\"", "\"server\"")),
+        (
+            "a newer schema",
+            PEER.replace("\"schema\":1", "\"schema\":2"),
+        ),
+        ("no slots", PEER.replace("\"slots\":2", "\"slots\":0")),
+        ("nine slots", PEER.replace("\"slots\":2", "\"slots\":9")),
+        ("port 0", PEER.replace("47116", "0")),
+        ("port 65536", PEER.replace("47116", "65536")),
+        ("a base with ?", PEER.replace("/lantern", "/l?x")),
+        ("a base without /", PEER.replace("/lantern", "lantern")),
+        ("servers not text", PEER.replace("[\"s1\",\"s2\"]", "[1]")),
+        (
+            "tls not a boolean",
+            PEER.replace("\"tls\":false", "\"tls\":\"no\""),
+        ),
+        ("no uid", PEER.replace("\"uid\":\"p1\",", "")),
+        ("not JSON", "peer".to_owned()),
+        (
+            "too long",
+            format!("{}{}}}", &PEER[..PEER.len() - 1], " ".repeat(1300)),
+        ),
+        (
+            "seventeen servers",
+            PEER.replace(
+                "[\"s1\",\"s2\"]",
+                &format!("[{}]", vec!["\"s\""; 17].join(",")),
+            ),
+        ),
+    ];
+    for (name, doc) in bad {
+        assert!(
+            read_peer_reply(doc.as_bytes(), lan).is_none(),
+            "{name} was read"
+        );
+    }
+    // Plain HTTP from a public address: a grant never goes there (L-19.4-6).
+    let public: IpAddr = "8.8.8.8".parse().unwrap();
+    assert!(read_peer_reply(PEER.as_bytes(), public).is_none());
+    let tls = PEER.replace("\"tls\":false", "\"tls\":true");
+    assert!(read_peer_reply(tls.as_bytes(), public).is_some());
+    // What a server says is not a peer's.
+    assert!(read_peer_reply(&reply(""), lan).is_none());
+    assert!(read_reply(PEER.as_bytes(), lan).is_none());
+}
+
+fn txt(pairs: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+#[test]
+fn dns_sd_advertisements_are_read() {
+    use lantern_protocol::discovery::{from_txt, peer_from_txt};
+    let lan: IpAddr = "10.0.0.7".parse().unwrap();
+    let server = from_txt(
+        lan,
+        8443,
+        &txt(&[("uid", "6f1c2a8e"), ("path", "/api/lantern"), ("v", "1,2")]),
+        "Shelf",
+    )
+    .unwrap();
+    assert_eq!(server.url, "https://10.0.0.7:8443/");
+    assert_eq!(server.versions, [1, 2]);
+    for pairs in [
+        vec![("path", "/api"), ("v", "1")],
+        vec![("uid", "u"), ("path", "api"), ("v", "1")],
+        vec![("uid", "u"), ("path", "/api"), ("v", "x")],
+        vec![("uid", "u"), ("path", "/api"), ("v", "0")],
+        vec![("uid", "u"), ("path", "/api")],
+    ] {
+        assert!(
+            from_txt(lan, 8443, &txt(&pairs), "n").is_none(),
+            "{pairs:?}"
+        );
+    }
+    assert!(
+        from_txt(
+            lan,
+            0,
+            &txt(&[("uid", "u"), ("path", "/a"), ("v", "1")]),
+            "n"
+        )
+        .is_none()
+    );
+
+    let peer = peer_from_txt(
+        lan,
+        47116,
+        &txt(&[
+            ("servers", "s1,s2"),
+            ("path", "/lantern"),
+            ("v", "1"),
+            ("tls", "0"),
+        ]),
+        "Console",
+    )
+    .unwrap();
+    assert_eq!(peer.url, "http://10.0.0.7:47116/lantern");
+    assert_eq!((peer.servers.len(), peer.tls, peer.slots), (2, false, 1));
+    for pairs in [
+        vec![("servers", "s1"), ("path", "/lantern"), ("v", "1")],
+        vec![
+            ("servers", "s1"),
+            ("path", "/lantern"),
+            ("v", "x"),
+            ("tls", "0"),
+        ],
+        vec![
+            ("servers", "s1"),
+            ("path", "lantern"),
+            ("v", "1"),
+            ("tls", "0"),
+        ],
+        vec![
+            ("servers", "s1"),
+            ("path", "/lantern"),
+            ("v", "1"),
+            ("tls", "2"),
+        ],
+    ] {
+        assert!(
+            peer_from_txt(lan, 1, &txt(&pairs), "n").is_none(),
+            "{pairs:?}"
+        );
+    }
+    // Plain HTTP at a public address is no peer's.
+    let public: IpAddr = "8.8.8.8".parse().unwrap();
+    let plain = txt(&[("servers", "s"), ("path", "/l"), ("v", "1"), ("tls", "0")]);
+    assert!(peer_from_txt(public, 1, &plain, "n").is_none());
+}

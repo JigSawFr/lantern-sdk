@@ -6,6 +6,7 @@
  */
 #include <jni.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,6 +20,9 @@ JNIEXPORT jlong JNICALL Java_dev_boreale_lantern_Native_clientCreate(
     JNIEnv* env, jobject self, jstring origin, jstring user_agent, jstring platform, jobject transport);
 JNIEXPORT jobjectArray JNICALL Java_dev_boreale_lantern_Native_clientHandshake(
     JNIEnv* env, jobject self, jlong handle);
+JNIEXPORT jobjectArray JNICALL Java_dev_boreale_lantern_Native_clientApps(JNIEnv* env, jobject self,
+    jlong handle, jstring platform, jstring type, jstring title_id, jstring q, jstring sort, jint page_size,
+    jstring cursor);
 JNIEXPORT void JNICALL Java_dev_boreale_lantern_Native_clientFree(JNIEnv* env, jobject self, jlong handle);
 
 /* A client and what it holds. */
@@ -219,4 +223,79 @@ JNIEXPORT void JNICALL Java_dev_boreale_lantern_Native_clientFree(JNIEnv* env, j
     (void)self;
     if (handle != 0)
         free_native(env, (native_client*)(intptr_t)handle);
+}
+
+/* A Java string as UTF-8, NULL for null; released with release_text */
+static const char* text_of(JNIEnv* env, jstring text)
+{
+    return text == NULL ? NULL : (*env)->GetStringUTFChars(env, text, NULL);
+}
+
+static void release_text(JNIEnv* env, jstring text, const char* chars)
+{
+    if (chars != NULL)
+        (*env)->ReleaseStringUTFChars(env, text, chars);
+}
+
+/*
+ * § 6.2, one page of apps, flattened for the Kotlin side: [next, then id,
+ * app_id, name and version_code (as text) of each app]. `next` is "" on the
+ * last page.
+ */
+JNIEXPORT jobjectArray JNICALL Java_dev_boreale_lantern_Native_clientApps(JNIEnv* env, jobject self,
+    jlong handle, jstring platform, jstring type, jstring title_id, jstring q, jstring sort, jint page_size,
+    jstring cursor)
+{
+    (void)self;
+    native_client* native    = (native_client*)(intptr_t)handle;
+    lantern_error error      = LANTERN_INIT(lantern_error);
+    const char* p            = text_of(env, platform);
+    const char* t            = text_of(env, type);
+    const char* i            = text_of(env, title_id);
+    const char* s            = text_of(env, q);
+    const char* o            = text_of(env, sort);
+    const char* c            = text_of(env, cursor);
+    lantern_apps_query query = LANTERN_INIT(lantern_apps_query);
+    query.platform           = p;
+    query.type               = t;
+    query.title_id           = i;
+    query.q                  = s;
+    query.sort               = o;
+    query.page_size          = page_size < 0 ? 0 : (uint32_t)page_size;
+    query.cursor             = c;
+    lantern_apps_page* page  = NULL;
+    /* The strings are only read during the call */
+    const lantern_status status = lantern_client_apps(native->client, &query, &page, &error);
+    release_text(env, platform, p);
+    release_text(env, type, t);
+    release_text(env, title_id, i);
+    release_text(env, q, s);
+    release_text(env, sort, o);
+    release_text(env, cursor, c);
+    if (status == LANTERN_ABSENT)
+        return NULL;
+    if (status != LANTERN_OK)
+    {
+        throw_error(env, &error);
+        return NULL;
+    }
+    const size_t count = lantern_apps_page_get_items_count(page);
+    jobjectArray out   = (*env)->NewObjectArray(
+        env, (jsize)(1 + 4 * count), (*env)->FindClass(env, "java/lang/String"), NULL);
+    (*env)->SetObjectArrayElement(env, out, 0, new_string(env, lantern_apps_page_get_next(page)));
+    for (size_t n = 0; n < count; ++n)
+    {
+        const lantern_app* app = lantern_apps_page_get_items_at(page, n);
+        uint64_t version_code  = 0;
+        (void)lantern_app_get_version_code(app, &version_code);
+        char digits[24];
+        snprintf(digits, sizeof digits, "%llu", (unsigned long long)version_code);
+        const jsize at = (jsize)(1 + 4 * n);
+        (*env)->SetObjectArrayElement(env, out, at, new_string(env, lantern_app_get_id(app)));
+        (*env)->SetObjectArrayElement(env, out, at + 1, new_string(env, lantern_app_get_app_id(app)));
+        (*env)->SetObjectArrayElement(env, out, at + 2, new_string(env, lantern_app_get_name(app)));
+        (*env)->SetObjectArrayElement(env, out, at + 3, (*env)->NewStringUTF(env, digits));
+    }
+    lantern_apps_page_free(page);
+    return out;
 }

@@ -17,6 +17,9 @@ import ssl
 from lantern.errors import PinMismatch, TransportError
 from lantern.spki import CertificateError, spki_sha256
 
+#: OpenSSL's X509_V_FLAG_NO_CHECK_TIME: a certificate's dates are not checked. Python names no such flag.
+NO_CHECK_TIME = 0x200000
+
 #: The oldest protocol the client offers (SPEC.md § 2, L-2-9, RFC 8996).
 MINIMUM_VERSION = ssl.TLSVersion.TLSv1_2
 
@@ -73,9 +76,10 @@ def fetch_certificate(host: str, port: int, timeout: float) -> bytes:
 def pinned_context(certificate: bytes) -> ssl.SSLContext:
     """A context that trusts exactly `certificate` (DER), whatever its names:
     for a transport that cannot see the key before it sends (httpx), once
-    the certificate's key was checked against the pin."""
+    the certificate's key was checked against the pin. Its dates are not checked: what a pin vouches for is the
+    key, and a LAN server's self-signed certificate that nobody renewed is still that key."""
     context = ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(certificate))
     context.minimum_version = MINIMUM_VERSION
     context.check_hostname = False
-    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN | NO_CHECK_TIME
     return context

@@ -24,8 +24,11 @@ pub mod http;
 pub mod http_transport;
 pub mod limits;
 pub mod pairing;
+pub mod peers;
 pub mod problem;
 pub mod profiles;
+#[cfg(feature = "server")]
+pub mod server;
 pub mod signatures;
 pub mod spki;
 pub mod transport;

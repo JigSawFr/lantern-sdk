@@ -285,7 +285,7 @@ def test_the_suite_passes(framework: str, token: bool, tmp_path: Path) -> None:
     for check in REQUIRED + (WITH_TOKEN if token else ANONYMOUS):
         assert status.get(check) == "PASS", f"{check}: {status.get(check)}\n{report}"
     warnings = [cid for cid, s in status.items() if s == "WARN"]
-    # Plain HTTP on loopback; and gzip without zstd, before Python 3.14 (the standard library has no zstd or br).
+    # Plain HTTP on loopback; and gzip without zstd, before Python 3.14 without the zstd extra.
     expected = ["transport.https"] + ([] if zstd_available() else ["compression.json"])
     assert warnings == expected, report
     if token:

@@ -1,5 +1,6 @@
 """Events, on the server's side (SPEC.md § 18): a journal of what happened,
-kept in memory, which streams and long polls read; and a stream's body, as
+kept in memory (or in a SQLite file shared by the processes of a server: `lantern.server.sqlite_events`),
+which streams and long polls read; and a stream's body, as
 an adapter sends it.
 
 `EventHub.emit()` records an event with who may see it: the scope it needs,
@@ -67,12 +68,25 @@ class EventHub:
     def __init__(self, keep: int = 10000) -> None:
         self.epoch = secrets.token_hex(4)  # an id does not outlive the process
         self.keep = keep
-        self.seq = 0
-        self.floor = 0  # the ids at or below it are gone
+        self._seq = 0
+        self._floor = 0  # the ids at or below it are gone
         self._events: deque[Recorded] = deque()
+        self._open_streams()
+
+    def _open_streams(self) -> None:
         self.changed = threading.Condition()
         self.stopping = threading.Event()
         self._streams: dict[str, int] = {}
+
+    @property
+    def seq(self) -> int:
+        """The sequence number of the last event."""
+        return self._seq
+
+    @property
+    def floor(self) -> int:
+        """The ids at or below it are gone."""
+        return self._floor
 
     def emit(
         self,
@@ -88,11 +102,13 @@ class EventHub:
     ) -> Recorded:
         """Records an event, and wakes the streams and long polls. `token_of(seq)` gives its id."""
         with self.changed:
-            self.seq += 1
-            found = Recorded(self.seq, token_of(self.seq), event, data, scope, user, platform, title_id, tuple(changes))
+            self._seq += 1
+            found = Recorded(
+                self._seq, token_of(self._seq), event, data, scope, user, platform, title_id, tuple(changes)
+            )
             self._events.append(found)
             while len(self._events) > self.keep:
-                self.floor = self._events.popleft().seq
+                self._floor = self._events.popleft().seq
             self.changed.notify_all()
             return found
 

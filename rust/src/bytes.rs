@@ -113,3 +113,34 @@ pub fn from_base64(text: &str) -> Option<Vec<u8>> {
     }
     Some(out)
 }
+
+/// The bytes of a base64url string without padding, in its canonical form
+/// (no stray character, no padding, no bits left over in the last digit);
+/// `None` when it is not one.
+#[must_use]
+pub fn from_base64url(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 4 == 1
+        || !text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return None;
+    }
+    let mut standard: String = text
+        .chars()
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            other => other,
+        })
+        .collect();
+    while !standard.len().is_multiple_of(4) {
+        standard.push('=');
+    }
+    let bytes = from_base64(&standard)?;
+    let again = to_base64(&bytes)
+        .trim_end_matches('=')
+        .replace('+', "-")
+        .replace('/', "_");
+    (again == text).then_some(bytes)
+}
