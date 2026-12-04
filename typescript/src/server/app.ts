@@ -62,6 +62,7 @@ import {
   SCOPES,
   utc,
 } from "./accounts.ts";
+import { checkDeprecated, type Deprecated, markDeprecated } from "./deprecation.ts";
 import { type Audience, EVENT_SCOPES, EventHub, type HubEvent, type LibraryChange, sseEvent } from "./events.ts";
 import { fileResponse } from "./files.ts";
 import {
@@ -439,6 +440,11 @@ export interface LanternAppOptions {
    * names it. Credentials never go in a cookie, and `Access-Control-Allow-Credentials` is never sent.
    */
   corsOrigins?: readonly string[];
+  /**
+   * Routes going away, by path below the base (`/v1/...`) and `Deprecated`: their answers, errors included,
+   * carry `Deprecation`, `Sunset` and `Link` (SPEC.md § 3.4, L-3.4-1, L-3.4-2).
+   */
+  deprecated?: Readonly<Record<string, Deprecated>>;
 }
 
 /** What a stream counts, and a stream's account checked again at each wake. */
@@ -495,6 +501,8 @@ export class LanternApp {
   readonly requestStore: RequestStore | undefined;
   /** The origins whose pages may read this server (SPEC.md § 2.5), `*` for every one. */
   readonly corsOrigins: ReadonlySet<string>;
+  /** The routes going away (SPEC.md § 3.4), by path below the base. */
+  readonly deprecated: ReadonlyMap<string, Deprecated>;
   readonly #grantKey: Promise<ed25519.KeyPair> | undefined;
   readonly #open = new Map<string, number>();
   onError: (error: unknown) => void;
@@ -590,6 +598,7 @@ export class LanternApp {
         );
     }
     this.corsOrigins = new Set(options.corsOrigins ?? []);
+    this.deprecated = checkDeprecated(options.deprecated ?? {});
     if (this.hub !== undefined || this.requestStore !== undefined)
       library.subscribe?.((changes) => void this.libraryChanged(changes).catch((e) => this.onError(e)));
   }
@@ -829,6 +838,7 @@ export class LanternApp {
         response = problemResponse(request, new HttpProblem(500, "internal", "The server failed; try again later."));
       }
     }
+    markDeprecated(this.deprecated, this.base, request.path, response.headers);
     if (this.hsts) response.headers.set("Strict-Transport-Security", HSTS);
     return this.withCors(request, response);
   }
