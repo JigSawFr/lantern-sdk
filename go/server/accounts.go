@@ -119,6 +119,8 @@ type Device struct {
 	Expires time.Time
 	// Suspended holds the device back: it stays paired and is answered as a frozen account.
 	Suspended bool
+	// Invitation is the id of the invitation the device paired with (SPEC.md § 5.5); empty when it did not.
+	Invitation string
 }
 
 // Bound reports whether the token is bound to a device key.
@@ -135,6 +137,8 @@ type IssueOptions struct {
 	RatingCap *lantern.RatingCap
 	// Lifetime is how long the token lives; zero is for ever.
 	Lifetime time.Duration
+	// Invitation is the id of the invitation the device came by (SPEC.md § 5.5).
+	Invitation string
 }
 
 // Accounts is where a server keeps its accounts and devices, so that it can issue tokens by pairing
@@ -142,7 +146,8 @@ type IssueOptions struct {
 // a complete one held in memory. Every method is called per request, from several goroutines.
 //
 // A method that finds nothing returns a nil pointer and a nil error. Invitations and the
-// administration of accounts (SPEC.md § 5.5, § 5.7) are the family `admin`'s, not this version's.
+// administration of accounts (SPEC.md § 5.5, § 5.7) are the family `admin`'s: a store that also implements
+// AccountAdmin offers it.
 type Accounts interface {
 	// User is the account named name; nil when there is none.
 	User(ctx context.Context, name string) (*User, error)
@@ -159,15 +164,16 @@ type Accounts interface {
 
 // MemoryAccounts is an Accounts held in memory: for tests, demos, and as a reference to read.
 type MemoryAccounts struct {
-	mu      sync.RWMutex
-	users   map[string]User
-	devices map[string]Device // by token hash
-	now     func() time.Time
+	mu          sync.RWMutex
+	users       map[string]User
+	devices     map[string]Device // by token hash
+	invitations map[string]Invitation
+	now         func() time.Time
 }
 
 // NewMemoryAccounts is a store holding users.
 func NewMemoryAccounts(users ...User) *MemoryAccounts {
-	m := &MemoryAccounts{users: map[string]User{}, devices: map[string]Device{}, now: time.Now}
+	m := &MemoryAccounts{users: map[string]User{}, devices: map[string]Device{}, invitations: map[string]Invitation{}, now: time.Now}
 	for _, u := range users {
 		_ = m.AddUser(u)
 	}
@@ -254,7 +260,7 @@ func (m *MemoryAccounts) Issue(_ context.Context, user, device string, scopes []
 		return "", nil, errors.New("lantern: no such account")
 	}
 	d := Device{ID: NewDeviceID(), TokenHash: TokenHash(token), User: user, Name: device, Scopes: OrderedScopes(scopes),
-		Created: m.now().UTC(), Key: slices.Clone(opts.Key), RatingCap: opts.RatingCap}
+		Created: m.now().UTC(), Key: slices.Clone(opts.Key), RatingCap: opts.RatingCap, Invitation: opts.Invitation}
 	if opts.Lifetime > 0 {
 		d.Expires = m.now().Add(opts.Lifetime).UTC()
 	}

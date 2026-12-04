@@ -98,12 +98,17 @@ func (s *Server) handleHandshake(w http.ResponseWriter, r *http.Request, c *call
 	}
 	features := s.features(c)
 	limit := int64(s.limit)
+	limits := &lantern.Limits{PageSize: &limit}
+	if s.saves != nil {
+		body, size, kept := s.saveLimits.Body, s.saveLimits.Size, int64(s.saveLimits.Kept)
+		limits.SaveBody, limits.SaveSize, limits.SavesKeptPerTitle = &body, &size, &kept
+	}
 	hello := lantern.Handshake{
 		Schema: lantern.Schema, UID: s.uid, Name: s.name, Base: s.base, Versions: []int64{1},
 		Platforms: platforms,
 		Account:   s.accountDoc(c),
 		Features:  features,
-		Limits:    &lantern.Limits{PageSize: &limit},
+		Limits:    limits,
 	}
 	if s.accounts != nil {
 		hello.Auth = &lantern.HandshakeAuth{BearerOnly: !s.boundOnly, Skew: int64(s.skew / time.Second)}
@@ -377,7 +382,7 @@ func (s *Server) handleMissing(w http.ResponseWriter, r *http.Request) *Problem 
 
 // handleFile is GET <base>/v1/files/{id} (SPEC.md § 6.6).
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) *Problem {
-	id, _ := r.Context().Value(argKey{}).(string)
+	id := argsOf(r)[0]
 	if hidden, err := s.fileHidden(r, callerOf(r), id); err != nil {
 		return s.fail(r, err)
 	} else if hidden {

@@ -32,7 +32,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	s, err := server.New(lib, server.Options{UID: demo.UID, Name: "Demo shelf", Base: demo.Base, Accounts: accounts})
+	s, err := server.New(lib, server.Options{UID: demo.UID, Name: "Demo shelf", Base: demo.Base, Accounts: accounts,
+		Saves: server.NewMemorySaves(), EncryptedSaves: true, Requests: server.NewMemoryRequests()})
 	if err != nil {
 		return err
 	}

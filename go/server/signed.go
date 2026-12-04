@@ -112,19 +112,33 @@ func (s *Server) targetURI(r *http.Request) (string, error) {
 }
 
 // body reads the request's body once, up to bodyLimit, and puts it back for the handler.
-func readBody(r *http.Request) ([]byte, *Problem) {
+func (s *Server) readBody(r *http.Request) ([]byte, *Problem) {
+	return readBodyUpTo(r, s.signedBodyLimit(r))
+}
+
+// signedBodyLimit is how much of a body a signature covers at most: a document's 1 MiB, or, on the routes that take
+// a save or a chunk of one, what they take.
+func (s *Server) signedBodyLimit(r *http.Request) int64 {
+	if s.saves != nil && (r.Method == http.MethodPost || r.Method == http.MethodPatch) &&
+		(strings.HasPrefix(r.URL.Path, s.base+"/v1/saves/") || strings.HasPrefix(r.URL.Path, s.base+"/v1/uploads/")) {
+		return max(s.saveLimits.Body, s.saveLimits.Chunk)
+	}
+	return int64(bodyLimit)
+}
+
+func readBodyUpTo(r *http.Request, limit int64) ([]byte, *Problem) {
 	if r.Body == nil || r.Body == http.NoBody {
 		return nil, nil
 	}
-	if r.ContentLength > bodyLimit {
-		return nil, NewProblem(413, "too_large", "At most "+strconv.Itoa(bodyLimit)+" bytes here.")
+	if r.ContentLength > limit {
+		return nil, NewProblem(413, "too_large", "At most "+strconv.FormatInt(limit, 10)+" bytes here.")
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, bodyLimit+1))
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
 		return nil, badRequest("The body could not be read.")
 	}
-	if len(body) > bodyLimit {
-		return nil, NewProblem(413, "too_large", "At most "+strconv.Itoa(bodyLimit)+" bytes here.")
+	if int64(len(body)) > limit {
+		return nil, NewProblem(413, "too_large", "At most "+strconv.FormatInt(limit, 10)+" bytes here.")
 	}
 	_ = r.Body.Close()
 	r.Body = io.NopCloser(bytes.NewReader(body))
@@ -135,7 +149,7 @@ func readBody(r *http.Request) ([]byte, *Problem) {
 // (L-5.4-6), then the body against its Content-Digest (422 `digest_mismatch`). withToken is whether
 // the request carries a token: a poll of a keyed pairing does not.
 func (s *Server) verifySignature(r *http.Request, public []byte, withToken bool) *Problem {
-	body, p := readBody(r)
+	body, p := s.readBody(r)
 	if p != nil {
 		return p
 	}
