@@ -8,6 +8,7 @@ package demo
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -137,7 +138,7 @@ func addTitles(lib *server.MemoryLibrary) error {
 
 // addShelves are the sections and the cheat sets (SPEC.md § 6.5, § 10).
 func addShelves(lib *server.MemoryLibrary) error {
-	apps, _ := lib.Apps(nil)
+	apps, _ := lib.Apps(context.Background())
 	slices.SortFunc(apps, func(a, b lantern.App) int { return -strings.Compare(deref(a.Added), deref(b.Added)) })
 	var newest, together []string
 	for i, a := range apps {

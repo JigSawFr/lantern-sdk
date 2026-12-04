@@ -50,7 +50,6 @@ type memoryJournal struct {
 	events []journalEvent
 	seq    int64
 	floor  int64
-	lib    *MemoryLibrary
 }
 
 func (j *memoryJournal) record(kind, key, platform string) {
