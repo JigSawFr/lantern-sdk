@@ -9,7 +9,7 @@
 go get github.com/JigSawFr/lantern-sdk/go
 ```
 
-Go 1.24 or later. The standard library and one module, `golang.org/x/crypto`, for the XChaCha20-Poly1305 of encrypted saves (its licence: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)).
+Go 1.25 or later. The standard library and one module, `golang.org/x/crypto`, for the XChaCha20-Poly1305 of encrypted saves (its licence: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)).
 
 ## What is there
 
