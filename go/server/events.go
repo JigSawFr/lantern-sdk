@@ -326,26 +326,29 @@ func sortedKeys(m map[string]bool) []string {
 // eventStart is the sequence number a stream or a long poll starts after: the token's, or now's without one.
 // A token the server never gave is a 400, one too old (another process, a start before, events dropped) a 410
 // (L-18.1-4).
-func (s *Server) eventStart(since string) (int64, *Problem) {
+//
+// It also gives the id to answer `ready` with: one made again from what the token holds, never the text the client sent.
+func (s *Server) eventStart(since string) (int64, string, *Problem) {
 	seq, floor := s.events.state()
 	if since == "" {
-		return seq, nil
+		epoch, position := s.journalPoint()
+		return seq, s.eventID(epoch, position, seq), nil
 	}
 	raw, err := s.cursors.sealer.open("s", since)
 	if err != nil {
-		return 0, badRequest("Unknown event id: one this server never gave.")
+		return 0, "", badRequest("Unknown event id: one this server never gave.")
 	}
 	var tok eventToken
 	if err := json.Unmarshal(raw, &tok); err != nil {
-		return 0, badRequest("Unknown event id.")
+		return 0, "", badRequest("Unknown event id.")
 	}
 	if tok.M == nil || tok.V != s.events.epoch || *tok.M < floor {
-		return 0, Gone("This event id is too old for this server: read again, then connect without one.")
+		return 0, "", Gone("This event id is too old for this server: read again, then connect without one.")
 	}
 	if *tok.M > seq {
-		return 0, badRequest("Unknown event id: one this server never gave.")
+		return 0, "", badRequest("Unknown event id: one this server never gave.")
 	}
-	return *tok.M, nil
+	return *tok.M, s.eventID(tok.E, tok.N, *tok.M), nil
 }
 
 // hideFor is what the caller's rating cap hides, read when an event needs it.
@@ -397,14 +400,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) *Problem {
 	if since == "" {
 		since = strings.TrimSpace(r.Header.Get("Last-Event-ID"))
 	}
-	last, p := s.eventStart(since)
+	last, ready, p := s.eventStart(since)
 	if p != nil {
 		return p
-	}
-	ready := since
-	if ready == "" {
-		epoch, position := s.journalPoint()
-		ready = s.eventID(epoch, position, last)
 	}
 	flusher := http.NewResponseController(w)
 	key := s.streamKey(r)
@@ -506,7 +504,7 @@ func (s *Server) handleLongPoll(w http.ResponseWriter, r *http.Request) *Problem
 	if p != nil {
 		return p
 	}
-	start, p := s.eventStart(since)
+	start, _, p := s.eventStart(since)
 	if p != nil {
 		return p
 	}
