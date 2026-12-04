@@ -916,10 +916,6 @@ struct ServerOptions
     std::uint32_t default_page_size = 100;
     // How long a cursor lives, in seconds; then 410.
     std::uint32_t cursor_lifetime = 3600;
-    // The secret the cursors and `since` tokens are sealed with, 32 bytes. None: one is drawn at create(),
-    // and every cursor and token the server gave dies with it. Keep one (durable_secret(), persist.hpp) for
-    // them to outlive a restart: a cursor then answers again, and an event id (see `event_log`) resumes.
-    std::optional<std::array<std::uint8_t, 32>> secret;
     // The handshake's `software` and `motd` (whose language is English).
     std::string_view software_name;
     std::string_view software_version;
@@ -979,15 +975,15 @@ struct ServerOptions
     // where they are kept. Needs `accounts`; without it the server offers no
     // `requests`. It must outlive the server.
     RequestStore* requests = nullptr;
-    // Mark `done` the open requests whose title has an app in the library, by itself: at the first request
-    // after create() (the library may have changed while the server was down) and after each change of the
-    // library it learns of (a Library that tells it, or Server::library_changed()). The library is read from
-    // a request or a step of a stream, never from the library's own call. false: only settle_requests().
-    bool settle_requests = true;
 
     // Sync (§ 20), for the accounts with the scopes `sync.read` and `sync.write`: where it is kept. Needs
     // `accounts`; without it the server offers no `sync`. It must outlive the server.
     SyncStore* sync = nullptr;
+
+    // The secret the cursors and `since` tokens are sealed with, 32 bytes. None: one is drawn at create(),
+    // and every cursor and token the server gave dies with it. Keep one (durable_secret(), persist.hpp) for
+    // them to outlive a restart: a cursor then answers again, and an event id (see `event_log`) resumes.
+    std::optional<std::array<std::uint8_t, 32>> secret;
 
     // Peers (§ 19.3): the seed of the server's grant key, 32 bytes of an Ed25519 key; with it the server
     // offers `peers` (it also needs a library that serves files, which every Library does). Keep it, for
@@ -1001,6 +997,12 @@ struct ServerOptions
     // after offer_deltas()). Without it, a file that carries `chunks` names an index that 404s and the
     // handshake does not say `deltas`.
     bool deltas = false;
+
+    // Mark `done` the open requests whose title has an app in the library, by itself: at the first request
+    // after create() (the library may have changed while the server was down) and after each change of the
+    // library it learns of (a Library that tells it, or Server::library_changed()). The library is read from
+    // a request or a step of a stream, never from the library's own call. false: only settle_requests().
+    bool settle_requests = true;
 
     // The administration API (§ 5.7) and the invitations (§ 5.5), when the
     // account store administers (AccountStore::administers()); false: neither.

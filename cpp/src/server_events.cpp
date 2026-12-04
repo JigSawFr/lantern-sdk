@@ -22,6 +22,10 @@ namespace lantern
 namespace
 {
 
+// A log that fails changes nothing for the server: its journal goes on in memory (§ 18), and only a
+// restart loses what the log did not get.
+void journal_failed(const Result<void>& /*result*/) noexcept { }
+
 using detail::Answer;
 using detail::Caller;
 using detail::EventRecord;
@@ -613,7 +617,7 @@ Result<void> open_event_log(ServerState& state, RandomSource& random)
                 dropped = true;
             }
             if (good.size() != (*kept)->lines.size() || dropped)
-                (void)state.event_log->reset(hub.epoch, hub.floor, good);
+                journal_failed(state.event_log->reset(hub.epoch, hub.floor, good));
             return {};
         }
     }
@@ -623,7 +627,7 @@ Result<void> open_event_log(ServerState& state, RandomSource& random)
         return std::unexpected(filled.error());
     base64url_encode(epoch, hub.epoch);
     if (state.event_log != nullptr)
-        (void)state.event_log->reset(hub.epoch, 0, {});
+        journal_failed(state.event_log->reset(hub.epoch, 0, {}));
     return {};
 }
 
@@ -682,9 +686,9 @@ void record_event(const ServerState& state, std::string_view event, std::string_
     // A log that fails loses this event to a restart, not to the stream
     if (logged)
     {
-        (void)state.event_log->append(line);
+        journal_failed(state.event_log->append(line));
         if (dropped)
-            (void)state.event_log->trim(hub.floor);
+            journal_failed(state.event_log->trim(hub.floor));
     }
     hub.mark.fetch_add(1);
 }

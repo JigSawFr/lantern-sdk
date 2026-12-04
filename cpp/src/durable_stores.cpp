@@ -65,7 +65,7 @@ Result<std::optional<std::int64_t>> optional_integer_of(const json::Value& objec
     const auto number = value->is_number() ? value->to_i64() : std::nullopt;
     if (!number)
         return std::unexpected(malformed(key));
-    return std::optional<std::int64_t>(*number);
+    return number;
 }
 
 Result<bool> flag_of(const json::Value& object, std::string_view key, bool fallback)
@@ -341,8 +341,9 @@ Result<void> DurableAccountStore::load()
             auto devices = integer_of(item, "devices", 1);
             auto used    = integer_of(item, "used", 0);
             if (!id || !code || !user || !scopes || !expires || !note || !made || !devices || !used
-                || *devices < 0 || *used < 0 || *devices > std::numeric_limits<std::uint32_t>::max()
-                || *used > std::numeric_limits<std::uint32_t>::max())
+                || *devices < 0 || *used < 0
+                || std::cmp_greater(*devices, std::numeric_limits<std::uint32_t>::max())
+                || std::cmp_greater(*used, std::numeric_limits<std::uint32_t>::max()))
                 return std::unexpected(malformed("an invitation"));
             invitation.id      = std::move(*id);
             invitation.code    = std::move(*code);
@@ -649,7 +650,7 @@ Result<bool> DurableSyncStore::recall(std::string_view user, Account& into)
     {
         const std::scoped_lock lock(state_mutex_);
         if (opened->found == DurableState::newer)
-            newer_.emplace(String(user, allocator_));
+            newer_.emplace(user);
         else
             newer_.erase(String(user, allocator_));
     }
