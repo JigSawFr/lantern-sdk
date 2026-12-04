@@ -47,6 +47,7 @@ from lantern.server.pairing import Limiter, PairingDesk, Pending, approval_page
 from lantern.server.saves import FileSaveStore, MemorySaveStore, SaveLimits, SaveStore, UploadSession
 from lantern.server.secrets_file import SecretsFile, SecretsSchemaError
 from lantern.server.sqlite_accounts import AccountsSchemaError, SqliteAccounts
+from lantern.server.sqlite_events import SqliteEventHub
 from lantern.server.sqlite_journal import SqliteJournal
 from lantern.server.sqlite_requests import SqliteRequests
 from lantern.server.sqlite_sync import SqliteSync
@@ -94,6 +95,7 @@ __all__ = [
     "ServerResponse",
     "SinceTokens",
     "SqliteAccounts",
+    "SqliteEventHub",
     "SqliteJournal",
     "SqliteRequests",
     "SqliteSync",
