@@ -103,6 +103,21 @@ for peers and the sync: see
   for one at an address in § 21.3's order: the origin's
   `/.well-known/lantern` (a server's handshake, not a static library's),
   then `<address>/lantern.json`.
+- **Writing a static library** (§ 21, `static_export.hpp`):
+  `export_static_library()` writes any `Library` (what a server would
+  serve: apps, titles, homebrew, cheat sets, and their files) as
+  `lantern.json` and `v1/` into a `StaticSink`, the app's own storage (a
+  USB key, an SD card; `adapters/posix/posix_static.hpp` has a folder).
+  The documents are a server's, the listings sorted by name as § 2.3
+  compares names (`caseless.hpp`: NFD, case folding, NFD, Unicode's own
+  tables, checked against Python's `unicodedata` over every code point),
+  cut into pages with their cursors fixed; every file is copied and checked
+  again by its SHA-256, and never left in the library when it fails. An
+  export replaces an earlier one and nothing else of the folder, keeps the
+  members of its `lantern.json` it does not know, and writes nothing over a
+  `lantern.json` of a newer schema. The same library gives the same
+  files each time, in the order and the pages of the Python and Go
+  generators.
 - **Variants and packages a device cannot use** (§ 6.1 to § 6.3,
   `variants.hpp`): an app's `requires` tokens and `includes`; the listing's
   `format` filter (`AppsQuery::format`); `formats` and `satisfies` of what
@@ -171,8 +186,20 @@ library's **changes, sections, titles, homebrew and cheat sets**, the
   Accept-Encoding` and an ETag of its own (`"tag-gzip"`, which answers
   If-None-Match; a HEAD says what the GET would). A file, a range, a stream, a
   304 and an answer that would not be smaller are never encoded.
-  `ServerOptions::compression` turns it off. `zstd` and `br` are not offered,
-  so the suite's `compression.json` check warns.
+  `ServerOptions::compression` turns it off.
+- br and zstd (§ 2.1), when the build links libbrotli and libzstd
+  (`LANTERN_BROTLI`, `LANTERN_ZSTD`: `AUTO`, `ON` or `OFF`, `AUTO` by default
+  when Lantern is the project being built, `OFF` for an app that adds this
+  folder, which asks with `ON`; `cmake/LanternCompression.cmake`). Nothing of
+  them is written here. `choose_coding()` (`lantern/coding.hpp`) reads
+  `Accept-Encoding` and picks the coding of the highest weight among those the
+  build writes, br before zstd before gzip on a tie, as the Rust server does;
+  `compress()` writes it (zstd level 3, br quality 4 over a 4 MiB window). Each
+  coding has its own ETag suffix (`"tag-br"`, `"tag-zstd"`, `"tag-gzip"`). A
+  build without the libraries offers gzip, and the suite's `compression.json`
+  check warns; with them it passes (the conformance test asks for it).
+  `coding_available()` says what a build writes. An installed package keeps the
+  absolute paths of the libraries it was built with.
 
 - the handshake at `/.well-known/lantern` and `<base>/v1` (§ 4.2), which lists
   only what the server serves: `features` says `library`, `titles`, `changes`,
@@ -403,10 +430,15 @@ the same title; the platform defaults to the client's), `DELETE <base>/v1/reques
 withdraws one (`204`, `404` for another account's). `done` and `declined` are final
 (L-11-3): an admin decides an open request through `POST <base>/v1/admin/requests/{id}`
 (below), a declined one gives its `reason` to its requester. The server leaves its
-library to the app, which reads it when asked, so a request is marked `done` when
-the app calls `Server::settle_requests()` after its library changed (it marks those
-whose title has an app now). `RequestStore` (`lantern/requests.hpp`) keeps the
-documents; `MemoryRequestStore` is a complete one. At most 1000 requests are open
+library to the app, which reads it when asked, so a request is marked `done` by the
+first request or step of a stream after the library changed (a library that tells the
+server, `Library::observe()`, or `Server::library_changed()`) and after `create()`, which
+catches what changed while the server was down (`options.settle_requests`, on by
+default; the library is never read from its own call). An app that turns it off, or
+wants it at once, calls `Server::settle_requests()` (it marks those whose title has an
+app now). `RequestStore` (`lantern/requests.hpp`) keeps the documents;
+`MemoryRequestStore` is a complete one, `DurableRequestStore` one that survives a
+restart (below). At most 1000 requests are open
 per account (`429`).
 
 **Administration, invitations and rating caps** (§ 5.5-5.7, the scope `admin`). They
@@ -432,10 +464,11 @@ through the library's `titles()`.
 
 **Events** (§ 18; `options.events`, off by default, with `heartbeat` (15 s), `event_streams`
 (2), `wait_limit` (60 s), `events_kept` (10,000) and `stream_lifetime` (an hour), the
-handshake's `limits`). The server keeps its events in a bounded journal in memory; an
+handshake's `limits`). The server keeps its events in a bounded journal in memory (`options.event_log`: also in a log, below); an
 event's id is a token of `changes`, so a stream resumes with `Last-Event-ID` or `?since=`
 (the query wins) and the long poll `GET <base>/v1/changes?since=&wait=` takes the same
-token: a token the server never gave is a `400`, one older than the journal a `410`. Each
+token: a token the server never gave is a `400`, one older than the journal, or past
+the last event it still holds, a `410`. Each
 caller gets only what it may read (§ 18.2): the scopes it holds, its own account (the scope
 `admin` reads every account's requests, with their `user`), the platform it named, and its
 rating cap. The server records `request` events (asked, decided, withdrawn, and by
@@ -493,16 +526,54 @@ generation, and deleting an account erases its data (L-20.5-3). The event `sync`
 (`{collection, rev}`, rev 0 for an erase) goes to the account's devices with the scope
 `sync.read`. `SyncStore` (`lantern/sync_store.hpp`) keeps each collection's items and
 deletions, revision and the dropped-deletions floor; `MemorySyncStore` is a complete one
-(deletions kept 30 days by default). `unit/server_sync_tests.cpp` plays both.
+(deletions kept 30 days by default), `DurableSyncStore` one that survives a restart
+(below). `unit/server_sync_tests.cpp` plays both.
+
+**Durable state** (`lantern/persist.hpp`, `lantern/durable_stores.hpp`). The core does no
+file I/O: a `BlobStore` is the one thing it asks of a platform (named blobs, replaced whole,
+appended to, removed), and the stores, the event log and the secret are built on it.
+`adapters/posix/posix_blobs.hpp` is a folder of files (mode 0600, written to a temporary
+file, synced and renamed over the old one); a console has its own over the SD card. What a
+server keeps across a restart, each its own blob:
+
+- `DurableAccountStore`: the accounts, the devices with the SHA-256 of their token (never the
+  token) and the invitations, whose code is a secret while it can be redeemed (the folder
+  is the app's to protect). Not the pairings: they live ten minutes at most and hold the
+  token they are about to hand over, so a restart cuts them and the device starts again.
+- `DurableRequestStore`: the requests.
+- `DurableSyncStore`: per account, the generation, the collections, their items and
+  deletions (`<name>.<account>`), read the first time the account is asked for.
+- `options.secret` (`durable_secret()` draws one and keeps it): what cursors and `since`
+  tokens are sealed with. Without one the server draws its own, and every cursor and token it
+  gave dies with it.
+- `options.event_log` (`DurableEventLog`): the journal of events, so that a stream or a long
+  poll resumes with an id of a previous run (`Last-Event-ID`, `?since=`). The epoch, the
+  events and their order come back; a line a crash cut short goes; an id past the last event
+  the log got is a `410`. The library's own journal (`Journal`) is the library's to keep: a
+  `MemoryLibrary` starts a new one, so `changes` answers `410` to an id of the run before
+  and the client reads the library again.
+
+A store saves its whole snapshot before the call that changed it returns; one that fails
+(`Category::storage`) fails the call (a `500`) and the change stays in memory, written by the
+next save. Every blob is a JSON object with an integer `schema` (1): a reader skips the keys
+it does not know and writes them back, and a blob of a later `schema` counts as absent
+(`state()` is `DurableState::newer`), is never written over, and its store refuses changes. A
+blob that is not one of ours is an error at `open()`, never replaced. They suit a household's
+server (hundreds of devices, thousands of items), not a database's load. The nonces of signed
+requests are not kept: after a restart a request signed just before may be replayed within the
+signature's window (`auth.skew`).
+`unit/persist_tests.cpp` plays the stores, the log and a server that restarts over them;
+`integration/blobs_tests.cpp` the folder of files.
 
 `adapters/posix/server_posix.hpp` is a blocking HTTP/1.1 listener for the demo
 and the conformance run: one connection at a time, `Connection: close`, a body
 of `Content-Length` bytes, plain HTTP on loopback by default; the connections the
 server holds (event streams, long polls) each go to a thread of their own, 64 at
-most. It is not for an app, and has no TLS. `lantern_demo_server [port] [--private] [--no-encrypted-saves]`
+most. It is not for an app, and has no TLS. `lantern_demo_server [port] [--private] [--no-encrypted-saves] [--state DIR]`
 (`examples/`) serves a small fictional library through it, keeps backups
 (`MemorySaveStore`), requests (`MemoryRequestStore`) and sync data (`MemorySyncStore`) in
-memory, gives grants for peers (a fixed demo key), with the accounts of
+memory (`--state DIR`: the accounts, requests, sync data, journal of events and secret in
+files of DIR, so that a restart finds them), gives grants for peers (a fixed demo key), with the accounts of
 `examples/demo_accounts.hpp` (mira, noor and the token of mira's console,
 bound to a key made from a fixed phrase), and prints its URL; the conformance
 suite runs against it:
@@ -512,11 +583,12 @@ build/dev/examples/lantern_demo_server 8080 &
 python3 ../spec/conformance/run.py http://127.0.0.1:8080/ --origin https://app.example.org
 ```
 
-`ctest -R conformance` plays the suite four times, each against a demo of its
+`ctest -R conformance` plays the suite six times, each against a demo of its
 own: anonymously, with the console's token and its device key (and
 `--admin-writes`: the suite makes an account of its own and deletes it), with
-the token against `--private`, and with the token against
-`--no-encrypted-saves`. No check fails; the two warnings are plain HTTP on
+the token against `--private`, with the token against
+`--no-encrypted-saves`, and twice with it against `--state` (on an empty folder, then on
+the folder the first left: a restart). No check fails; the two warnings are plain HTTP on
 loopback and JSON that is not compressed; with the token the run reaches
 **Lantern Core**, +titles, +homebrew, +saves, +cheats (a set written, replaced
 and deleted), +requests, +admin (accounts, pairings approved with a rating cap
@@ -592,6 +664,7 @@ The CI (`.github/workflows/cpp.yml`, through `ci.yml`) checks all of these; run 
 cd cpp
 cmake --preset dev -DLANTERN_WERROR=ON && cmake --build --preset dev && ctest --preset dev
 python3 tools/gen_types.py --check     # the generated types match spec/schemas
+python3 tools/gen_unicode.py --check   # the Unicode tables match Python's unicodedata (same Unicode version only)
 git ls-files '*.cpp' '*.hpp' ':!:third_party/**' ':!:src/generated/**' ':!:include/lantern/types.hpp' \
   | xargs clang-format --dry-run --Werror   # clang-format 18 (pip install clang-format==18.1.8)
 run-clang-tidy -p build/dev 'cpp/src/[^g].*\.cpp$' 'cpp/adapters/.*\.cpp$'   # clang-tidy 22 (pip install clang-tidy)
@@ -842,6 +915,20 @@ const auto page    = (*library)->apps("switch");        // then its `next`: "2",
 const auto missing = (*library)->missing("switch", request);   // § 6.3, computed here
 ```
 
+Writing one, from any `Library` (a `MemoryLibrary`, or the app's own):
+
+```cpp
+auto folder = lantern::posix::DirectoryStaticSink::open("out/");   // or the app's own StaticSink
+lantern::StaticExportOptions options;
+options.uid       = "3d5c7e1a-0b2f-4c6d-9e8a-1f2b3c4d5e6f";   // never changes
+options.name      = "Shelf on a stick";
+options.generated = "2026-12-04T10:00:00Z";                    // the core has no clock
+const auto done   = lantern::export_static_library(library, *folder, options);
+```
+
+`examples/export_static.cpp` does it for the demo's library, and `ctest`
+reads what it wrote with the conformance suite (`run.py --static`).
+
 ## Errors
 
 Nothing throws: the library builds and runs with `-fno-exceptions
@@ -933,6 +1020,12 @@ if (done)
   committed; the CI fails when they are stale. Values a later version may
   add (a `kind`, a genre, a GPU name) are kept as strings; `requires.min`
   and unknown members of `requires` are kept raw, for § 8.7.
+- **Unicode tables.** `tools/gen_unicode.py` writes `src/generated/unicode_tables.cpp`
+  from Python's `unicodedata` (the full canonical decompositions, the case
+  foldings and the combining classes): what `caseless()` needs to sort
+  and compare names as § 2.3 says, the same tables the conformance suite
+  uses. The table says which Unicode version it is; the CI check only
+  compares when its Python has the same one.
 - **doctest** for the tests: one header, vendored, fast to build, and it
   runs with `-fno-exceptions`, which the CI tests.
 - **A push transport** (a handler called as the answer comes) rather than
@@ -957,12 +1050,11 @@ if (done)
 
 - **DNS-SD over IPv6** (`ff02::fb`), and an answer that wants the multicast
   group joined: the question is one-shot, over IPv4.
-- **Compression** (§ 2.1) beyond gzip: the client asks for `gzip` on its JSON
+- **Compression** (§ 2.1) on the client: it asks for `gzip` on its JSON
   calls (never on a file or a stream) and reads it with `gunzip()`
   (`lantern/inflate.hpp`, no dependency, the limits of § 13 applying once
-  decompressed), the server writes it with `gzip()` (`lantern/deflate.hpp`);
-  `zstd` and `br` need a coder of their own, which a platform brings by an
-  adapter later.
+  decompressed); it does not read `zstd` or `br`, which a platform brings by
+  an adapter later. The server writes them (see above).
 - **The mbedTLS adapter's connections**: one per request; keeping them is
   for a later version.
 - **Annex B's retries** (backoff with jitter, `Retry-After` as a floor):
@@ -975,12 +1067,12 @@ if (done)
 | Path | What |
 |---|---|
 | `include/lantern/` | The public headers; `lantern.hpp` includes them all |
-| `src/` | The library; `src/generated/` from `tools/gen_types.py` |
+| `src/` | The library; `src/generated/` from `tools/gen_types.py` and `tools/gen_unicode.py` |
 | `adapters/curl/`, `adapters/mbedtls/` | The TLS transports, `Lantern::curl` and `Lantern::mbedtls` |
 | `adapters/http1/` | HTTP/1.1 over a byte stream, and POSIX TCP, for the mbedTLS and loopback adapters |
-| `adapters/posix/` | The loopback HTTP adapter, `/dev/urandom`, a UDP socket and the demo's HTTP listener (`server_posix.hpp`), tests and examples only |
+| `adapters/posix/` | The loopback HTTP adapter, `/dev/urandom`, a UDP socket, the demo's HTTP listener (`server_posix.hpp`) and a folder as a static library's sink (`posix_static.hpp`), tests and examples only |
 | `third_party/` | Monocypher and doctest, as published (`THIRD_PARTY_NOTICES.md`) |
 | `tests/unit/`, `tests/integration/` | doctest; the integration tests start `spec/server`, its peer and a static export, over HTTPS too for the adapters, and every scenario of `python/tools/hostile_server.py` |
 | `tests/fuzz/` | libFuzzer targets and their seed corpus |
 | `tests/consumer/` | An app using the library, both ways |
-| `examples/` | `read_library` and `pair_device`, the examples above; `lantern_demo_server`, the server core over a fictional library |
+| `examples/` | `read_library`, `pair_device` and `export_static`, the examples above; `lantern_demo_server`, the server core over a fictional library |

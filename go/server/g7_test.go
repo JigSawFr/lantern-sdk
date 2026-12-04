@@ -198,6 +198,13 @@ func TestRatingCapHidesEverywhere(t *testing.T) {
 		t.Errorf("homebrew: %+v", page.Items)
 	}
 	sh.as("et_kid", "GET", "/homebrew/org.example.grimtool", nil).problem(t, 404, "not_found")
+	// GET and HEAD on the POST route are 405 with Allow: POST, not an entry named "updates" (SPEC.md § 2.4).
+	for _, method := range []string{"GET", "HEAD"} {
+		r := sh.as("et_kid", method, "/homebrew/updates", nil)
+		if r.StatusCode != 405 || r.Header.Get("Allow") != "POST" {
+			t.Errorf("%s /homebrew/updates: %d, Allow %q", method, r.StatusCode, r.Header.Get("Allow"))
+		}
+	}
 	sh.as("et_kid", "POST", "/homebrew/updates?platform=switch", []byte(`{"schema":1,"installed":[{"id":"org.example.grimtool","build":1}]}`)).json(t, &page)
 	if len(page.Items) != 0 {
 		t.Errorf("updates: %+v", page.Items)
@@ -564,5 +571,10 @@ func TestRoutesTellMethods(t *testing.T) {
 	if allow := r.Header.Get("Allow"); !strings.Contains(allow, "GET") {
 		t.Errorf("Allow: %q", allow)
 	}
-	f.do("GET", "/api/lantern/v1/homebrew/updates", nil).problem(t, 404, "not_found")
+	// A literal segment beats an entry id: GET on the POST route is a 405 (SPEC.md § 2.4).
+	r = f.do("GET", "/api/lantern/v1/homebrew/updates", nil)
+	r.problem(t, 405, "bad_request")
+	if allow := r.Header.Get("Allow"); allow != "POST" {
+		t.Errorf("Allow: %q", allow)
+	}
 }

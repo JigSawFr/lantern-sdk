@@ -37,7 +37,8 @@ set(LANTERN_C_UNIT_SOURCES
     unit/homebrew_tests.c
     unit/v05_tests.c
     unit/v07_tests.c
-    unit/v09_tests.c)
+    unit/v09_tests.c
+    unit/server_tests.c)
 
 # Against the shared library (what it exports is enough) and the static one
 set(LANTERN_C_UNIT_VARIANTS static)
@@ -109,6 +110,15 @@ if (NOT WIN32)
         COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/../cpp/tests/integration/run_server.py
             --spec ${LANTERN_SPEC_DIR} -- $<TARGET_FILE:lantern_c_integration_tests>)
     set_tests_properties(c_integration PROPERTIES TIMEOUT 300)
+endif ()
+
+# The server of the C API (c/examples/demo_server.c) against the specification's conformance suite
+# (spec/conformance/run.py): Lantern Core, over a library of callbacks
+if (TARGET lantern_c_demo_server)
+    add_test(NAME c_conformance
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/conformance/run_conformance.py
+            --demo $<TARGET_FILE:lantern_c_demo_server> --suite ${LANTERN_SPEC_DIR}/conformance/run.py)
+    set_tests_properties(c_conformance PROPERTIES TIMEOUT 300)
 endif ()
 
 # The JNI sketch's glue, where a JDK is (c/bindings/kotlin); Android's is

@@ -14,7 +14,10 @@ pairing and invitation checks leave their address rate limited for a while):
 - with the same token against the private demo (`--private`), which asks for
   a token on the library;
 - with the same token against a demo that keeps no encrypted backup
-  (`--no-encrypted-saves`), which must refuse one (L-9.4-5).
+  (`--no-encrypted-saves`), which must refuse one (L-9.4-5);
+- twice more with the same token against a demo that keeps its state in files (`--state DIR`, durable stores,
+  persist.hpp): once on a folder that is empty, once on the folder the first left, as after a restart (the
+  accounts, the requests and the sync data of the first are there, and the checks still pass).
 
 Each run starts the demo (examples/demo_server.cpp, on a free loopback port,
 which the demo prints as its URL), runs `run.py URL --origin ORIGIN`, and stops
@@ -25,7 +28,8 @@ sync, pairing, signatures) is not a pass, when an unexpected
 warning is raised, or, with the token, when Lantern Core, +titles, +homebrew, +saves, +cheats, +requests, +admin,
 +events, +peers and +sync are not among the levels reached (without one the suite cannot check signed requests, nor
 the saves, which need the scope `saves`, and says so).
-Warnings allowed: plain HTTP on loopback, JSON that is not compressed. Standard
+Warnings allowed: plain HTTP on loopback, and JSON that is not compressed with zstd or br unless the build links
+libzstd or libbrotli (`--compressed`: compression.json must then pass). Standard
 library only; the suite's schema checks need jsonschema and referencing
 (spec/tools/requirements.txt), and are left out without them.
 """
@@ -148,10 +152,15 @@ RUNS = [
      BASE + WITH_TOKEN + SAVES + ENCRYPTED_SAVES + REQUESTS + ADMIN + EVENTS + PEERS + SYNC + PRIVATE),
     ("without encrypted saves", ["--no-encrypted-saves"], True, CORE_LEVELS,
      BASE + WITH_TOKEN + SAVES + NO_ENCRYPTED + REQUESTS + ADMIN + EVENTS + PEERS + SYNC),
+    ("durable state, first start", ["--state", "{state}"], True, CORE_LEVELS + ("+encrypted_saves",),
+     BASE + WITH_TOKEN + SAVES + ENCRYPTED_SAVES + REQUESTS + ADMIN + EVENTS + PEERS + SYNC),
+    ("durable state, restarted", ["--state", "{state}"], True, CORE_LEVELS + ("+encrypted_saves",),
+     BASE + WITH_TOKEN + SAVES + ENCRYPTED_SAVES + REQUESTS + ADMIN + EVENTS + PEERS + SYNC),
 ]
 
 
 def run_once(args, key_file, name, flags, token, levels_needed, required):
+    flags = [flag.replace("{state}", args.state) for flag in flags]
     demo = subprocess.Popen([args.demo, "0"] + flags, stdout=subprocess.PIPE, text=True)
     try:
         url = demo.stdout.readline().strip()
@@ -186,6 +195,8 @@ def run_once(args, key_file, name, flags, token, levels_needed, required):
         problems.append(f"levels reached: {levels.group(1)}, but this server keeps no encrypted backup")
     problems += [f"{check}: {status.get(check, 'absent')}, expected PASS" for check in required
                  if status.get(check) != "PASS"]
+    if args.compressed and status.get("compression.json") != "PASS":
+        problems.append(f"compression.json: {status.get('compression.json', 'absent')}, expected PASS (zstd or br)")
     problems += [f"{check}: an unexpected warning" for check, s in status.items()
                  if s == "WARN" and check not in WARNINGS]
     for problem in problems:
@@ -199,12 +210,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--demo", required=True, help="the demo server's executable")
     parser.add_argument("--suite", required=True, help="spec/conformance/run.py")
+    parser.add_argument("--compressed", action="store_true",
+                        help="the demo was built with libzstd or libbrotli: it must offer zstd or br")
     parser.add_argument("--origin", default=ORIGIN, help="the origin the demo allows (CORS)")
     args = parser.parse_args()
 
     # The suite reads the device key from a file: its 32-byte seed, in base64
     seed = base64.b64encode(hashlib.sha256(KEY_PHRASE.encode()).digest()).decode()
     with tempfile.TemporaryDirectory() as folder:
+        # What the runs with `--state` keep, from one start to the next
+        args.state = os.path.join(folder, "state")
         key_file = os.path.join(folder, "demo.key")
         with open(key_file, "w", encoding="ascii") as handle:
             handle.write(seed)

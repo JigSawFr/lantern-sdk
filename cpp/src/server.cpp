@@ -1358,24 +1358,35 @@ Result<Server> Server::create(Library& library, const ServerOptions& options, Ra
     }
     state->deltas = options.deltas;
     state->admin  = options.accounts != nullptr && options.admin && options.accounts->administers();
-    if (auto filled = random.fill(state->secret); !filled)
+    if (options.secret)
+    {
+        state->secret = *options.secret;
+    }
+    else if (auto filled = random.fill(state->secret); !filled)
+    {
         return std::unexpected(filled.error());
+    }
+    state->auto_settle = options.settle_requests && options.requests != nullptr;
     if (options.events)
     {
-        // An event id does not outlive the process: its epoch is drawn now
-        std::array<std::uint8_t, 6> epoch {};
-        if (auto filled = random.fill(epoch); !filled)
-            return std::unexpected(filled.error());
         state->events          = true;
         state->heartbeat       = options.heartbeat;
         state->event_streams   = options.event_streams;
         state->wait_limit      = options.wait_limit;
         state->stream_lifetime = options.stream_lifetime;
-        base64url_encode(epoch, state->hub.epoch);
-        state->hub.keep = options.events_kept;
+        state->hub.keep        = options.events_kept;
+        state->event_log       = options.event_log;
+        // The epoch changes with the process unless the log keeps it: an id of another epoch is too old
+        if (auto opened = detail::open_event_log(*state, random); !opened)
+            return std::unexpected(opened.error());
+    }
+    if (state->events || state->auto_settle)
+    {
         library.observe(state.get());
         state->observing = true;
     }
+    // The library may have changed while the server was down
+    detail::note_library_changed(*state);
     return Server(std::move(state));
 }
 
@@ -1387,9 +1398,10 @@ std::string_view Server::base() const noexcept
 ServerResponse Server::handle(const ServerRequest& request) const
 {
     const ServerState& state = *state_;
-    Answer answer            = request.method == "OPTIONS" && detail::is_cors_route(state, request.path)
-                   ? detail::preflight(state, request)
-                   : route(state, request);
+    detail::settle_if_pending(state);
+    Answer answer = request.method == "OPTIONS" && detail::is_cors_route(state, request.path)
+        ? detail::preflight(state, request)
+        : route(state, request);
     ServerResponse response
         = answer ? std::move(*answer) : detail::problem_response(state, request, answer.error());
     detail::add_cors_headers(state, request, response);

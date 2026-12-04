@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 7
+#define LANTERN_C_API_VERSION 8
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2189,6 +2189,223 @@ LANTERN_API lantern_status lantern_canonical_number(
  * the user typed it again; the caller's own is refused (409). */
 LANTERN_API lantern_status lantern_client_admin_delete_user(
     lantern_client* client, const char* name, const char* confirm, lantern_error* error);
+
+/* ------------------------------------------------------ The server (§ 17) */
+
+/* Lantern Core, served: the server core of the C++ library, no HTTP framework
+ * and no socket of its own (cpp/include/lantern/server.hpp). An HTTP server of
+ * the app's (a console's, an embedded one, libmicrohttpd, a few lines of
+ * sockets: examples/demo_server.c) hands lantern_server_handle() each request
+ * as it parsed it, and sends the answer it gets back.
+ *
+ * What it serves so far is the handshake (`/.well-known/lantern` and
+ * <base>/v1), the platforms, the apps with their filters, sorts, pages and
+ * cursors, what a device is missing, and the files with `Range` and
+ * `Repr-Digest`, errors as problem+json, validators and caching headers,
+ * gzip, CORS and Strict-Transport-Security. The library, the apps and their
+ * files, is the app's: callbacks, as for a client's stores. No accounts yet
+ * (tokens, pairing and signatures come with later versions): every caller is
+ * anonymous, and the server offers `library` alone. Since API 8. */
+
+/* What lantern_library_callbacks.apps() is asked for (§ 6.2). The server
+ * applies every one itself, so a library may ignore them; empty strings: not
+ * narrowed. */
+typedef struct lantern_apps_filter
+{
+    size_t struct_size;
+    lantern_str platform;
+    lantern_str type;
+    lantern_str format;
+    lantern_str title_id;
+    lantern_str q; /* a part of the name, ignoring case */
+} lantern_apps_filter;
+
+/* An app (§ 6.1) the library serves: the document's members, as the library
+ * knows them. `file_name` is where its package is read from: the file
+ * callback is asked for it, and the app's `file` becomes
+ * <base>/v1/files/<file_name> (letters, digits and `.`, `_`, `-`, `~` only). */
+typedef struct lantern_app_include
+{
+    const char* app_id;
+    uint64_t version_code;
+} lantern_app_include;
+typedef struct lantern_app_entry
+{
+    size_t struct_size;
+    const char* id; /* what the server's `missing` and cursors say; stable */
+    const char* platform;
+    const char* title_id;
+    const char* app_id;
+    const char* type; /* "base", "update" or "dlc" */
+    uint64_t version_code;
+    const char* version_name;
+    const char* name;
+    uint64_t size; /* the package's bytes */
+    const char* format;
+    const char* const* requires_; /* the tokens a device must provide, 8 at most */
+    size_t requires_count;
+    const lantern_app_include* includes; /* the versions it contains, 16 at most */
+    size_t include_count;
+    uint8_t sha256[32]; /* of the package */
+    const char* added; /* a UTC time: 2026-10-10T12:00:00Z */
+    const char* file_name;
+    bool has_installed_size;
+    uint64_t installed_size;
+} lantern_app_entry;
+
+/* Where a library's callbacks put what they answer (copied at once). */
+typedef struct lantern_platform_sink lantern_platform_sink;
+/* One platform the library has something for, a served one (not `web`),
+ * each once. */
+LANTERN_API lantern_status lantern_platform_sink_add(lantern_platform_sink* sink, const char* platform);
+typedef struct lantern_app_sink lantern_app_sink;
+/* One app, every variant of every game: at least those the filter keeps.
+ * USAGE (a document's member that § 6.1 or § 13 refuses) leaves the sink as
+ * it was. */
+LANTERN_API lantern_status lantern_app_sink_add(lantern_app_sink* sink, const lantern_app_entry* app);
+
+/* How a file is read, where it is (a drive, a card, memory): a large file is
+ * never held whole. `read` fills `out` from `offset` on as far as the file
+ * goes, `*read` the bytes put, fewer than `size` only at the file's end (0
+ * beyond it). `release`, when set, is called with `user` when the server is
+ * done with the file. It may be called after the callback that gave the file
+ * returned, from lantern_server_response_read_file(), on that call's thread. */
+typedef struct lantern_file_reader_callbacks
+{
+    size_t struct_size;
+    void* user;
+    lantern_status (*read)(
+        void* user, uint64_t offset, uint8_t* out, size_t size, size_t* read, lantern_error* error);
+    void (*release)(void* user);
+} lantern_file_reader_callbacks;
+/* A file the library serves: its size and SHA-256 are known beforehand (a
+ * server hashes a file before it lists it, § 6.1). */
+typedef struct lantern_file_info
+{
+    size_t struct_size;
+    uint64_t size;
+    uint8_t sha256[32];
+    const char* content_type; /* NULL: "application/octet-stream" */
+} lantern_file_info;
+typedef struct lantern_file_sink lantern_file_sink;
+/* The file asked for; not called, nothing is there under that name (404). */
+LANTERN_API lantern_status lantern_file_sink_set(
+    lantern_file_sink* sink, const lantern_file_info* info, const lantern_file_reader_callbacks* reader);
+
+/* What a server serves. Every callback is called per request, from whichever
+ * thread calls lantern_server_handle(): answer with what is there now. */
+typedef struct lantern_library_callbacks
+{
+    size_t struct_size;
+    void* user;
+    /* The platforms the library has something for (§ 4.3). */
+    lantern_status (*platforms)(void* user, lantern_platform_sink* sink, lantern_error* error);
+    /* The apps (§ 6.1). */
+    lantern_status (*apps)(
+        void* user, const lantern_apps_filter* filter, lantern_app_sink* sink, lantern_error* error);
+    /* The package of <base>/v1/files/<name> (`name` as a client wrote it,
+     * decoded): put with lantern_file_sink_set(), or nothing for a name it
+     * does not have. */
+    lantern_status (*file)(void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error);
+    void (*release)(void* user);
+} lantern_library_callbacks;
+typedef struct lantern_library lantern_library;
+LANTERN_API lantern_status lantern_library_create(const lantern_library_callbacks* callbacks,
+    const lantern_allocator* allocator, lantern_library** out, lantern_error* error);
+LANTERN_API void lantern_library_free(lantern_library* library);
+
+/* What a server is: zero (or NULL) members keep the defaults. */
+typedef struct lantern_server_options
+{
+    size_t struct_size;
+    /* The server's UUID, which never changes: lower case, version 4 or 7 (§ 4.2). */
+    const char* uid;
+    /* What clients show: 1 to 512 bytes. */
+    const char* name;
+    /* The routes' prefix: a path. "/api/lantern". */
+    const char* base;
+    /* The scheme a request came by when its own says none: "https" (the
+     * default) or "http". */
+    const char* scheme;
+    /* The origins whose pages may read this server (§ 2.5): "https://app.example.org",
+     * or "*" for every one; none by default. */
+    const char* const* cors_origins;
+    size_t cors_origin_count;
+    /* Strict-Transport-Security (§ 2) goes on every answer that came over
+     * HTTPS; `hsts` sends it too when TLS ends before the server (a proxy).
+     * `hsts_max_age` in seconds, 15552000 (six months) or more; 0: a year. */
+    bool hsts;
+    uint32_t hsts_max_age;
+    /* JSON answers of `compression_min` bytes or more (0: 256) go out as gzip
+     * to a client whose Accept-Encoding allows it (§ 2.1), unless
+     * `no_compression`. */
+    bool no_compression;
+    uint32_t compression_min;
+    /* The largest page, 1 to 1000 (0: 500), and the default one (0: 100). */
+    uint32_t page_limit;
+    uint32_t default_page_size;
+    /* How long a cursor lives, in seconds (0: an hour); then 410. */
+    uint32_t cursor_lifetime;
+    /* The handshake's `software` and `motd` (whose language is English). */
+    const char* software_name;
+    const char* software_version;
+    const char* motd;
+} lantern_server_options;
+
+typedef struct lantern_server lantern_server;
+/* `library`, `random` (which draws the cursors' secret) and `clock` are
+ * borrowed: they outlive the server. A library serves one server. */
+LANTERN_API lantern_status lantern_server_create(const lantern_server_options* options,
+    lantern_library* library, lantern_random* random, lantern_clock* clock,
+    const lantern_allocator* allocator, lantern_server** out, lantern_error* error);
+LANTERN_API void lantern_server_free(lantern_server* server);
+/* The routes' prefix, without a trailing "/". Borrowed. */
+LANTERN_API lantern_str lantern_server_base(const lantern_server* server);
+
+/* A request, as the HTTP server parsed it: borrowed for the call. */
+typedef struct lantern_server_request
+{
+    size_t struct_size;
+    lantern_str method; /* upper case: "GET" */
+    /* The request target as sent, the path and the query, percent-encoded
+     * ("/api/lantern/v1/apps?platform=switch"): the server decodes it, and
+     * answers 400 for one that is not a path or has a bad escape. */
+    lantern_str target;
+    const lantern_header* headers;
+    size_t header_count;
+    const uint8_t* body; /* only the routes that take one read it */
+    size_t body_size;
+    lantern_str scheme; /* "https" or "http", the one the request came by; empty: the options' */
+    lantern_str remote; /* the caller's address, as text */
+} lantern_server_request;
+
+typedef struct lantern_server_response lantern_server_response;
+/* The answer to `request`, never an error but for a misuse (USAGE): a
+ * failure of the library is a 500 `internal` (§ 12). Safe to call from
+ * several threads when the library's callbacks are. */
+LANTERN_API lantern_status lantern_server_handle(const lantern_server* server,
+    const lantern_server_request* request, lantern_server_response** out, lantern_error* error);
+LANTERN_API void lantern_server_response_free(lantern_server_response* response);
+LANTERN_API uint16_t lantern_server_response_status(const lantern_server_response* response);
+/* The headers, in the order they were set. `Content-Length` is always among
+ * them (HEAD's and 304's included, whose body is empty); `Date` and the
+ * connection's own headers are the HTTP server's. Borrowed. */
+LANTERN_API size_t lantern_server_response_header_count(const lantern_server_response* response);
+LANTERN_API lantern_header lantern_server_response_header(
+    const lantern_server_response* response, size_t index);
+/* The body held in memory (a JSON document, an error); empty for a file's
+ * answer. Borrowed. */
+LANTERN_API lantern_str lantern_server_response_body(const lantern_server_response* response);
+/* A file's answer (a package, whole or a range): the bytes to send after the
+ * head, `*length` of them. False when the answer has no file. */
+LANTERN_API bool lantern_server_response_file(const lantern_server_response* response, uint64_t* length);
+/* The file's bytes from `position` (0 to length - 1) on: calls the library's
+ * reader, `*read` the bytes put in `out` (up to `size` and to the file's end;
+ * 0 at its end). A reader's failure is its status (STORAGE by default). */
+LANTERN_API lantern_status lantern_server_response_read_file(lantern_server_response* response,
+    uint64_t position, uint8_t* out, size_t size, size_t* read, lantern_error* error);
+/* "OK", "Not Found"…: the reason phrase of a status. */
+LANTERN_API const char* lantern_server_status_text(uint16_t status);
 
 #ifdef __cplusplus
 }

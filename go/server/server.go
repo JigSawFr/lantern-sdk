@@ -13,7 +13,9 @@
 // missing, and the files with ranges and their digest), the families a Library offers by implementing their
 // interface (`titles`, `changes`, `sections`, `homebrew` and `cheats`: sources.go), the families `saves`, `encrypted_saves`
 // and `requests` (Options.Saves, Options.EncryptedSaves, Options.Requests) and `admin` with invitations (an
-// Accounts that implements AccountAdmin), the rating caps that hide what a
+// Accounts that implements AccountAdmin), `events` (Options.Events: the stream and the long poll), `peers`
+// (Options.GrantKey: grants and the mirrors of an app), `sync` (Options.Sync: a SyncStore, NewMemorySync is one)
+// and `deltas` (a Library that implements ChunkSource, NewMemoryLibrary with WithChunks), the rating caps that hide what a
 // token's cap hides (SPEC.md § 5.6), and, with Options.Accounts, who may read it:
 //
 //   - without Accounts, everyone, anonymously: the scope `library` for all, no token, no pairing. A
@@ -29,6 +31,7 @@ package server
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"net/http"
@@ -121,6 +124,21 @@ type Options struct {
 	// Requests is where the server keeps its accounts' requests for games (SPEC.md § 11), offered with the scope
 	// `requests` when Accounts is set.
 	Requests RequestStore
+
+	// Events offers the family `events` (SPEC.md § 18): what changed, pushed on a stream at <base>/v1/events and read by
+	// long polling (`changes?wait=`), to the callers that may see it. The server tells of a library that implements
+	// ChangeSource (MemoryLibrary does), of the requests, save backups and sync data it keeps and of the pairings that
+	// wait; Server.LibraryChanged tells it of any other change, and Server.Shutdown ends the streams. Events are kept in
+	// memory, in this process.
+	Events *EventOptions
+	// GrantKey offers `peers` (SPEC.md § 19): the Ed25519 key that signs grants (ed25519.NewKeyFromSeed), for grants
+	// alone; its public key is the handshake's `peers.key`. GrantLifetime is how long a grant lives, 1 to 900 seconds
+	// (default 300).
+	GrantKey      ed25519.PrivateKey
+	GrantLifetime int
+	// Sync is where the server keeps its accounts' sync data (SPEC.md § 20), offered with the scopes `sync.read` and
+	// `sync.write` when Accounts is set.
+	Sync SyncStore
 }
 
 const hstsMin = 15552000
@@ -170,6 +188,11 @@ type Server struct {
 	savesMu    sync.Mutex // serializes what the saves' store keeps
 	requests   RequestStore
 	requestsMu sync.Mutex
+
+	events        *hub
+	grantKey      ed25519.PrivateKey
+	grantLifetime int
+	sync          SyncStore
 }
 
 // New is a server over lib.
@@ -258,6 +281,34 @@ func New(lib Library, opts Options) (*Server, error) {
 		s.saves, s.saveLimits, s.encrypted = opts.Saves, limits, opts.EncryptedSaves
 	}
 	s.requests = opts.Requests
+	if opts.Sync != nil {
+		if opts.Accounts == nil {
+			return nil, errors.New("lantern: sync data belongs to an account: it needs Options.Accounts")
+		}
+		s.sync = opts.Sync
+	}
+	if err := s.setupPeers(opts); err != nil {
+		return nil, err
+	}
+	if opts.Events != nil {
+		eventOpts, err := opts.Events.withDefaults()
+		if err != nil {
+			return nil, err
+		}
+		s.events = newHub(eventOpts)
+		if source, ok := lib.(ChangeSource); ok {
+			source.OnChange(func(position int64, changes []LibraryChange) {
+				// the library's lock is held: only its journal's epoch is read, which takes none
+				epoch := ""
+				if journaled, ok := lib.(Journaled); ok {
+					if j := journaled.Journal(); j != nil {
+						epoch = j.Epoch()
+					}
+				}
+				s.libraryChangedAt(epoch, position, changes)
+			})
+		}
+	}
 	return s, nil
 }
 
@@ -294,11 +345,34 @@ type route struct {
 	handler func(*Server, http.ResponseWriter, *http.Request) *Problem
 }
 
+// longPoll is whether the request is a long poll (SPEC.md § 18.3): `changes` with a `wait`, of a server with events.
+func longPoll(s *Server, r *http.Request) bool {
+	_, asked := r.URL.Query()["wait"]
+	return asked && s.events != nil
+}
+
+// applies is whether a route is for this request: `changes` with a `wait` is a long poll, a route of the family events,
+// and `changes` without is the family changes' own.
+func (rt route) applies(s *Server, r *http.Request) bool {
+	if len(rt.pattern) == 1 && rt.pattern[0] == "changes" {
+		return (rt.family == "events") == longPoll(s, r)
+	}
+	return true
+}
+
 var routes = []route{
 	{"library", []string{"apps"}, []string{"GET", "HEAD"}, (*Server).handleApps},
 	{"library", []string{"apps", "missing"}, []string{"POST"}, (*Server).handleMissing},
 	{"library", []string{"files", "{}"}, []string{"GET", "HEAD"}, (*Server).handleFile},
 	{"changes", []string{"changes"}, []string{"GET", "HEAD"}, (*Server).handleChanges},
+	{"events", []string{"changes"}, []string{"GET", "HEAD"}, (*Server).handleLongPoll},
+	{"events", []string{"events"}, []string{"GET"}, (*Server).handleEvents},
+	{"peers", []string{"grants", "sha256", "{}"}, []string{"GET", "HEAD"}, (*Server).handleGrant},
+	{"deltas", []string{"chunks", "sha256", "{}"}, []string{"GET", "HEAD"}, (*Server).handleChunkIndex},
+	{"sync", []string{"sync"}, []string{"GET", "HEAD"}, (*Server).handleSyncOverview},
+	{"sync.write", []string{"sync"}, []string{"DELETE"}, (*Server).handleSyncErase},
+	{"sync", []string{"sync", "{}"}, []string{"GET", "HEAD"}, (*Server).handleSyncRead},
+	{"sync.write", []string{"sync", "{}"}, []string{"PATCH", "DELETE"}, (*Server).handleSyncWriteOrErase},
 	{"sections", []string{"sections"}, []string{"GET", "HEAD"}, (*Server).handleSections},
 	{"titles", []string{"titles"}, []string{"GET", "HEAD"}, (*Server).handleTitles},
 	{"titles", []string{"titles", "changes"}, []string{"GET", "HEAD"}, (*Server).handleTitleChanges},
@@ -447,7 +521,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 				ok = false
 			}
 		}
-		if ok {
+		if ok && rt.applies(s, r) {
 			matched = append(matched, candidate{rt, found})
 		}
 	}
@@ -460,6 +534,21 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 	if len(matched) == 0 {
 		return NotFound("No such route on this server.")
 	}
+	// A literal segment beats a wildcard one: GET /homebrew/updates is the POST route's (405), not an entry named
+	// "updates" (404).
+	literal := func(c candidate) (n int) {
+		for _, p := range c.pattern {
+			if p != "{}" {
+				n++
+			}
+		}
+		return n
+	}
+	best := 0
+	for _, m := range offered {
+		best = max(best, literal(m))
+	}
+	offered = slices.DeleteFunc(offered, func(c candidate) bool { return literal(c) != best })
 	if len(offered) == 0 {
 		return NotFound("This server does not offer it.")
 	}

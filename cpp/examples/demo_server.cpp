@@ -1,7 +1,7 @@
 // The server core over a small fictional library, for a look and for the
 // conformance run:
 //
-//     lantern_demo_server [port] [--private] [--no-encrypted-saves]
+//     lantern_demo_server [port] [--private] [--no-encrypted-saves] [--state DIR]
 //     python3 spec/conformance/run.py http://127.0.0.1:PORT/ --origin https://app.example.org
 //
 // It serves the library (Lantern Core: the handshake, the apps, what a
@@ -18,13 +18,19 @@
 // requests, invitations. An account with the scope admin runs the
 // administration API: accounts, devices, pairings, invitations, requests.
 // `--private` asks for a token on the library; `--no-encrypted-saves` keeps
-// no backup encrypted on the device (a 400, § 9.4). Plain HTTP on 127.0.0.1; it
+// no backup encrypted on the device (a 400, § 9.4). `--state DIR` keeps the accounts, the requests, the
+// sync data, the journal of events and the secret of the cursors in files of DIR, so that a restart finds
+// them (persist.hpp): the demo accounts are made the first time only. Plain HTTP on 127.0.0.1; it
 // prints its URL and serves until it is stopped. No port, or 0: a free one.
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -33,6 +39,7 @@
 
 #include "demo_accounts.hpp"
 #include "demo_library.hpp"
+#include "posix_blobs.hpp"
 #include "posix_system.hpp"
 #include "server_posix.hpp"
 
@@ -60,8 +67,14 @@ int main(int argc, char** argv)
     unsigned port   = 0;
     bool is_private = false;
     bool encrypted  = true;
+    std::string state_dir;
     for (int i = 1; i < argc; ++i)
     {
+        if (std::string_view(argv[i]) == "--state" && i + 1 < argc)
+        {
+            state_dir = argv[++i];
+            continue;
+        }
         if (std::string_view(argv[i]) == "--private")
         {
             is_private = true;
@@ -76,7 +89,8 @@ int main(int argc, char** argv)
         const long n = std::strtol(argv[i], &end, 10);
         if (end == argv[i] || *end != '\0' || n < 0 || n > 65535)
         {
-            std::fprintf(stderr, "usage: lantern_demo_server [port] [--private] [--no-encrypted-saves]\n");
+            std::fprintf(stderr,
+                "usage: lantern_demo_server [port] [--private] [--no-encrypted-saves] [--state DIR]\n");
             return 2;
         }
         port = static_cast<unsigned>(n);
@@ -118,13 +132,55 @@ int main(int argc, char** argv)
     if (auto filled = lantern::demo::fill(library, mirror_url); !filled)
         return report(filled.error());
 
-    lantern::MemoryAccountStore accounts;
-    if (auto filled = lantern::demo::fill_accounts(accounts, clock.unix_seconds()); !filled)
-        return report(filled.error());
+    // Where the server keeps what must outlive a restart: nowhere, or the files of --state
+    std::optional<lantern::posix::DirectoryBlobStore> blobs;
+    std::unique_ptr<lantern::DurableAccountStore> durable_accounts;
+    std::unique_ptr<lantern::DurableRequestStore> durable_requests;
+    std::unique_ptr<lantern::DurableSyncStore> durable_sync;
+    std::unique_ptr<lantern::DurableEventLog> event_log;
+    lantern::MemoryAccountStore memory_accounts;
+    lantern::MemoryRequestStore memory_requests;
+    lantern::MemorySyncStore memory_sync(random);
+    lantern::AccountStore* account_store = &memory_accounts;
+    lantern::RequestStore* request_store = &memory_requests;
+    lantern::SyncStore* sync_store       = &memory_sync;
+    std::optional<std::array<std::uint8_t, 32>> secret;
+    bool fresh_accounts = true;
+    if (!state_dir.empty())
+    {
+        auto opened = lantern::posix::DirectoryBlobStore::open(state_dir);
+        if (!opened)
+            return report(opened.error());
+        blobs.emplace(std::move(*opened));
+        auto accounts_open = lantern::DurableAccountStore::open(*blobs);
+        auto requests_open = lantern::DurableRequestStore::open(*blobs);
+        auto sync_open     = lantern::DurableSyncStore::open(*blobs, random);
+        auto kept_secret   = lantern::durable_secret(*blobs, "secret", random);
+        if (!accounts_open || !requests_open || !sync_open || !kept_secret)
+            return report(!accounts_open ? accounts_open.error()
+                    : !requests_open     ? requests_open.error()
+                    : !sync_open         ? sync_open.error()
+                                         : kept_secret.error());
+        durable_accounts = std::move(*accounts_open);
+        durable_requests = std::move(*requests_open);
+        durable_sync     = std::move(*sync_open);
+        event_log        = std::make_unique<lantern::DurableEventLog>(*blobs);
+        account_store    = durable_accounts.get();
+        request_store    = durable_requests.get();
+        sync_store       = durable_sync.get();
+        secret           = kept_secret->secret;
+        fresh_accounts   = durable_accounts->state() != lantern::DurableState::loaded;
+    }
+    if (fresh_accounts)
+    {
+        // The demo's accounts, made once: a durable store that has them keeps them
+        auto& made = state_dir.empty() ? static_cast<lantern::MemoryAccountStore&>(memory_accounts)
+                                       : static_cast<lantern::MemoryAccountStore&>(*durable_accounts);
+        if (auto filled = lantern::demo::fill_accounts(made, clock.unix_seconds()); !filled)
+            return report(filled.error());
+    }
 
     lantern::MemorySaveStore saves;
-    lantern::MemoryRequestStore requests;
-    lantern::MemorySyncStore sync(random);
     const std::array<std::string_view, 1> origins { lantern::demo::origin };
     lantern::ServerOptions options;
     options.uid              = lantern::demo::uid;
@@ -134,11 +190,13 @@ int main(int argc, char** argv)
     options.cors_origins     = origins;
     options.software_name    = "lantern-sdk C++ demo";
     options.software_version = "0.1";
-    options.accounts         = &accounts;
+    options.accounts         = account_store;
     options.require_auth     = is_private;
     options.saves            = &saves;
-    options.requests         = &requests;
-    options.sync             = &sync;
+    options.requests         = request_store;
+    options.sync             = sync_store;
+    options.secret           = secret;
+    options.event_log        = event_log.get();
     options.grant_seed       = lantern::demo::grant_seed();
     options.encrypted_saves  = encrypted;
     options.deltas           = true;

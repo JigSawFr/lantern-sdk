@@ -291,69 +291,6 @@ class Compressor
     Vector<std::uint32_t> prev_;
 };
 
-// A q-value as thousandths: "0", "0.5", "1.000"; -1 when it is not one.
-int quality(std::string_view text) noexcept
-{
-    if (text.empty() || (text[0] != '0' && text[0] != '1'))
-        return -1;
-    const int whole = text[0] - '0';
-    if (text.size() == 1)
-        return whole * 1000;
-    if (text[1] != '.' || text.size() > 5)
-        return -1;
-    int fraction = 0;
-    int scale    = 100;
-    for (std::size_t i = 2; i < text.size(); ++i)
-    {
-        if (text[i] < '0' || text[i] > '9')
-            return -1;
-        fraction += (text[i] - '0') * scale;
-        scale /= 10;
-    }
-    if (whole == 1 && fraction != 0)
-        return -1;
-    return (whole * 1000) + fraction;
-}
-
-std::string_view trimmed(std::string_view text) noexcept
-{
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
-        text.remove_prefix(1);
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
-        text.remove_suffix(1);
-    return text;
-}
-
-// `text` equals `lower` (written in lower case) apart from case.
-bool same_name(std::string_view text, std::string_view lower) noexcept
-{
-    if (text.size() != lower.size())
-        return false;
-    for (std::size_t i = 0; i < text.size(); ++i)
-    {
-        const char c = text[i] >= 'A' && text[i] <= 'Z' ? static_cast<char>(text[i] - 'A' + 'a') : text[i];
-        if (c != lower[i])
-            return false;
-    }
-    return true;
-}
-
-// The q-value among the parameters of one coding (1000 when it has none).
-int coding_quality(std::string_view params) noexcept
-{
-    int q = 1000;
-    while (!params.empty())
-    {
-        const std::size_t next      = params.find(';');
-        const std::string_view pair = trimmed(params.substr(0, next));
-        params = next == std::string_view::npos ? std::string_view {} : params.substr(next + 1);
-        const std::size_t equals = pair.find('=');
-        if (equals != std::string_view::npos && same_name(trimmed(pair.substr(0, equals)), "q"))
-            q = std::max(quality(trimmed(pair.substr(equals + 1))), 0);
-    }
-    return q;
-}
-
 } // namespace
 
 std::uint32_t gzip_crc32(std::span<const std::byte> data) noexcept
@@ -376,31 +313,6 @@ void gzip(std::span<const std::byte> data, String& output)
     }
     le32(output, gzip_crc32(data));
     le32(output, static_cast<std::uint32_t>(data.size() & 0xffffffffU));
-}
-
-bool accepts_gzip(std::string_view accept_encoding) noexcept
-{
-    int named    = -1; // gzip or x-gzip
-    int star     = -1;
-    int identity = -1;
-    while (!accept_encoding.empty())
-    {
-        const std::size_t comma     = accept_encoding.find(',');
-        const std::string_view item = trimmed(accept_encoding.substr(0, comma));
-        accept_encoding
-            = comma == std::string_view::npos ? std::string_view {} : accept_encoding.substr(comma + 1);
-        const std::size_t semi        = item.find(';');
-        const std::string_view coding = trimmed(item.substr(0, semi));
-        const int q = semi == std::string_view::npos ? 1000 : coding_quality(item.substr(semi + 1));
-        if (same_name(coding, "gzip") || same_name(coding, "x-gzip"))
-            named = std::max(named, q);
-        else if (coding == "*")
-            star = std::max(star, q);
-        else if (same_name(coding, "identity"))
-            identity = std::max(identity, q);
-    }
-    const int allowed = named >= 0 ? named : std::max(star, 0);
-    return allowed > 0 && allowed >= std::max(identity, 0);
 }
 
 } // namespace lantern

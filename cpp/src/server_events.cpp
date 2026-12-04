@@ -22,6 +22,10 @@ namespace lantern
 namespace
 {
 
+// A log that fails changes nothing for the server: its journal goes on in memory (§ 18), and only a
+// restart loses what the log did not get.
+void journal_failed(const Result<void>& /*result*/) noexcept { }
+
 using detail::Answer;
 using detail::Caller;
 using detail::EventRecord;
@@ -208,8 +212,11 @@ std::expected<std::uint64_t, ProblemError> event_start(
     if (place->epoch != hub.epoch || place->seq < hub.floor)
         return std::unexpected(detail::gone(
             state, "This event id is too old for this server: read again, then connect without one."));
+    // The id carries this server's seal, so it was given: past the last event the journal holds, the
+    // events after a crash (an event log that missed them) are gone
     if (place->seq > hub.seq)
-        return std::unexpected(detail::bad_request(state, "Unknown event id: one this server never gave."));
+        return std::unexpected(detail::gone(state,
+            "This event id is too new for this server's journal: read again, then connect without one."));
     return place->seq;
 }
 
@@ -298,6 +305,8 @@ class StreamBody final : public EventStream
     {
         if (over_)
             return false;
+        // The library changed: the requests it fills are settled, and their events come in this step
+        detail::settle_if_pending(*state_);
         const std::size_t before = out.size();
         const bool first         = !started_;
         if (first)
@@ -414,6 +423,214 @@ bool all_digits(std::string_view text) noexcept
 namespace detail
 {
 
+// An event as a line of the event log (persist.hpp): one JSON document.
+String event_line(const EventRecord& record, const Allocator& allocator)
+{
+    String out(allocator);
+    json::Writer w(out);
+    w.begin_object();
+    w.key("q");
+    w.number(record.seq);
+    w.key("event");
+    w.string(record.event);
+    w.key("data");
+    w.string(record.data);
+    w.key("scope");
+    w.string(record.scope);
+    if (!record.user.empty())
+    {
+        w.key("user");
+        w.string(record.user);
+    }
+    if (!record.platform.empty())
+    {
+        w.key("platform");
+        w.string(record.platform);
+    }
+    if (!record.title_id.empty())
+    {
+        w.key("title_id");
+        w.string(record.title_id);
+    }
+    w.key("journal_epoch");
+    w.string(record.journal_epoch);
+    w.key("journal_position");
+    w.number(record.journal_position);
+    if (!record.changes.empty())
+    {
+        w.key("changes");
+        w.begin_array();
+        for (const EventChange& change : record.changes)
+        {
+            w.begin_object();
+            w.key("family");
+            w.string(change.family);
+            w.key("platform");
+            w.string(change.platform);
+            if (!change.title_id.empty())
+            {
+                w.key("title_id");
+                w.string(change.title_id);
+            }
+            if (change.by_ratings)
+            {
+                w.key("ratings");
+                w.begin_array();
+                for (const Rating& rating : change.ratings)
+                {
+                    w.begin_object();
+                    w.key("system");
+                    w.string(rating.system);
+                    w.key("rating");
+                    w.string(rating.rating);
+                    w.end_object();
+                }
+                w.end_array();
+            }
+            w.end_object();
+        }
+        w.end_array();
+    }
+    w.end_object();
+    return out;
+}
+
+namespace
+{
+
+std::optional<String> string_member(
+    const json::Value& object, std::string_view key, const Allocator& allocator)
+{
+    const json::Value* value = object.find(key);
+    if (value == nullptr)
+        return String(allocator);
+    if (!value->is_string())
+        return std::nullopt;
+    return String(value->text(), allocator);
+}
+
+// The event a line of the log holds; nothing for a line that is not one of ours.
+std::optional<EventRecord> read_event_line(std::string_view line, const Allocator& allocator)
+{
+    json::Limits limits;
+    limits.max_document = std::size_t { 16 } * 1024 * 1024;
+    limits.max_string   = std::size_t { 1 } * 1024 * 1024;
+    const auto document = json::parse(line, limits, allocator.resource());
+    if (!document || !document->root().is_object())
+        return std::nullopt;
+    const json::Value& root = document->root();
+    const json::Value* q    = root.find("q");
+    const json::Value* jp   = root.find("journal_position");
+    const auto seq          = q != nullptr && q->is_number() ? q->to_u64() : std::nullopt;
+    const auto position     = jp != nullptr && jp->is_number() ? jp->to_u64() : std::nullopt;
+    auto event              = string_member(root, "event", allocator);
+    auto data               = string_member(root, "data", allocator);
+    auto scope              = string_member(root, "scope", allocator);
+    auto user               = string_member(root, "user", allocator);
+    auto platform           = string_member(root, "platform", allocator);
+    auto title_id           = string_member(root, "title_id", allocator);
+    auto epoch              = string_member(root, "journal_epoch", allocator);
+    if (!seq || !position || !event || !data || !scope || !user || !platform || !title_id || !epoch
+        || event->empty() || scope->empty())
+        return std::nullopt;
+    EventRecord record(allocator);
+    record.seq              = *seq;
+    record.event            = std::move(*event);
+    record.data             = std::move(*data);
+    record.scope            = std::move(*scope);
+    record.user             = std::move(*user);
+    record.platform         = std::move(*platform);
+    record.title_id         = std::move(*title_id);
+    record.journal_epoch    = std::move(*epoch);
+    record.journal_position = *position;
+    if (const json::Value* changes = root.find("changes"); changes != nullptr)
+    {
+        if (!changes->is_array())
+            return std::nullopt;
+        for (const json::Value& item : changes->items())
+        {
+            auto family = string_member(item, "family", allocator);
+            auto place  = string_member(item, "platform", allocator);
+            auto title  = string_member(item, "title_id", allocator);
+            if (!item.is_object() || !family || !place || !title)
+                return std::nullopt;
+            EventChange change(allocator);
+            change.family   = std::move(*family);
+            change.platform = std::move(*place);
+            change.title_id = std::move(*title);
+            if (const json::Value* ratings = item.find("ratings"); ratings != nullptr)
+            {
+                if (!ratings->is_array())
+                    return std::nullopt;
+                change.by_ratings = true;
+                for (const json::Value& entry : ratings->items())
+                {
+                    auto system = string_member(entry, "system", allocator);
+                    auto rating = string_member(entry, "rating", allocator);
+                    if (!entry.is_object() || !system || !rating)
+                        return std::nullopt;
+                    Rating kept(allocator);
+                    kept.system = std::move(*system);
+                    kept.rating = std::move(*rating);
+                    change.ratings.push_back(std::move(kept));
+                }
+            }
+            record.changes.push_back(std::move(change));
+        }
+    }
+    return record;
+}
+
+} // namespace
+
+Result<void> open_event_log(ServerState& state, RandomSource& random)
+{
+    EventHub& hub = state.hub;
+    if (state.event_log != nullptr)
+    {
+        auto kept = state.event_log->load(state.allocator);
+        if (!kept)
+            return std::unexpected(kept.error());
+        if (*kept && !(*kept)->epoch.empty())
+        {
+            hub.epoch = (*kept)->epoch;
+            hub.floor = (*kept)->floor;
+            hub.seq   = (*kept)->floor;
+            Vector<String> good(state.allocator);
+            for (const String& line : (*kept)->lines)
+            {
+                auto record = read_event_line(line, state.allocator);
+                // What follows a line that is not one of ours, or out of order, is not trusted
+                if (!record || record->seq <= hub.seq)
+                    break;
+                hub.seq = record->seq;
+                hub.events.push_back(std::move(*record));
+                good.push_back(line);
+            }
+            // More kept than this run keeps: the oldest go
+            bool dropped = false;
+            while (hub.events.size() > hub.keep)
+            {
+                hub.floor = hub.events.front().seq;
+                hub.events.pop_front();
+                good.erase(good.begin());
+                dropped = true;
+            }
+            if (good.size() != (*kept)->lines.size() || dropped)
+                journal_failed(state.event_log->reset(hub.epoch, hub.floor, good));
+            return {};
+        }
+    }
+    // A first start, or a journal that is not kept: an event id does not outlive the process
+    std::array<std::uint8_t, 6> epoch {};
+    if (auto filled = random.fill(epoch); !filled)
+        return std::unexpected(filled.error());
+    base64url_encode(epoch, hub.epoch);
+    if (state.event_log != nullptr)
+        journal_failed(state.event_log->reset(hub.epoch, 0, {}));
+    return {};
+}
+
 void record_event(const ServerState& state, std::string_view event, std::string_view data,
     std::string_view scope, std::string_view user, std::string_view platform, std::string_view title_id,
     std::span<const LibraryChange> changes)
@@ -457,10 +674,21 @@ void record_event(const ServerState& state, std::string_view event, std::string_
             kept.ratings    = *change.ratings;
         }
     }
+    const bool logged = state.event_log != nullptr;
+    const String line = logged ? event_line(record, state.allocator) : String(state.allocator);
+    bool dropped      = false;
     while (hub.events.size() > hub.keep)
     {
         hub.floor = hub.events.front().seq;
         hub.events.pop_front();
+        dropped = true;
+    }
+    // A log that fails loses this event to a restart, not to the stream
+    if (logged)
+    {
+        journal_failed(state.event_log->append(line));
+        if (dropped)
+            journal_failed(state.event_log->trim(hub.floor));
     }
     hub.mark.fetch_add(1);
 }
@@ -474,6 +702,7 @@ void record_library_event(const ServerState& state, std::span<const LibraryChang
 
 void ServerState::library_changed(std::span<const LibraryChange> changes)
 {
+    note_library_changed(*this);
     record_library_event(*this, changes);
 }
 
@@ -773,6 +1002,7 @@ Answer long_poll_route(const ServerState& state, const ServerRequest& request, c
 
 void Server::library_changed(std::span<const LibraryChange> changes) const
 {
+    detail::note_library_changed(*state_);
     detail::record_library_event(*state_, changes);
 }
 

@@ -33,7 +33,9 @@ endif ()
 if (LANTERN_BUILD_TESTS)
     add_executable(lantern_unit_tests
         unit/main.cpp
+        unit/caseless_tests.cpp
         unit/client_tests.cpp
+        unit/coding_tests.cpp
         unit/crypto_tests.cpp
         unit/deflate_tests.cpp
         unit/dnssd_tests.cpp
@@ -42,6 +44,7 @@ if (LANTERN_BUILD_TESTS)
         unit/inflate_tests.cpp
         unit/json_tests.cpp
         unit/paths_tests.cpp
+        unit/persist_tests.cpp
         unit/profiles_tests.cpp
         unit/requires_tests.cpp
         unit/server_auth_tests.cpp
@@ -54,6 +57,7 @@ if (LANTERN_BUILD_TESTS)
         unit/server_sync_tests.cpp
         unit/server_tests.cpp
         unit/signing_tests.cpp
+        unit/static_export_tests.cpp
         unit/v04_client_tests.cpp
         unit/v05_client_tests.cpp
         unit/v05_vectors_tests.cpp
@@ -63,6 +67,19 @@ if (LANTERN_BUILD_TESTS)
     target_link_libraries(lantern_unit_tests PRIVATE Lantern::lantern lantern_doctest)
     target_compile_definitions(lantern_unit_tests PRIVATE LANTERN_SPEC_DIR="${LANTERN_SPEC_DIR}"
         $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>)
+    # The decoders that check what the server's zstd and br write (LanternCompression.cmake)
+    if (LANTERN_HAS_ZSTD)
+        target_include_directories(lantern_unit_tests PRIVATE ${LANTERN_ZSTD_INCLUDE_DIR})
+        target_link_libraries(lantern_unit_tests PRIVATE ${LANTERN_ZSTD_LIBRARY})
+        target_compile_definitions(lantern_unit_tests PRIVATE LANTERN_HAS_ZSTD)
+    endif ()
+    if (LANTERN_HAS_BROTLI)
+        find_library(LANTERN_BROTLI_DEC_LIBRARY brotlidec REQUIRED)
+        target_include_directories(lantern_unit_tests PRIVATE ${LANTERN_BROTLI_INCLUDE_DIR})
+        target_link_libraries(lantern_unit_tests PRIVATE ${LANTERN_BROTLI_DEC_LIBRARY}
+            ${LANTERN_BROTLI_COMMON_LIBRARY})
+        target_compile_definitions(lantern_unit_tests PRIVATE LANTERN_HAS_BROTLI)
+    endif ()
     lantern_warnings(lantern_unit_tests)
     if (LANTERN_NO_EXCEPTIONS)
         lantern_no_exceptions(lantern_unit_tests)
@@ -74,7 +91,7 @@ if (LANTERN_BUILD_TESTS)
     # server (python3 spec/conformance/run.py)
     find_package(Threads)
     if (TARGET lantern_posix_server AND Threads_FOUND)
-        add_executable(lantern_server_tests integration/main.cpp integration/server_tests.cpp)
+        add_executable(lantern_server_tests integration/main.cpp integration/server_tests.cpp integration/blobs_tests.cpp)
         target_include_directories(lantern_server_tests PRIVATE ${PROJECT_SOURCE_DIR}/examples)
         target_link_libraries(lantern_server_tests PRIVATE Lantern::lantern Lantern::posix_http Lantern::posix_server
             lantern_doctest Threads::Threads)

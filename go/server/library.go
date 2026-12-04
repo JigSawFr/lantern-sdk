@@ -46,13 +46,18 @@ type MemoryLibrary struct {
 	media      map[string]File
 	journal    *memoryJournal
 	families   map[string]bool
+	listeners  []func(int64, []LibraryChange)
+	chunkSize  int64
+	chunks     map[string][]byte // the chunk indexes by their file's SHA-256, with WithChunks
+	// removedTitle remembers the title of an app removed, for the event that tells of it.
+	removedTitle map[string]string
 }
 
 // NewMemoryLibrary is an empty library whose apps' files are served under base (the server's). It offers the
 // family `library`, and, as titles, homebrew, cheat sets and sections are added, theirs (see memory.go).
 func NewMemoryLibrary(base string, options ...MemoryOption) *MemoryLibrary {
 	m := &MemoryLibrary{base: base, files: map[string]File{}, titles: map[[2]string]lantern.Title{},
-		cheatFiles: map[string]File{}, media: map[string]File{}, families: map[string]bool{}}
+		cheatFiles: map[string]File{}, media: map[string]File{}, families: map[string]bool{}, removedTitle: map[string]string{}}
 	for _, option := range options {
 		option(m)
 	}
@@ -111,6 +116,13 @@ func (m *MemoryLibrary) AddApp(app lantern.App, file File) (lantern.App, error) 
 		added := time.Now().UTC().Format("2006-01-02T15:04:05Z")
 		app.Added = &added
 	}
+	chunks, err := m.chunked(file)
+	if err != nil {
+		return lantern.App{}, err
+	}
+	if chunks != nil {
+		app.Chunks = chunks
+	}
 	if err := checkApp(app); err != nil {
 		return lantern.App{}, err
 	}
@@ -149,6 +161,7 @@ func (m *MemoryLibrary) RemoveApp(id string) {
 		if a.ID == id {
 			delete(m.files, fileID(a.File))
 			m.apps = slices.Delete(m.apps, i, i+1)
+			m.removedTitle[a.ID] = a.TitleID
 			m.record("removed", a.ID, a.Platform)
 			return
 		}

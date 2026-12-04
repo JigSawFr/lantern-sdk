@@ -17,12 +17,13 @@ import (
 
 // caller is who a request comes from: anonymous (no token), or the account of a token.
 type caller struct {
-	state  string // anonymous, active, frozen
-	name   string
-	device string // the name of the paired device
-	scopes []string
-	key    []byte
-	cap    *lantern.RatingCap
+	state    string // anonymous, active, frozen
+	name     string
+	device   string // the name of the paired device
+	deviceID string // its id (d_…)
+	scopes   []string
+	key      []byte
+	cap      *lantern.RatingCap
 }
 
 // setupAccounts reads the options of tokens, pairing and signatures.
@@ -129,6 +130,14 @@ func (s *Server) offered(family string) bool {
 		return s.admin() != nil
 	case "admin.requests":
 		return s.admin() != nil && s.requests != nil
+	case "events":
+		return s.events != nil
+	case "peers":
+		return s.grantKey != nil
+	case "sync", "sync.write":
+		return s.sync != nil
+	case "deltas":
+		return s.chunkSource() != nil
 	}
 	return false
 }
@@ -168,7 +177,7 @@ func (s *Server) account(r *http.Request) (*caller, *Problem) {
 	if device == nil || user == nil {
 		return nil, unauthorized("Unknown, revoked or expired token.", true)
 	}
-	c := &caller{state: "active", name: user.Name, device: device.Name, key: device.Key, cap: lantern.StricterCap(device.RatingCap, user.RatingCap)}
+	c := &caller{state: "active", name: user.Name, device: device.Name, deviceID: device.ID, key: device.Key, cap: lantern.StricterCap(device.RatingCap, user.RatingCap)}
 	if user.State == "frozen" || device.Suspended {
 		c.state = "frozen"
 	}
@@ -203,7 +212,7 @@ func (s *Server) allow(c *caller, family string) *Problem {
 	if family == "pairing" { // whoever reaches the server may ask to pair (SPEC.md § 4.2, § 5.2)
 		return nil
 	}
-	if c.state == "anonymous" && !slices.Contains(c.scopes, scopeOf[family]) {
+	if c.state == "anonymous" && !s.mayUse(c, family) {
 		return unauthorized("This server asks for a token.", false)
 	}
 	if c.state == "frozen" {
@@ -211,17 +220,35 @@ func (s *Server) allow(c *caller, family string) *Problem {
 		p.Title = "Account frozen"
 		return p
 	}
-	if !slices.Contains(c.scopes, scopeOf[family]) {
+	if !s.mayUse(c, family) {
+		if family == "events" {
+			return NewProblem(403, "forbidden", "This account may read no event.")
+		}
 		return NewProblem(403, "forbidden", "This account lacks the scope "+scopeOf[family]+".")
 	}
 	return nil
+}
+
+// mayUse is whether the caller's scopes open the family: the scope it asks for, and for `events` the scope of any kind of
+// event (SPEC.md § 18.2: it is offered to whoever may read one).
+func (s *Server) mayUse(c *caller, family string) bool {
+	if family == "events" {
+		for _, scope := range eventScopes {
+			if slices.Contains(c.scopes, scope) {
+				return true
+			}
+		}
+		return false
+	}
+	return slices.Contains(c.scopes, scopeOf[family])
 }
 
 // scopeOf is the scope each family of routes asks for.
 var scopeOf = map[string]string{
 	"library": "library", "titles": "library", "changes": "library", "sections": "library", "homebrew": "library",
 	"cheats": "cheats", "cheats.write": "cheats.write", "saves": "saves", "encrypted_saves": "saves", "requests": "requests",
-	"admin": "admin", "admin.requests": "admin",
+	"admin": "admin", "admin.requests": "admin", "peers": "library", "deltas": "library", "sync": "sync.read",
+	"sync.write": "sync.write", "events": "",
 }
 
 // features are the handshake's, for this caller: a family is offered to it, or 0 (SPEC.md § 4.2).
