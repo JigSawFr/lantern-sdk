@@ -21,7 +21,8 @@ import socket
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import quote
 
 from lantern._base import SCHEMA, JSONValue
 from lantern.limits import DATAGRAM, NAME, printable
@@ -34,6 +35,8 @@ PEERS_REQUEST = json.dumps({"schema": SCHEMA, "lantern": "discover", "peers": Tr
 #: The DNS-SD service types (RFC 6763): servers, and peers.
 SERVICE = "_lantern._tcp.local."
 PEER_SERVICE = "_lantern-peer._tcp.local."
+#: Which IP versions DNS-SD uses: both (the default), or one.
+IPVersion = Literal["all", "v4", "v6"]
 #: How often a client looks for peers at most (SPEC.md § 19.5, L-19.5-2), in seconds.
 PEER_SEARCH_INTERVAL = 60.0
 
@@ -53,7 +56,7 @@ class Found:
 
     @property
     def url(self) -> str:
-        host = f"[{self.address}]" if ":" in self.address else self.address
+        host = url_host(self.address)
         return f"https://{host}:{self.port}/" if self.port != 443 else f"https://{host}/"
 
 
@@ -74,12 +77,51 @@ class FoundPeer:
 
     @property
     def url(self) -> str:
-        host = f"[{self.address}]" if ":" in self.address else self.address
+        host = url_host(self.address)
         return f"{'https' if self.tls else 'http'}://{host}:{self.port}{self.base}"
 
     def blob_url(self, sha256: str) -> str:
         """The address of a file it may hold: <base>/v1/blobs/sha256/<hex> (SPEC.md § 19.4)."""
         return f"{self.url}/v1/blobs/sha256/{sha256}"
+
+
+def url_host(address: str) -> str:
+    """The host part of a URL for `address`: an IPv6 address in brackets, and its zone (`fe80::1%eth0`,
+    what a link-local address needs) as `%25eth0` (RFC 6874); an IPv4 address or a name as it is."""
+    if ":" not in address:
+        return address
+    host, _, zone = address.partition("%")
+    return f"[{host}%25{quote(zone, safe='')}]" if zone else f"[{host}]"
+
+
+def pack_address(address: str) -> bytes:
+    """`address` in the form DNS-SD advertises (4 bytes for IPv4, 16 for IPv6); a zone (`%eth0`) is dropped,
+    the advertisement carries none. ValueError when it is not an IP address."""
+    return ipaddress.ip_address(address.partition("%")[0]).packed
+
+
+def dnssd_addresses(address: str | Sequence[str]) -> list[bytes]:
+    """The addresses of a DNS-SD advertisement, packed: one address or several, IPv4 and IPv6 alike."""
+    return [pack_address(a) for a in ([address] if isinstance(address, str) else address)]
+
+
+def open_zeroconf(interfaces: Any = None, ip_version: IPVersion = "all") -> Any:
+    """A zeroconf.Zeroconf on `interfaces` (every one by default) for `ip_version`: zeroconf alone listens on
+    IPv4 only, so IPv6 is asked for, and a host with no IPv6 stack falls back to IPv4 (`"all"` only; `"v6"`
+    raises OSError there)."""
+    from zeroconf import InterfaceChoice, Zeroconf
+    from zeroconf import IPVersion as ZcVersion
+
+    versions = {"all": ZcVersion.All, "v4": ZcVersion.V4Only, "v6": ZcVersion.V6Only}
+    if ip_version not in versions:
+        raise ValueError(f"ip_version must be 'all', 'v4' or 'v6', not {ip_version!r}")
+    choice = interfaces if interfaces is not None else InterfaceChoice.All
+    try:
+        return Zeroconf(interfaces=choice, ip_version=versions[ip_version])
+    except OSError:
+        if ip_version != "all":
+            raise
+        return Zeroconf(interfaces=choice, ip_version=ZcVersion.V4Only)  # no IPv6 here
 
 
 def directed_broadcast(address: str, prefix: int) -> str:
@@ -292,12 +334,17 @@ def from_txt(address: str, port: int, txt: Mapping[bytes, bytes | None], name: s
     return Found(address, port, uid, printable(name, NAME).replace("\n", " "), path, numbers)
 
 
-def browse_dnssd(timeout: float = 2.0, *, interfaces: Any = None) -> list[Found]:
-    """The servers advertised with DNS-SD as `_lantern._tcp` (the `dnssd`
-    extra: the zeroconf package; the standard library has no mDNS), on
-    `interfaces` (every one by default)."""
+def _browse(
+    service: str,
+    read: Callable[[str, int, Mapping[bytes, bytes | None], str], Any],
+    timeout: float,
+    interfaces: Any,
+    ip_version: IPVersion,
+) -> list[Any]:
+    """Browses `service` for `timeout` seconds and reads each advertisement, once per address it carries."""
     try:
-        from zeroconf import InterfaceChoice, ServiceBrowser, ServiceListener, Zeroconf
+        from zeroconf import IPVersion as ZcVersion
+        from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
     except ImportError as e:  # pragma: no cover - the extra is missing
         raise ImportError("DNS-SD needs the dnssd extra: pip install 'lantern-protocol[dnssd]'") from e
 
@@ -313,23 +360,33 @@ def browse_dnssd(timeout: float = 2.0, *, interfaces: Any = None) -> list[Found]
         def remove_service(self, zc: Zeroconf, type_: str, name: str) -> None:
             return None
 
-    zc = Zeroconf(interfaces=interfaces if interfaces is not None else InterfaceChoice.All)
-    out: list[Found] = []
+    zc = open_zeroconf(interfaces, ip_version)
+    out: list[Any] = []
     try:
-        ServiceBrowser(zc, SERVICE, Listener())
+        ServiceBrowser(zc, service, Listener())
         time.sleep(timeout)
         for name in dict.fromkeys(names):
-            info = zc.get_service_info(SERVICE, name, timeout=int(timeout * 1000))
+            info = zc.get_service_info(service, name, timeout=int(timeout * 1000))
             if info is None or info.port is None:
                 continue
-            label = name.removesuffix("." + SERVICE)
-            for address in info.parsed_addresses():
-                found = from_txt(address, info.port, info.properties, label)
+            label = name.removesuffix("." + service)
+            version = {"v4": ZcVersion.V4Only, "v6": ZcVersion.V6Only}.get(ip_version, ZcVersion.All)
+            for address in info.parsed_scoped_addresses(version):
+                found = read(address, info.port, info.properties, label)
                 if found is not None:
                     out.append(found)
     finally:
         zc.close()
     return out
+
+
+def browse_dnssd(timeout: float = 2.0, *, interfaces: Any = None, ip_version: IPVersion = "all") -> list[Found]:
+    """The servers advertised with DNS-SD as `_lantern._tcp` (the `dnssd`
+    extra: the zeroconf package; the standard library has no mDNS), on
+    `interfaces` (every one by default), over IPv4 and IPv6 (`ip_version`).
+    A link-local IPv6 address comes with its zone (`fe80::1%eth0`)."""
+    found: list[Found] = _browse(SERVICE, from_txt, timeout, interfaces, ip_version)
+    return found
 
 
 def peer_from_txt(address: str, port: int, txt: Mapping[bytes, bytes | None], name: str) -> FoundPeer | None:
@@ -353,43 +410,13 @@ def peer_from_txt(address: str, port: int, txt: Mapping[bytes, bytes | None], na
     return FoundPeer(address, port, path.rstrip("/"), tls == "1", label, label, 1, uids)
 
 
-def browse_dnssd_peers(timeout: float = 2.0, *, interfaces: Any = None) -> list[FoundPeer]:
-    """The peers advertised with DNS-SD as `_lantern-peer._tcp` (the `dnssd` extra). An advertisement says
-    no `slots`: such a peer is taken as serving one download at a time."""
-    try:
-        from zeroconf import InterfaceChoice, ServiceBrowser, ServiceListener, Zeroconf
-    except ImportError as e:  # pragma: no cover - the extra is missing
-        raise ImportError("DNS-SD needs the dnssd extra: pip install 'lantern-protocol[dnssd]'") from e
-
-    names: list[str] = []
-
-    class Listener(ServiceListener):
-        def add_service(self, zc: Zeroconf, type_: str, name: str) -> None:
-            names.append(name)
-
-        def update_service(self, zc: Zeroconf, type_: str, name: str) -> None:
-            return None
-
-        def remove_service(self, zc: Zeroconf, type_: str, name: str) -> None:
-            return None
-
-    zc = Zeroconf(interfaces=interfaces if interfaces is not None else InterfaceChoice.All)
-    out: list[FoundPeer] = []
-    try:
-        ServiceBrowser(zc, PEER_SERVICE, Listener())
-        time.sleep(timeout)
-        for name in dict.fromkeys(names):
-            info = zc.get_service_info(PEER_SERVICE, name, timeout=int(timeout * 1000))
-            if info is None or info.port is None:
-                continue
-            label = name.removesuffix("." + PEER_SERVICE)
-            for address in info.parsed_addresses():
-                found = peer_from_txt(address, info.port, info.properties, label)
-                if found is not None:
-                    out.append(found)
-    finally:
-        zc.close()
-    return out
+def browse_dnssd_peers(
+    timeout: float = 2.0, *, interfaces: Any = None, ip_version: IPVersion = "all"
+) -> list[FoundPeer]:
+    """The peers advertised with DNS-SD as `_lantern-peer._tcp` (the `dnssd` extra), over IPv4 and IPv6. An
+    advertisement says no `slots`: such a peer is taken as serving one download at a time."""
+    found: list[FoundPeer] = _browse(PEER_SERVICE, peer_from_txt, timeout, interfaces, ip_version)
+    return found
 
 
 def addresses_of(found: Iterable[Found]) -> list[str]:

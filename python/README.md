@@ -343,7 +343,10 @@ for found in discover([directed_broadcast("192.168.1.20", 24)]):  # UDP 47115 (S
 
 A reply is a hint, never a proof: the client then reads the handshake over
 TLS and pairs. DNS-SD (`_lantern._tcp`) needs an mDNS stack, which the
-standard library has not: `browse_dnssd()` comes with the `dnssd` extra.
+standard library has not: `browse_dnssd()` comes with the `dnssd` extra. It
+looks on IPv4 and IPv6 (`ip_version="all"`, `"v4"` or `"v6"`; a host with no IPv6
+stack falls back to IPv4), and a link-local address comes with its zone
+(`fe80::1%eth0`, which `Found.url` writes `[fe80::1%25eth0]`).
 
 ### Transports and the request pipeline
 
@@ -695,7 +698,9 @@ that ends TLS, give `scheme="https"`.
 `lantern.server.discovery`: `DiscoveryResponder(app, https_port).start()`
 answers LAN discovery on UDP 47115 (local networks only, a few times a
 second per address); `advertise_dnssd()` advertises with DNS-SD (the
-`dnssd` extra).
+`dnssd` extra; one address or a list, IPv4 and IPv6 alike, so a dual-stack server
+is found on both). Multicast is not testable in CI: the tests cover the logic
+(addresses, zones, versions, the IPv4 fallback), and IPv4 on loopback.
 
 What `LanternApp` serves, besides what the previous section says:
 
