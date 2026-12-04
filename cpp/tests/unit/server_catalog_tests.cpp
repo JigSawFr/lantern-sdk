@@ -424,6 +424,76 @@ TEST_CASE("catalog: the titles' changes follow the same rules")
     CHECK(switch_only.removed[0].platform == "switch");
 }
 
+TEST_CASE(
+    "catalog: a journal that gives part of the titles' changes says `more`, and the token goes on from there")
+{
+    Fixture f;
+    REQUIRE(f.library.keep_journal(100));
+    f.library.limit_title_changes(2);
+    const std::string token = std::string(title_changes_of(get(f, "/api/lantern/v1/titles/changes")).since);
+    for (const std::string_view id : { "0100C10000010000", "0100C20000010000", "0100C30000010000",
+             "0100C40000010000", "0100C50000010000" })
+        REQUIRE(f.library.add_title(title_of("switch", id, id)));
+    // A title touched twice is one, and its second touch is read with the part that reaches it
+    REQUIRE(f.library.add_title(title_of("switch", "0100C10000010000", "Again")));
+
+    std::vector<std::string> seen;
+    std::string since = token;
+    int answers       = 0;
+    while (true)
+    {
+        const TitleChanges part = title_changes_of(get(f, "/api/lantern/v1/titles/changes?since=" + since));
+        ++answers;
+        REQUIRE(answers < 10);
+        CHECK(part.titles.size() <= 2);
+        for (const Title& title : part.titles)
+            seen.emplace_back(title.title_id);
+        CHECK(std::string_view(part.since) != since);
+        since = std::string(part.since);
+        if (!part.more)
+            break;
+    }
+    // Every title arrived, the first one again at its last touch, and the last token is the journal's now
+    CHECK(answers == 3);
+    for (const std::string_view id : { "0100C10000010000", "0100C20000010000", "0100C30000010000",
+             "0100C40000010000", "0100C50000010000" })
+        CHECK(std::ranges::find(seen, std::string(id)) != seen.end());
+    const TitleChanges end = title_changes_of(get(f, "/api/lantern/v1/titles/changes?since=" + since));
+    CHECK(end.titles.empty());
+    CHECK_FALSE(end.more);
+}
+
+TEST_CASE("catalog: a file answers If-None-Match with 304, before any Range, and a mirror of it the same")
+{
+    Fixture f;
+    auto apps = f.library.apps(AppsFilter {}, Allocator {});
+    REQUIRE(apps);
+    REQUIRE_FALSE(apps->empty());
+    const std::string route    = std::string(apps->front().file);
+    const ServerResponse whole = get(f, route);
+    REQUIRE(whole.status == 200);
+    const std::string etag = std::string(header(whole, "ETag"));
+    REQUIRE_FALSE(etag.empty());
+
+    const ServerResponse same = get(f, route, { { "If-None-Match", etag } });
+    CHECK(same.status == 304);
+    CHECK(header(same, "ETag") == etag);
+    CHECK(header(same, "Repr-Digest") == header(whole, "Repr-Digest"));
+    CHECK(header(same, "Content-Length") == "0");
+    CHECK(header(same, "Content-Type").empty());
+    CHECK(same.body.empty());
+    CHECK_FALSE(same.file);
+    CHECK(get(f, route, { { "If-None-Match", "W/" + etag } }).status == 304);
+    CHECK(get(f, route, { { "If-None-Match", "\"other\", " + etag } }).status == 304);
+    CHECK(get(f, route, { { "If-None-Match", "*" } }).status == 304);
+    // Before the range, whose bytes are not sent
+    CHECK(get(f, route, { { "If-None-Match", etag }, { "Range", "bytes=0-1" } }).status == 304);
+    // Another tag: the file
+    const ServerResponse other = get(f, route, { { "If-None-Match", "\"other\"" } });
+    CHECK(other.status == 200);
+    CHECK(body_of(other) == body_of(whole));
+}
+
 TEST_CASE("catalog: titles without a journal give a token that no one can use")
 {
     Fixture f(false);

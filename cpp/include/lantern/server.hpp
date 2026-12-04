@@ -354,6 +354,9 @@ struct TitleDelta
     Vector<Title> titles;
     Vector<RemovedTitle> removed;
     bool more = false;
+    // With `more`: the journal position this part reaches, which the server seals into the
+    // `since` it gives (the client asks again from there). Without it, `since` is the journal's position now.
+    std::uint64_t through = 0;
 
     TitleDelta()
         : TitleDelta(allocator_type {})
@@ -600,6 +603,9 @@ class MemoryLibrary final : public Library, public Journal
     // Keeps a change journal of the last `keep` changes (1 to 1,000,000):
     // the family `changes`.
     [[nodiscard]] Result<void> keep_journal(std::size_t keep = 10000);
+    // Gives at most `titles` titles, and removed titles together, to one answer of `titles/changes` (§ 7.3,
+    // `more`); 0 (the default): all of them. Call it before the first change.
+    void limit_title_changes(std::size_t titles) noexcept { title_changes_limit_ = titles; }
 
     // The family `titles`, with no title yet (add_title() offers it too).
     void offer_titles() noexcept { titles_offered_ = true; }
@@ -771,7 +777,8 @@ class MemoryLibrary final : public Library, public Journal
     bool cheats_offered_   = false;
     bool cheat_writes_     = false;
     // The journal, kept when `keep_` is above 0
-    std::size_t keep_ = 0;
+    std::size_t keep_                = 0;
+    std::size_t title_changes_limit_ = 0;
     String epoch_;
     Vector<Entry> entries_;
     std::uint64_t sequence_    = 0;

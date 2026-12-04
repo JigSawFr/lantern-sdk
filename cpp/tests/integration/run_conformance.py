@@ -98,8 +98,10 @@ EVENTS = [
     "events.revoked", "events.long-poll",
 ]
 # Grants for peers (§ 19.3), read with the scope library: the grant key in the handshake, grants that verify.
-# The peer (§ 19.4) is a console's program, not a server's: its checks need --peer and are left out.
-PEERS = ["features.peers", "peers.handshake", "peers.grant", "values.hex-case"]
+# The mirrors it announces (§ 19.2) are read too: the demo runs one, a second server of the same files with no
+# token, which --fetch-mirrors reads. The peer (§ 19.4) is a console's program, not a server's: its checks need
+# --peer and are left out.
+PEERS = ["features.peers", "peers.handshake", "peers.grant", "peers.mirrors", "peers.mirrors-fetch", "values.hex-case"]
 # Sync (§ 20), for a token with the scopes sync.read and sync.write: the overview with the device's id, items
 # merged by the rule, a date far ahead, If-Match, another generation, another device's item, malformed items.
 SYNC = [
@@ -156,7 +158,7 @@ def run_once(args, key_file, name, flags, token, levels_needed, required):
         if not url.startswith("http://127.0.0.1:"):
             print(f"the demo server did not say where it listens: {url!r}", file=sys.stderr)
             return False
-        command = [sys.executable, args.suite, url, "--origin", args.origin]
+        command = [sys.executable, args.suite, url, "--origin", args.origin, "--fetch-mirrors"]
         if token:
             command += ["--token", TOKEN, "--key", key_file, "--admin-writes"]
         if any(importlib.util.find_spec(m) is None for m in ("jsonschema", "referencing")):
