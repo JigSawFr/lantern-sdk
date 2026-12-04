@@ -675,12 +675,11 @@ Result<bool> DurableSyncStore::recall(std::string_view user, Account& into)
             return std::unexpected(malformed("a collection"));
         const String where = account + "/c:" + String(member.key, allocator_);
         Collection collection(allocator_);
-        const auto rev   = field(value, "rev") != nullptr && field(value, "rev")->is_number()
-              ? field(value, "rev")->to_u64()
-              : std::nullopt;
-        const auto floor = field(value, "floor") != nullptr && field(value, "floor")->is_number()
-            ? field(value, "floor")->to_u64()
-            : std::nullopt;
+        const json::Value* rev_value   = field(value, "rev");
+        const json::Value* floor_value = field(value, "floor");
+        const auto rev = rev_value != nullptr && rev_value->is_number() ? rev_value->to_u64() : std::nullopt;
+        const auto floor
+            = floor_value != nullptr && floor_value->is_number() ? floor_value->to_u64() : std::nullopt;
         if (!rev || !floor)
             return std::unexpected(malformed("a collection's revision"));
         collection.rev   = *rev;
