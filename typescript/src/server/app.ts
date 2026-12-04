@@ -974,13 +974,19 @@ export class LanternApp {
     const prefix = `${this.base}/v1/`;
     if (!path.startsWith(prefix)) throw notFound("No such route on this server.");
     const segments = path.slice(prefix.length).split("/");
-    const matched = ROUTES.filter(
+    let matched = ROUTES.filter(
       (r) =>
         r.pattern.length === segments.length &&
         r.pattern.every((p, i) => p === segments[i] || (p === "{}" && segments[i] !== "")),
     ).map((r) => ({ route: r, args: segments.filter((_, i) => r.pattern[i] === "{}") }));
     if (matched.length === 0) throw notFound("No such route on this server.");
-    if (!matched.some((m) => this.offered(m.route.family))) throw notFound("This server does not offer it.");
+    matched = matched.filter((m) => this.offered(m.route.family));
+    if (matched.length === 0) throw notFound("This server does not offer it.");
+    // A literal segment beats a wildcard one: GET /homebrew/updates is the POST route's (405), not an entry named
+    // "updates" (404).
+    const literal = (m: { route: Route }) => m.route.pattern.filter((p) => p !== "{}").length;
+    const best = Math.max(...matched.map(literal));
+    matched = matched.filter((m) => literal(m) === best);
     const account = await this.account(request);
     await this.checkSignature(request, account);
     const chosen = matched.find((m) => m.route.methods.includes(request.method));
