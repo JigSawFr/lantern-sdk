@@ -521,7 +521,13 @@ changes across a restart takes the stores that keep them in SQLite files
 `lantern-protocol/node`:
 
 ```ts
-import { SqliteAccounts, SqliteEventHub, SqliteJournal, SqliteRequestStore, SqliteSyncStore } from "lantern-protocol/node";
+import {
+  SqliteAccounts,
+  SqliteEventHub,
+  SqliteJournal,
+  SqliteRequestStore,
+  SqliteSyncStore,
+} from "lantern-protocol/node";
 
 const app = new LanternApp(new MemoryLibrary({ journal: new SqliteJournal("journal.db") }), {
   accounts: new SqliteAccounts("accounts.db"), // tokens' hashes, devices, invitations
