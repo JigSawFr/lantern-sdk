@@ -20,6 +20,7 @@ import (
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
 	"github.com/JigSawFr/lantern-sdk/go/internal/demo"
+	"github.com/JigSawFr/lantern-sdk/go/internal/fold"
 	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
 	"github.com/JigSawFr/lantern-sdk/go/static"
 )
@@ -142,10 +143,10 @@ func TestRoundTrip(t *testing.T) {
 			}
 			names = append(names, *a.Name)
 		}
-		if names[len(names)-1] != "Éclat du Verger" { // after z: sorted by the case folding of its name, as Python's casefold gives it
+		if !slices.Contains(names[:len(names)-1], "Éclat du Verger") { // by § 2.3's canonical caseless match, not after z
 			t.Errorf("names: %v", names)
 		}
-		if !slices.IsSortedFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) }) {
+		if !slices.IsSortedFunc(names, func(a, b string) int { return strings.Compare(fold.Caseless(a), fold.Caseless(b)) }) {
 			t.Errorf("not sorted by name: %v", names)
 		}
 
