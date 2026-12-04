@@ -32,10 +32,12 @@ use crate::vocabulary::FAMILIES;
 mod admin;
 mod events;
 mod sources;
+mod sync;
 
 pub use admin::{AdminDevicesOptions, AdminList, AdminRequestsOptions, Approval};
 pub use events::{EventStream, EventsOptions, StopHandle, events_of};
 pub use sources::{Source, Sources};
+pub use sync::{PushOptions, SyncPull, Syncer};
 
 const ERROR_BODY: usize = 1 << 16;
 const MISSING_WANTS: [&str; 3] = ["base", "update", "dlc"];

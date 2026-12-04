@@ -31,6 +31,7 @@ pub mod profiles;
 pub mod server;
 pub mod signatures;
 pub mod spki;
+pub mod sync;
 pub mod transport;
 pub mod uid;
 pub mod variants;
