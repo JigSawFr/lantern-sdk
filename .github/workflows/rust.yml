@@ -103,7 +103,7 @@ jobs:
         env:
           LANTERN_PYTHON: python
         shell: bash
-        run: cargo test --locked --all-features --test server_conformance -- --nocapture | tee "$RUNNER_TEMP/conformance.txt"
+        run: cargo test --locked --all-features --test server_conformance -- --nocapture 2>&1 | tee "$RUNNER_TEMP/conformance.txt"
       - name: The levels reached
         run: grep -A1 'Levels reached' "$RUNNER_TEMP/conformance.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: The demo server, as a program, answers the suite from outside
