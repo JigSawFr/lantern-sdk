@@ -21,6 +21,8 @@
  * The games do not exist: the packages' bytes are made from their names, the
  * same each run, and are no real game's. */
 #define _POSIX_C_SOURCE 200809L
+/* macOS hides O_NOFOLLOW behind _POSIX_C_SOURCE alone */
+#define _DARWIN_C_SOURCE
 
 #include <lantern/lantern.h>
 
