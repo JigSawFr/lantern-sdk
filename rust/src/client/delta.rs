@@ -7,6 +7,7 @@ use crate::download::{DownloadSink, Expected};
 use crate::error::{Error, Result};
 use crate::generated::models::{App, ChunksRef, Homebrew, Package};
 use crate::homebrew::check_package;
+use crate::http::content_range;
 use crate::limits::CHUNK_INDEX;
 use crate::transport::{Transport, read_body};
 
@@ -23,14 +24,6 @@ pub struct DeltaReport {
     pub ranges: usize,
     /// The file's size.
     pub size: u64,
-}
-
-/// `bytes S-E/T` of a `Content-Range`.
-fn content_range(value: &str) -> Option<(u64, u64, u64)> {
-    let rest = value.strip_prefix("bytes ")?;
-    let (range, total) = rest.split_once('/')?;
-    let (start, end) = range.split_once('-')?;
-    Some((start.parse().ok()?, end.parse().ok()?, total.parse().ok()?))
 }
 
 impl<T: Transport> Client<T> {
