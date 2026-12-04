@@ -82,7 +82,8 @@ func etagMatches(header, etag string) bool {
 func (s *Server) writeJSON(w http.ResponseWriter, r *http.Request, status int, doc any) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
+	// <, > and & are sent as \u003c, \u003e and \u0026: the same JSON, and never markup, whatever a client stored in a value
+	enc.SetEscapeHTML(true)
 	if err := enc.Encode(doc); err != nil {
 		s.writeProblem(w, r, NewProblem(500, "internal", "The server failed; try again later."))
 		return
