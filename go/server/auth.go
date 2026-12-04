@@ -106,6 +106,18 @@ func (s *Server) offered(family string) bool {
 		return true
 	case "pairing", "signatures":
 		return s.accounts != nil
+	case "titles":
+		return s.titleSource() != nil
+	case "changes":
+		return s.journal() != nil
+	case "sections":
+		return s.sectionSource() != nil
+	case "homebrew":
+		return s.homebrewSource() != nil
+	case "cheats":
+		return s.cheatSource() != nil
+	case "cheats.write":
+		return s.cheatWriter() != nil
 	}
 	return false
 }
@@ -145,7 +157,7 @@ func (s *Server) account(r *http.Request) (*caller, *Problem) {
 	if device == nil || user == nil {
 		return nil, unauthorized("Unknown, revoked or expired token.", true)
 	}
-	c := &caller{state: "active", name: user.Name, key: device.Key, cap: stricterCap(device.RatingCap, user.RatingCap)}
+	c := &caller{state: "active", name: user.Name, key: device.Key, cap: lantern.StricterCap(device.RatingCap, user.RatingCap)}
 	if user.State == "frozen" || device.Suspended {
 		c.state = "frozen"
 	}
@@ -156,16 +168,6 @@ func (s *Server) account(r *http.Request) (*caller, *Problem) {
 	}
 	c.scopes = OrderedScopes(c.scopes)
 	return c, nil
-}
-
-// stricterCap is the cap that holds when a device's and its account's both do: for a handshake the
-// device's own when it has one, else the account's; reading titles against it is the family
-// `titles`'s (SPEC.md § 5.6).
-func stricterCap(device, user *lantern.RatingCap) *lantern.RatingCap {
-	if device == nil {
-		return user
-	}
-	return device
 }
 
 // checkSignature checks the signature of a request whose token is bound to a key (L-5.4-3), or
@@ -205,7 +207,10 @@ func (s *Server) allow(c *caller, family string) *Problem {
 }
 
 // scopeOf is the scope each family of routes asks for.
-var scopeOf = map[string]string{"library": "library"}
+var scopeOf = map[string]string{
+	"library": "library", "titles": "library", "changes": "library", "sections": "library", "homebrew": "library",
+	"cheats": "cheats", "cheats.write": "cheats.write",
+}
 
 // features are the handshake's, for this caller: a family is offered to it, or 0 (SPEC.md § 4.2).
 // `pairing` and `signatures` are the same for every caller (L-4.2-5).
@@ -214,8 +219,10 @@ func (s *Server) features(c *caller) map[string]int64 {
 	for _, f := range lantern.Families {
 		features[f] = 0
 	}
-	if s.allow(c, "library") == nil {
-		features["library"] = lantern.Schema
+	for _, f := range lantern.Families {
+		if _, served := scopeOf[f]; served && s.allow(c, f) == nil {
+			features[f] = lantern.Schema
+		}
 	}
 	if s.accounts != nil {
 		features["pairing"], features["signatures"] = lantern.Schema, lantern.Schema

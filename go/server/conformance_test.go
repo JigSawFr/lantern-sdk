@@ -23,9 +23,11 @@ import (
 	"github.com/JigSawFr/lantern-sdk/go/server"
 )
 
-// LEVELS are the conformance levels the demo server reaches (SPEC.md § 17): tools/site_data.py reads
-// them from here for the site.
-const LEVELS = "Lantern Core"
+// LEVELS are the conformance levels the demo server reaches (SPEC.md § 17), to a caller with a token that may read
+// cheat sets: tools/site_data.py reads them from here for the site. Anonymously, it reaches ANONYMOUS_LEVELS.
+const LEVELS = "Lantern Core +titles +homebrew +cheats"
+
+const anonymousLevels = "Lantern Core +titles +homebrew"
 
 // required are the checks of what the server offers: each must pass, not be skipped.
 var required = []string{
@@ -37,6 +39,10 @@ var required = []string{
 	"missing.malformed", "missing.formats", "missing.satisfies", "missing.arrays", "missing.includes", "files.whole",
 	"files.ranges", "files.unsatisfiable", "files.unknown", "files.if-range", "compression.etag", "compression.files",
 	"caching.not-modified", "cors.preflight", "cors.max-age", "cors.responses", "cors.other-origin", "cors.credentials",
+	"changes.token", "changes.bad-token", "titles.known", "titles.unknown", "titles.bulk", "titles.bulk-limit",
+	"titles.changes", "titles.bad-token", "homebrew.pages", "homebrew.entries", "homebrew.manifests", "homebrew.kinds",
+	"homebrew.filters", "homebrew.requires", "homebrew.ports", "homebrew.packages", "homebrew.signatures",
+	"homebrew.updates", "homebrew.updates-platform", "homebrew.unknown", "homebrew.ambiguous",
 	"routes.paths", "routes.head", "routes.content-type", "routes.query-twice", "routes.query-lenient",
 	"values.i-json-refused", "schema.refused.library", "errors.unknown-route", "errors.problem", "errors.never-200",
 	"discovery.reply", "discovery.rate", "discovery.dns-sd", "platforms.web", "budget.cold-start",
@@ -47,8 +53,11 @@ var required = []string{
 // It needs a Python with `jsonschema` and `referencing` (spec/tools/requirements.txt): LANTERN_PYTHON names
 // it, and the test is skipped without it.
 func TestConformance(t *testing.T) {
-	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}}, false, required, nil)
+	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}}, false, anonymousLevels, required, nil)
 }
+
+// cheatChecks are the checks of the cheat sets, which need a token that may read them and write them.
+var cheatChecks = []string{"cheats.sets", "cheats.text", "cheats.unknown", "cheats.write-cycle"}
 
 // pairingChecks are the checks that a server which pairs adds: its codes, the page they open, the polls, the
 // keys and the signatures of requests.
@@ -62,18 +71,18 @@ var pairingChecks = []string{
 // A private server: the library for a device whose token is bound to its key only, and pairing for everyone. The
 // suite calls with the token and signs every request with the key, and asks for codes without either.
 func TestConformancePrivate(t *testing.T) {
-	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}}, true, append(slices.Clone(required), pairingChecks...), nil)
+	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, CheatWrites: true}, true, LEVELS, slices.Concat(required, pairingChecks, cheatChecks), nil)
 }
 
 // A public server that pairs too: the library for everyone, pairing for what lies beyond.
 func TestConformancePublicPairing(t *testing.T) {
-	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, Public: true}, true,
-		append(slices.Clone(required), pairingChecks...), nil)
+	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, Public: true, CheatWrites: true}, true,
+		LEVELS, slices.Concat(required, pairingChecks, cheatChecks), nil)
 }
 
 // runSuite serves the demo library with opts, with accounts when withAccounts (a token bound to its key is given
 // to the suite), and runs the suite against it.
-func runSuite(t *testing.T, opts server.Options, withAccounts bool, expected []string, extra []string) {
+func runSuite(t *testing.T, opts server.Options, withAccounts bool, levels string, expected []string, extra []string) {
 	t.Helper()
 	python := os.Getenv("LANTERN_PYTHON")
 	if python == "" {
@@ -155,8 +164,8 @@ func runSuite(t *testing.T, opts server.Options, withAccounts bool, expected []s
 			t.Errorf("%s did not pass:\n%s", id, grep(report, id))
 		}
 	}
-	if m := regexp.MustCompile(`(?m)^Levels reached \([^)]*\): (.*)$`).FindStringSubmatch(report); m == nil || m[1] != LEVELS {
-		t.Errorf("the levels reached are not %q:\n%s", LEVELS, tail(report, 14))
+	if m := regexp.MustCompile(`(?m)^Levels reached \([^)]*\): (.*)$`).FindStringSubmatch(report); m == nil || m[1] != levels {
+		t.Errorf("the levels reached are not %q:\n%s", levels, tail(report, 14))
 	}
 }
 
