@@ -67,7 +67,16 @@ README says what is there.
   deleting a set (scope `cheats.write`), and the account's requests: list,
   ask, withdraw.
 
-- **Save backups** (SPEC.md § 9, not yet the end-to-end encrypted ones):
+- **Encrypted backups** (SPEC.md § 9.4, feature `e2e`, `lantern-save-e2e-1`):
+  `e2e::SaveKey` (made from the caller's `Entropy`, its id, its recovery
+  phrase and QR text, read back with the check of L-9.4-7), `encrypt` and
+  `decrypt` in chunks of 64 KiB sealed by XChaCha20-Poly1305, and on the client
+  `save_upload_encrypted`, `save_upload_encrypted_resumable` and
+  `save_download_encrypted` (nothing is returned of a backup that does not
+  open: `Error::RefusedBackup`). Checked byte for byte against
+  `vectors/encrypted-saves.json`.
+
+- **Save backups** (SPEC.md § 9):
   the account's backups, download checked against `size` and `sha256`,
   deletion, a backup in one request with its `Content-Digest`, and a
   resumable upload (`save_upload_resumable`) that asks the server where it

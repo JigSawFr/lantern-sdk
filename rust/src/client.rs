@@ -16,9 +16,9 @@ use crate::documents::{SCHEMA, schema_of};
 use crate::download::{DownloadSink, Expected, Verifier};
 use crate::error::{Error, Result};
 use crate::generated::models::{
-    AppsPage, Changes, CheatSet, CheatSets, CheatWrite, Handshake, Homebrew, HomebrewPage,
-    PairingCode, PairingToken, Save, Saves, Sections, Title, TitleChanges, TitleRequest,
-    TitleRequests, Titles, Upload, UploadRequest,
+    AppsPage, Changes, CheatSet, CheatSets, CheatWrite, Encryption, Handshake, Homebrew,
+    HomebrewPage, PairingCode, PairingToken, Save, Saves, Sections, Title, TitleChanges,
+    TitleRequest, TitleRequests, Titles, Upload, UploadRequest,
 };
 use crate::http::{
     JSON_TYPE, Origin, PLATFORM_HEADER, media_type, on_origin, origin, plain_http_allowed, quote,
@@ -1313,6 +1313,17 @@ impl<T: Transport> Client<T> {
         meta: &SaveMeta,
         platform: Option<&str>,
     ) -> Result<Save> {
+        self.save_upload_with(title_id, archive, meta, platform, None)
+    }
+
+    fn save_upload_with(
+        &mut self,
+        title_id: &str,
+        archive: &[u8],
+        meta: &SaveMeta,
+        platform: Option<&str>,
+        key_id: Option<&str>,
+    ) -> Result<Save> {
         check_id(title_id, "title_id")?;
         meta.check()?;
         let path = format!("/saves/{}", quote(title_id));
@@ -1325,6 +1336,12 @@ impl<T: Transport> Client<T> {
             .push(("Content-Type", "application/zip".to_owned()));
         call.headers
             .push(("Content-Digest", crate::digest::content_digest(archive)));
+        if let Some(id) = key_id {
+            call.headers.push((
+                "Lantern-Save-Encryption",
+                format!("{}; key_id={id}", crate::documents::E2E_SCHEME),
+            ));
+        }
         if let Some(v) = &meta.kind {
             call.headers.push(("Lantern-Save-Kind", v.clone()));
         }
@@ -1357,6 +1374,17 @@ impl<T: Transport> Client<T> {
         meta: &SaveMeta,
         platform: Option<&str>,
     ) -> Result<Upload> {
+        self.upload_start_with(title_id, archive, meta, platform, None)
+    }
+
+    fn upload_start_with(
+        &mut self,
+        title_id: &str,
+        archive: &[u8],
+        meta: &SaveMeta,
+        platform: Option<&str>,
+        key_id: Option<&str>,
+    ) -> Result<Upload> {
         check_id(title_id, "title_id")?;
         meta.check()?;
         let request = UploadRequest {
@@ -1368,6 +1396,11 @@ impl<T: Transport> Client<T> {
             game_version_code: meta.game_version_code,
             profile: meta.profile.clone(),
             note: meta.note.clone(),
+            encryption: key_id.map(|id| Encryption {
+                scheme: crate::documents::E2E_SCHEME.to_owned(),
+                key_id: id.to_owned(),
+                ..Encryption::default()
+            }),
             ..UploadRequest::default()
         };
         let path = format!("/saves/{}/uploads", quote(title_id));
@@ -1475,7 +1508,19 @@ impl<T: Transport> Client<T> {
         platform: Option<&str>,
         retries: u32,
     ) -> Result<Save> {
-        let started = self.upload_start(title_id, archive, meta, platform)?;
+        self.save_upload_resumable_with(title_id, archive, meta, platform, retries, None)
+    }
+
+    fn save_upload_resumable_with(
+        &mut self,
+        title_id: &str,
+        archive: &[u8],
+        meta: &SaveMeta,
+        platform: Option<&str>,
+        retries: u32,
+        key_id: Option<&str>,
+    ) -> Result<Save> {
+        let started = self.upload_start_with(title_id, archive, meta, platform, key_id)?;
         let chunk_size = usize::try_from(started.chunk_size)
             .ok()
             .filter(|n| *n > 0)
@@ -1503,6 +1548,101 @@ impl<T: Transport> Client<T> {
                 Err(e) => return Err(e),
             }
         }
+    }
+
+    // Encrypted backups (SPEC.md § 9.4).
+
+    /// Sends a backup encrypted on the device, in one request: `archive` is
+    /// sealed with `key` (a new file key and nonce each time, from the
+    /// client's entropy), the bytes and `Content-Digest` are the encrypted
+    /// ones, the key id goes in `Lantern-Save-Encryption`. `meta.profile` and
+    /// `meta.note` stay in clear: leave them out unless the user wants them
+    /// shown (L-9.4-6). The key never leaves the device (L-9.4-2).
+    ///
+    /// # Errors
+    ///
+    /// As [`save_upload`](Self::save_upload).
+    #[cfg(feature = "e2e")]
+    pub fn save_upload_encrypted(
+        &mut self,
+        title_id: &str,
+        archive: &[u8],
+        key: &crate::e2e::SaveKey,
+        meta: &SaveMeta,
+        platform: Option<&str>,
+    ) -> Result<Save> {
+        let header = crate::e2e::new_header(key, self.options.entropy.as_ref())?;
+        let sealed = crate::e2e::encrypt(key, archive, &header)?;
+        self.save_upload_with(title_id, &sealed, meta, platform, Some(&key.key_id()))
+    }
+
+    /// Sends a backup encrypted on the device by resumable upload (SPEC.md
+    /// § 9.3): as [`save_upload_resumable`](Self::save_upload_resumable), on
+    /// the encrypted bytes.
+    ///
+    /// # Errors
+    ///
+    /// As [`save_upload_resumable`](Self::save_upload_resumable).
+    #[cfg(feature = "e2e")]
+    pub fn save_upload_encrypted_resumable(
+        &mut self,
+        title_id: &str,
+        archive: &[u8],
+        key: &crate::e2e::SaveKey,
+        meta: &SaveMeta,
+        platform: Option<&str>,
+        retries: u32,
+    ) -> Result<Save> {
+        let header = crate::e2e::new_header(key, self.options.entropy.as_ref())?;
+        let sealed = crate::e2e::encrypt(key, archive, &header)?;
+        self.save_upload_resumable_with(
+            title_id,
+            &sealed,
+            meta,
+            platform,
+            retries,
+            Some(&key.key_id()),
+        )
+    }
+
+    /// A backup encrypted on the device: its bytes checked against its
+    /// `sha256` and `size`, then opened with `key`. The archive comes back only
+    /// when every chunk opened; [`Error::RefusedBackup`] otherwise, and
+    /// nothing of it is to be restored (L-9.4-1).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::RefusedBackup`] for a backup that is not of this scheme or
+    /// this key, or that does not open; any error of
+    /// [`save_download`](Self::save_download).
+    #[cfg(feature = "e2e")]
+    pub fn save_download_encrypted(
+        &mut self,
+        save: &Save,
+        key: &crate::e2e::SaveKey,
+    ) -> Result<Vec<u8>> {
+        let Some(encryption) = &save.encryption else {
+            return Err(Error::RefusedBackup(
+                "not a backup encrypted with lantern-save-e2e-1".to_owned(),
+            ));
+        };
+        if encryption.scheme != crate::e2e::SCHEME {
+            return Err(Error::RefusedBackup(format!(
+                "the scheme {}, not {}",
+                encryption.scheme,
+                crate::e2e::SCHEME
+            )));
+        }
+        if encryption.key_id != key.key_id() {
+            return Err(Error::RefusedBackup(format!(
+                "a backup of the key {}, not of {}",
+                encryption.key_id,
+                key.key_id()
+            )));
+        }
+        let mut sink = crate::download::MemorySink::new();
+        self.save_download(save, &mut sink, false)?;
+        crate::e2e::decrypt(key, sink.bytes())
     }
 
     // Pairing (SPEC.md § 5.2).

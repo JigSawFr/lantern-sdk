@@ -62,3 +62,7 @@ pub fn read<T: DeserializeOwned>(data: Value, known: i64, location: &str) -> Res
 pub fn parse<T: DeserializeOwned>(raw: &[u8], known: i64, location: &str) -> Result<Option<T>> {
     read(load_json(raw, JSON_DOCUMENT, location)?, known, location)
 }
+
+/// The scheme of end-to-end encrypted save backups (SPEC.md § 9.4), named in a
+/// save's `encryption` and in `Lantern-Save-Encryption`.
+pub(crate) const E2E_SCHEME: &str = "lantern-save-e2e-1";
