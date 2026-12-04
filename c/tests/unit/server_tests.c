@@ -14,6 +14,7 @@
 
 #define PACKAGE "0123456789abcdef"
 #define PACKAGE_SIZE 16
+static const char package_bytes[PACKAGE_SIZE] = PACKAGE;
 #define BASE "/api/lantern"
 
 /* What the test library counts and may be told to do */
@@ -87,7 +88,7 @@ static lantern_status read_package(
     if (offset < PACKAGE_SIZE)
     {
         take = size < PACKAGE_SIZE - (size_t)offset ? size : PACKAGE_SIZE - (size_t)offset;
-        memcpy(out, PACKAGE + offset, take);
+        memcpy(out, &package_bytes[offset], take);
     }
     *read = take;
     return LANTERN_OK;
