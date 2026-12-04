@@ -154,7 +154,7 @@
         },
         "rust": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -183,7 +183,7 @@
         },
         "rust": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -212,7 +212,7 @@
         },
         "rust": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -241,7 +241,7 @@
         },
         "rust": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -299,7 +299,7 @@
         },
         "rust": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -569,7 +569,7 @@
     "python": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "typescript": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "go": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves",
-    "rust": "Lantern Core"
+    "rust": "Lantern Core +titles +homebrew +cheats"
   },
   "calls": [
     {

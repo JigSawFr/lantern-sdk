@@ -49,6 +49,7 @@ import { definition } from "../schema.ts";
 import * as sig from "../signatures.ts";
 import { short } from "../spki.ts";
 import { COLLECTIONS, syncTime, WRITE_LIMIT } from "../sync.ts";
+import { caseless } from "../text.ts";
 import { FORMAT_WORD, REQUIRES_TOKEN, WORDS_MAX } from "../variants.ts";
 import { BUILD_ID, CORE_ID, FAMILIES, HOMEBREW_ID, isPlatform, SHA256_HEX, WORD } from "../vocabulary.ts";
 import {
@@ -1239,7 +1240,7 @@ export class LanternApp {
         return day !== undefined ? [0, -day, a.id] : [1, 0, a.id];
       };
     }
-    return (a) => [fold(a.name), a.id];
+    return (a) => [caseless(a.name), a.id];
   }
 
   async #releases(): Promise<Map<string, number>> {
@@ -1287,7 +1288,7 @@ export class LanternApp {
         (kind === undefined || a.type === kind) &&
         (titleId === undefined || a.title_id === titleId) &&
         (format === undefined || a.format === format) &&
-        (!text || fold(a.name).includes(fold(text))),
+        (!text || caseless(a.name).includes(caseless(text))),
     );
     return this.#appsPage(request, apps, this.cursors.scope("apps", platform, kind, format, titleId, text, sort), sort);
   }
@@ -1677,7 +1678,7 @@ export class LanternApp {
   }
 
   static homebrewKey(e: Homebrew): SortKey {
-    return [fold(e.name), e.platform, e.id];
+    return [caseless(e.name), e.platform, e.id];
   }
 
   async hHomebrewList(request: ServerRequest, account: Account): Promise<ServerResponse> {
@@ -1696,7 +1697,7 @@ export class LanternApp {
         (platform === undefined || e.platform === platform) &&
         (kind === undefined || effectiveKind(e) === kind) &&
         (genre === undefined || (e.genres ?? []).includes(genre)) &&
-        (!text || fold(e.name).includes(fold(text))),
+        (!text || caseless(e.name).includes(caseless(text))),
     );
     const scope = this.cursors.scope("homebrew", platform, text, kind, genre);
     const page = this.cursors.page(entries, LanternApp.homebrewKey, {

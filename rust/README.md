@@ -192,7 +192,7 @@ README says what is there.
   serve or to nest, files read in blocks on tokio's blocking threads.
   `examples/demo.rs` serves a fictional library; the specification's
   conformance suite runs against it in CI, in the tests and as a program
-  (`tests/server_conformance.rs`, `Lantern Core`).
+  (`tests/server_conformance.rs`, `Lantern Core +titles +homebrew +cheats`).
   - **Without `Options::auth`**, the library is served to everyone and a token
     is a 401, as before.
   - **With it** (`Auth`: the `Accounts` and `Tokens` the application keeps,
@@ -203,9 +203,14 @@ README says what is there.
     for a refusal, an expiry or a second collection, `slow_down` with a
     `Retry-After` counted from the last poll answered, limits per address on
     pairing requests and on wrong codes, and a page at `/pair` that shows the
-    device and the short fingerprint of the server's key and approves nothing.
-    The approval is the application's (no password goes through the
-    server's routes): its own sign-in calls `Server::pairings`,
+    device and the short fingerprint of the server's key. A GET never
+    approves (L-5.2-11). With an `Approver` (`Auth::approver`: the
+    application's own sign-in, which names the account from a request; no
+    password goes through the server's routes) the page holds a form to
+    approve, with the scopes to keep, or to refuse; the form carries a token
+    sealed over the pairing, the account and the time, good as long as the
+    code, and the page sends `form-action 'self'`. Without one, or when the
+    application would rather draw its own page, its sign-in calls `Server::pairings`,
     `pairing_by_code` (a typed code read as L-5.2-14 says, its misses
     counted), `approve_pairing` (the scopes are those asked, approved and the
     account's) and `refuse_pairing`. Tokens are kept as SHA-256 hashes
@@ -223,6 +228,19 @@ README says what is there.
     Tested without a network (`tests/server_auth.rs`, the Rust client pairing
     with a key and reading signed included) and by the conformance suite with
     the token and the key of a device the test pairs and approves.
+  - **The other families of the library** (`server::Library`'s optional
+    methods, each a default that offers nothing): `titles` (one, many up to
+    the limit, `titles/changes` and `media/{name}` kept a year), `changes`
+    and `titles/changes` over a `Journal` (epoch and position, sealed `since`
+    tokens: `400` for a forged one, `410` for another epoch), `sections`,
+    `homebrew` (entries, pages, filters, the update check, packages whose
+    manifest and root the profile checks) and `cheats` (sets listed and read
+    as files; `POST`, `PUT` and `DELETE` with the scope `cheats.write`, only
+    on a server that pairs and a library that writes them, `405` otherwise;
+    the profile's build id, source, note, 1 MiB and line format are checked).
+    `MemoryLibrary` holds all of them for tests and small servers
+    (`tests/server_families.rs`); the conformance suite reaches Lantern Core
+    +titles +homebrew +cheats.
   - **DNS-SD** (`server::mdns::Responder`, SPEC.md § 4.1, L-4.1-4): the
     service `_lantern._tcp` with the keys `uid`, `path` and `v`, answered to
     the questions for the type, the instance, the host and the list of
@@ -231,11 +249,11 @@ README says what is there.
     socket the application bound to port 5353. The suite's `--dns-sd` check
     passes against it.
 
-Not done yet in the server: invitations and rating caps (they come with `admin`
-and `titles`: a token carries its cap, nothing filters by it yet), and the rest of the families,
-a slice at a time as in the other languages: `titles`, `homebrew`, `saves`, `admin`, `events`,
-`peers`, `sync`, `deltas`, zstd and br for its JSON, and the generator of static libraries.
-The table of families in the repository's README says where each stands.
+Not done yet in the server: invitations and rating caps (a token carries its
+cap, nothing filters by it yet), and the rest of the families, a slice at a
+time as in the other languages: `saves`, `admin`, `events`, `peers`, `sync`,
+`deltas`, IPv6 for DNS-SD, and the generator of static libraries. The table of
+families in the repository's README says where each stands.
 
 ## Checks
 

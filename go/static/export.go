@@ -474,10 +474,9 @@ func nonNil[T any](s []T) []T {
 	return s
 }
 
-// byName orders a listing by name compared by its default case folding (as Python's casefold gives it, which
-// the specification's conformance suite checks the pages against), then by id as bytes (SPEC.md § 6.2).
-// This is not the canonical caseless match a server searches names by (fold.Caseless): the two order
-// accented names differently.
+// byName orders a listing by name compared as SPEC.md § 2.3 compares names (the canonical caseless match,
+// fold.Caseless: the order a server lists by, which the specification's conformance suite checks the pages
+// against), then by id as bytes (§ 6.2, § 8.5).
 func byName(nameA *string, idA string, nameB *string, idB string) int {
 	a, b := "", ""
 	if nameA != nil {
@@ -486,7 +485,7 @@ func byName(nameA *string, idA string, nameB *string, idB string) int {
 	if nameB != nil {
 		b = *nameB
 	}
-	if c := strings.Compare(fold.Case(a), fold.Case(b)); c != 0 {
+	if c := strings.Compare(fold.Caseless(a), fold.Caseless(b)); c != 0 {
 		return c
 	}
 	return strings.Compare(idA, idB)

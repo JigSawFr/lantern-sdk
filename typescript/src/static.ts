@@ -36,6 +36,7 @@ import { CHEAT_SET, JSON_DOCUMENT, loadJson } from "./limits.ts";
 import { type MissingFilters, missing } from "./missing.ts";
 import type { Check } from "./model.ts";
 import { type HasherFactory, sha256Factory } from "./sha256.ts";
+import { caseless } from "./text.ts";
 import { isPlatform } from "./vocabulary.ts";
 
 /** The handshake's file (SPEC.md § 21.1). */
@@ -452,8 +453,8 @@ export class StaticLibrary {
     for await (const app of this.apps(platform)) apps.push(app);
     const found = missing(apps, platform, [...installed], new Set(want), filters);
     const byName = (a: App, b: App): number => {
-      const x = (a.name ?? "").toLowerCase();
-      const y = (b.name ?? "").toLowerCase();
+      const x = caseless(a.name);
+      const y = caseless(b.name);
       return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     };
     return found.sort(byName);
