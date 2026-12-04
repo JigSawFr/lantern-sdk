@@ -5,7 +5,6 @@
 //! The client does no input or output of its own, draws no random bytes and
 //! reads no clock but the ones it is given ([`Entropy`], [`ClientOptions::clock`]).
 
-use std::io::Read;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -13,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::documents::{SCHEMA, schema_of};
-use crate::download::{DownloadSink, Expected, Verifier};
+use crate::download::{DownloadSink, Expected, run_download};
 use crate::error::{Error, Result};
 use crate::generated::models::{
     AppsPage, Changes, CheatSet, CheatSets, CheatWrite, Encryption, Handshake, Homebrew,
@@ -32,9 +31,11 @@ use crate::vocabulary::FAMILIES;
 
 mod admin;
 mod events;
+mod sources;
 
 pub use admin::{AdminDevicesOptions, AdminList, AdminRequestsOptions, Approval};
 pub use events::{EventStream, EventsOptions, StopHandle, events_of};
+pub use sources::{Source, Sources};
 
 const ERROR_BODY: usize = 1 << 16;
 const MISSING_WANTS: [&str; 3] = ["base", "update", "dlc"];
@@ -1766,103 +1767,28 @@ impl<T: Transport> Client<T> {
         expected: Expected<'_>,
         resume: bool,
     ) -> Result<()> {
-        use sha2::{Digest, Sha256};
         let target = self.on_origin_or_absolute(url)?;
-        let verifier = Verifier::new(expected, url);
-        for _ in 0..3 {
-            let mut offset = if resume { sink.held_size()? } else { 0 };
-            if !resume || offset > expected.size {
-                sink.reset()?;
-                offset = 0;
-            }
-            let mut hasher = Sha256::new();
-            let mut size = 0u64;
-            if offset > 0 {
-                let mut held = sink.held()?;
-                let mut buffer = vec![0u8; 64 * 1024];
-                loop {
-                    let n = held
-                        .read(&mut buffer)
-                        .map_err(|e| Error::Transport(format!("{url}: {e}")))?;
-                    if n == 0 {
-                        break;
-                    }
-                    verifier.feed(&mut hasher, &mut size, buffer.get(..n).unwrap_or(&[]))?;
+        let timeout = self.options.timeout;
+        run_download(
+            url,
+            sink,
+            expected,
+            resume,
+            &mut |offset| {
+                let mut call = Call::get("download", "");
+                call.url = Some(target.clone());
+                call.statuses = &[];
+                if offset > 0 {
+                    call.headers.push(("Range", format!("bytes={offset}-")));
                 }
-            }
-            if offset == expected.size {
-                if verifier.finish(hasher, size).is_err() {
-                    sink.reset()?;
-                    continue;
-                }
-                return sink.commit();
-            }
-            let mut call = Call::get("download", "");
-            call.url = Some(target.clone());
-            call.statuses = &[];
-            if offset > 0 {
-                call.headers.push(("Range", format!("bytes={offset}-")));
-            }
-            call.headers.push(("Accept", "*/*".to_owned()));
-            let request = self.prepare(&call, &target)?;
-            let mut response = self.transport.send(&request, self.options.timeout)?;
-            self.last_spki.clone_from(&response.spki);
-            if response.status == 416 && offset > 0 {
-                sink.reset()?;
-                continue;
-            }
-            if response.status != 200 && response.status != 206 {
-                let body = read_body(&mut response.body, ERROR_BODY, url).unwrap_or_default();
-                return Err(Self::error(url, response.status, &response.headers, &body));
-            }
-            let start = match verifier.start(
-                response.status,
-                response.headers.get("Content-Range"),
-                offset,
-            ) {
-                Ok(s) => s,
-                Err(e) => {
-                    sink.reset()?;
-                    return Err(e);
-                }
-            };
-            if start == 0 && offset > 0 {
-                sink.reset()?;
-                hasher = Sha256::new();
-                size = 0;
-            }
-            let outcome = (|| -> Result<()> {
-                let mut buffer = vec![0u8; 64 * 1024];
-                loop {
-                    let n = response.body.read(&mut buffer).map_err(|e| {
-                        Error::Transport(format!("{url}: the connection failed: {e}"))
-                    })?;
-                    if n == 0 {
-                        break;
-                    }
-                    let chunk = buffer.get(..n).unwrap_or(&[]);
-                    verifier.feed(&mut hasher, &mut size, chunk)?;
-                    sink.append(chunk)?;
-                }
-                Ok(())
-            })();
-            match outcome {
-                Ok(()) => {}
-                Err(e @ Error::Transport(_)) => return Err(e),
-                Err(e) => {
-                    sink.reset()?;
-                    return Err(e);
-                }
-            }
-            if let Err(e) = verifier.finish(hasher, size) {
-                sink.reset()?;
-                return Err(e);
-            }
-            return sink.commit();
-        }
-        Err(Error::document(format!(
-            "{url}: the download could not be resumed"
-        )))
+                call.headers.push(("Accept", "*/*".to_owned()));
+                let request = self.prepare(&call, &target)?;
+                let response = self.transport.send(&request, timeout)?;
+                self.last_spki.clone_from(&response.spki);
+                Ok(response)
+            },
+            &Self::error,
+        )
     }
 
     fn on_origin_or_absolute(&self, address: &str) -> Result<String> {

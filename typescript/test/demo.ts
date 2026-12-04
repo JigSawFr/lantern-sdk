@@ -50,7 +50,7 @@ export const EVERY_SCOPE = [
 /** The demo's grant key (SPEC.md § 19.3), from a fixed phrase: the demo's alone. */
 export const GRANT_SEED = new Uint8Array(createHash("sha256").update("Demo shelf's fictional grant key").digest());
 const AUTHOR_SEED = new Uint8Array(createHash("sha256").update("Mira's fictional signing key").digest()); // for the demo only
-const BASE = "/api/lantern";
+export const BASE = "/api/lantern";
 /** The one origin whose pages may read the demo (SPEC.md § 2.5); the suite's --origin. */
 export const DEMO_ORIGIN = "https://app.example.org";
 

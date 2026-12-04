@@ -2,7 +2,9 @@
 // (../c/lantern_jni.c): an example, not a package. It shows the shape a
 // binding takes: the app's HTTP stack (OkHttp, HttpURLConnection) as the
 // transport, a client that is closed, errors as exceptions. The rest of the
-// API follows the same pattern, one native function per C call.
+// API follows the same pattern, one native function per C call: the
+// handshake and a page of apps are written, and the CI compiles the file and
+// runs its tests (c/bindings/kotlin/src/test) against the library.
 package dev.boreale.lantern
 
 /** What the server answered: its status, its header lines as name, value, name, value…, its body. */
@@ -25,6 +27,23 @@ class LanternException(val status: Int, val httpStatus: Int, val code: String, m
 /** What the handshake says of the server. */
 data class Server(val uid: String, val name: String, val base: String)
 
+/** One app of the library (SPEC.md 6.2); the rest of its fields follow the same pattern. */
+data class App(val id: String, val appId: String, val name: String, val versionCode: Long)
+
+/** A page of apps; pass `next` as the next query's cursor, "" on the last page. */
+data class AppsPage(val items: List<App>, val next: String)
+
+/** The filters of `apps()`; null leaves one out, a page size of 0 is the server's. */
+data class AppsQuery(
+    val platform: String? = null,
+    val type: String? = null,
+    val titleId: String? = null,
+    val q: String? = null,
+    val sort: String? = null,
+    val pageSize: Int = 0,
+    val cursor: String? = null,
+)
+
 /** A lantern_client: one thread at a time; close it when done. */
 class Client(origin: String, userAgent: String, platform: String?, transport: Transport) : AutoCloseable {
     private var handle: Long = Native.clientCreate(origin, userAgent, platform, transport)
@@ -34,6 +53,18 @@ class Client(origin: String, userAgent: String, platform: String?, transport: Tr
         check(handle != 0L) { "closed" }
         val fields = Native.clientHandshake(handle) ?: return null
         return Server(fields[0], fields[1], fields[2])
+    }
+
+    /** GET /apps (SPEC.md 6.2): one page, after handshake(); null for a document of a newer schema. */
+    fun apps(query: AppsQuery = AppsQuery()): AppsPage? {
+        check(handle != 0L) { "closed" }
+        val fields = Native.clientApps(
+            handle, query.platform, query.type, query.titleId, query.q, query.sort, query.pageSize, query.cursor,
+        ) ?: return null
+        val items = (1 until fields.size step 4).map {
+            App(fields[it], fields[it + 1], fields[it + 2], fields[it + 3].toLong())
+        }
+        return AppsPage(items, fields[0])
     }
 
     override fun close() {
@@ -64,5 +95,9 @@ internal object Native {
     external fun shortForm(sha256: ByteArray): String
     external fun clientCreate(origin: String, userAgent: String, platform: String?, transport: Transport): Long
     external fun clientHandshake(handle: Long): Array<String>?
+    external fun clientApps(
+        handle: Long, platform: String?, type: String?, titleId: String?, q: String?, sort: String?,
+        pageSize: Int, cursor: String?,
+    ): Array<String>?
     external fun clientFree(handle: Long)
 }

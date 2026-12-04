@@ -80,7 +80,10 @@ def test_a_coding_that_was_not_asked_for_is_refused(name: str) -> None:
 
 
 def test_a_zstd_body_is_read_as_the_document() -> None:
-    zstd = pytest.importorskip("compression.zstd", reason="zstd is Python 3.14's")
+    from lantern._zstd import zstd
+
+    if zstd is None:
+        pytest.skip("zstd is Python 3.14's, or the zstd extra's")
     body = zstd.compress(DOCUMENT)
     assert read({"Content-Encoding": "zstd"}, split(body, 13)) == DOCUMENT
     with pytest.raises(DocumentError, match="a body above"):
@@ -107,3 +110,28 @@ def test_an_async_body_is_read_the_same_way() -> None:
             await response.read(1 << 20)
 
     asyncio.run(run())
+
+
+def test_zstd_comes_from_the_standard_library_then_from_the_backport(monkeypatch: pytest.MonkeyPatch) -> None:
+    """3.14's `compression.zstd` first, `backports.zstd` (the `zstd` extra) before it; neither: gzip alone."""
+    import sys
+    import types
+
+    from lantern import _zstd
+
+    std, backport = types.ModuleType("compression.zstd"), types.ModuleType("backports.zstd")
+    package = types.ModuleType("compression")
+    package.zstd = std  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "compression", package)
+    monkeypatch.setitem(sys.modules, "compression.zstd", std)
+    assert _zstd._find() is std
+    monkeypatch.setitem(sys.modules, "compression", None)
+    monkeypatch.setitem(sys.modules, "compression.zstd", None)
+    backports = types.ModuleType("backports")
+    backports.zstd = backport  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "backports", backports)
+    monkeypatch.setitem(sys.modules, "backports.zstd", backport)
+    assert _zstd._find() is backport
+    monkeypatch.setitem(sys.modules, "backports", None)
+    monkeypatch.setitem(sys.modules, "backports.zstd", None)
+    assert _zstd._find() is None

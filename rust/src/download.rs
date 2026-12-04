@@ -10,6 +10,10 @@ use sha2::{Digest, Sha256};
 
 use crate::bytes::to_hex;
 use crate::error::{Error, Result};
+use crate::transport::{Headers, Response, read_body};
+
+/// The most of an error's body a download reads.
+const ERROR_BODY: usize = 1 << 16;
 
 /// Where a download goes. A sink holds what arrived so far, so that a cut
 /// connection resumes; it keeps nothing as the file until [`commit`](Self::commit).
@@ -225,4 +229,108 @@ impl<'a> Verifier<'a> {
         }
         Ok(())
     }
+}
+
+/// A file read into `sink` from whatever `fetch` opens (given the byte offset to
+/// resume from; `0` for the whole file): resumed with a `Range` from what the
+/// sink holds when `resume`, hashed as it arrives, and committed only once its
+/// size and SHA-256 are right (SPEC.md § 6.6). `failure` makes the error of a
+/// status that is neither `200` nor `206`.
+pub(crate) type Failure<'a> = dyn Fn(&str, u16, &Headers, &[u8]) -> Error + 'a;
+
+pub(crate) fn run_download(
+    what: &str,
+    sink: &mut dyn DownloadSink,
+    expected: Expected<'_>,
+    resume: bool,
+    fetch: &mut dyn FnMut(u64) -> Result<Response>,
+    failure: &Failure<'_>,
+) -> Result<()> {
+    let verifier = Verifier::new(expected, what);
+    for _ in 0..3 {
+        let mut offset = if resume { sink.held_size()? } else { 0 };
+        if !resume || offset > expected.size {
+            sink.reset()?;
+            offset = 0;
+        }
+        let mut hasher = Sha256::new();
+        let mut size = 0u64;
+        if offset > 0 {
+            let mut held = sink.held()?;
+            let mut buffer = vec![0u8; 64 * 1024];
+            loop {
+                let n = held
+                    .read(&mut buffer)
+                    .map_err(|e| Error::Transport(format!("{what}: {e}")))?;
+                if n == 0 {
+                    break;
+                }
+                verifier.feed(&mut hasher, &mut size, buffer.get(..n).unwrap_or(&[]))?;
+            }
+        }
+        if offset == expected.size {
+            if verifier.finish(hasher, size).is_err() {
+                sink.reset()?;
+                continue;
+            }
+            return sink.commit();
+        }
+        let mut response = fetch(offset)?;
+        if response.status == 416 && offset > 0 {
+            sink.reset()?;
+            continue;
+        }
+        if response.status != 200 && response.status != 206 {
+            let body = read_body(&mut response.body, ERROR_BODY, what).unwrap_or_default();
+            return Err(failure(what, response.status, &response.headers, &body));
+        }
+        let start = match verifier.start(
+            response.status,
+            response.headers.get("Content-Range"),
+            offset,
+        ) {
+            Ok(s) => s,
+            Err(e) => {
+                sink.reset()?;
+                return Err(e);
+            }
+        };
+        if start == 0 && offset > 0 {
+            sink.reset()?;
+            hasher = Sha256::new();
+            size = 0;
+        }
+        let outcome = (|| -> Result<()> {
+            let mut buffer = vec![0u8; 64 * 1024];
+            loop {
+                let n = response
+                    .body
+                    .read(&mut buffer)
+                    .map_err(|e| Error::Transport(format!("{what}: the connection failed: {e}")))?;
+                if n == 0 {
+                    break;
+                }
+                let chunk = buffer.get(..n).unwrap_or(&[]);
+                verifier.feed(&mut hasher, &mut size, chunk)?;
+                sink.append(chunk)?;
+            }
+            Ok(())
+        })();
+        match outcome {
+            Ok(()) => {}
+            Err(e @ Error::Transport(_)) => return Err(e),
+            Err(e) => {
+                sink.reset()?;
+                return Err(e);
+            }
+        }
+        if let Err(e) = verifier.finish(hasher, size) {
+            sink.reset()?;
+            return Err(e);
+        }
+        return sink.commit();
+    }
+    Err(Error::document(format!(
+        "{what}: the download could not be resumed"
+    )))
 }

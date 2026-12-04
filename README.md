@@ -45,7 +45,7 @@ Client and server libraries for the [Lantern protocol](https://github.com/JigSaw
 | [`python/`](python/README.md) | Python 3.11+ | `lantern-protocol`: the client (sync and async), a server toolkit with Flask and FastAPI adapters, the generator of static libraries, the malicious test server |
 | [`typescript/`](typescript/README.md) | TypeScript | `lantern-protocol`: the client for browsers and Node, with no runtime dependency, and a server toolkit for Node and web Requests (Hono) |
 | [`go/`](go/README.md) | Go 1.25+ | `github.com/JigSawFr/lantern-sdk/go`: being built, family by family: a full client and, so far, the server's `library`, `pairing` and `signatures` |
-| [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` that reads twelve families (the library with its titles and changes, sections, homebrew, cheats, requests, saves and encrypted saves, pairing, signed requests, administration); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); DNS-SD, `events`, `peers`, `sync`, `deltas` and the server toolkit follow, in slices |
+| [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` that reads twelve families (the library with its titles and changes, sections, homebrew, cheats, requests, saves and encrypted saves, pairing, signed requests, administration); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); the server toolkit's first slice (feature `server`: the `library` family, over axum with feature `axum`); DNS-SD, `events`, `peers`, `sync`, `deltas` and the rest of the server follow, in slices |
 
 Each folder's README has the details: installing, every call, what is not there yet.
 
@@ -137,12 +137,12 @@ FastAPI is `lantern.server.fastapi.include(app, lantern_app)`; in Node, `Lantern
 
 ## 🧩 Families by language
 
-Each family of the specification (SPEC.md § 4.2), read as a client and served (client / server): ✓ yes, – no, ◐ part of it. C++ has a peer's side (`PeerGate`, § 19.4) and a server core, whose conformance runs (ctest's `conformance`, four runs of the specification's suite against the demo server) show every family; the C API wraps the C++ client and has no server. Go's server offers the families of its demo (the library with its apps) and Rust has no server yet: both are built a slice at a time ([`go/`](go/README.md), [`rust/`](rust/README.md)). CI checks the rows against the Python, TypeScript and Go libraries' families and against what their demo servers offer, against the checks the C++ conformance runs must pass, and the Rust and Go clients against the calls that read each family and the tests that call them ([`tools/check_matrix.py`](tools/check_matrix.py)); a server marked ✓ is one whose conformance suite runs in CI, a client marked ✓ one whose calls are all tested.
+Each family of the specification (SPEC.md § 4.2), read as a client and served (client / server): ✓ yes, – no, ◐ part of it. C++ has a peer's side (`PeerGate`, § 19.4) and a server core, whose conformance runs (ctest's `conformance`, four runs of the specification's suite against the demo server) show every family; the C API wraps the C++ client and has no server. Go's server offers the families of its demo (the library with its apps) and Rust's (feature `server`) offers its `library` family: both are built a slice at a time ([`go/`](go/README.md), [`rust/`](rust/README.md)). CI checks the rows against the Python, TypeScript, Go and Rust libraries' families and against what their demo servers offer, against the checks the C++ conformance runs must pass, and the Rust and Go clients against the calls that read each family and the tests that call them ([`tools/check_matrix.py`](tools/check_matrix.py)); a server marked ✓ is one whose conformance suite runs in CI, a client marked ✓ one whose calls are all tested.
 
 <!-- families:start -->
 | Family | C++ | C | Python | TypeScript | Go | Rust |
 |---|---|---|---|---|---|---|
-| `library` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / – |
+| `library` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
 | `titles` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | ✓ / – |
 | `changes` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | ✓ / – |
 | `sections` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / – | ✓ / – |
