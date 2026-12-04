@@ -36,7 +36,7 @@ for entry in "${platforms[@]}"; do
     -DCMAKE_OSX_ARCHITECTURES="$archs" -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment" \
     -DLANTERN_C_SHARED=OFF -DLANTERN_C_BUILD_TESTS=OFF -DLANTERN_C_BUILD_EXAMPLES=OFF \
     -DLANTERN_CURL=OFF -DLANTERN_MBEDTLS=OFF
-  cmake --build "$build" --config Release
+  cmake --build "$build" --config Release --target lantern_c_static lantern
   # The C API's archive and the C++ library's, merged into one
   c_archive=$(find "$build" -name liblantern_c.a -path '*Release*' | head -n 1)
   cpp_archive=$(find "$build" -name liblantern.a -path '*Release*' | head -n 1)
