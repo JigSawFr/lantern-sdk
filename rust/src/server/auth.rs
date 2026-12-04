@@ -401,6 +401,8 @@ pub(crate) struct Caller {
     pub(crate) rating_cap: Option<RatingCap>,
     /// The name of the device the token belongs to.
     pub(crate) device: Option<String>,
+    /// The device's id (`d_…`, SPEC.md § 5.7).
+    pub(crate) device_id: Option<String>,
 }
 
 /// The shared state of a server that pairs: the nonces taken, the pairings
@@ -450,6 +452,7 @@ impl Server {
             bound: false,
             rating_cap: None,
             device: None,
+            device_id: None,
         };
         let header = request
             .headers
@@ -525,6 +528,7 @@ impl Server {
             scopes,
             bound: record.key.is_some(),
             rating_cap: stricter_cap(record.rating_cap, account.rating_cap),
+            device_id: Some(record.id),
             device: Some(record.device),
         })
     }

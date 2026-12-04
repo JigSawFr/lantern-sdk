@@ -3,7 +3,7 @@
 //! families (README.md) is checked against (`tools/check_matrix.py`). Run it
 //! from rust/: `cargo run --example families --features server`.
 
-#![allow(clippy::assigning_clones)]
+#![allow(clippy::assigning_clones, clippy::too_many_lines)]
 
 #[path = "../tests/common/demo.rs"]
 mod demo;
@@ -13,8 +13,8 @@ use std::sync::Arc;
 use lantern_protocol::client::Entropy;
 use lantern_protocol::generated::models::Handshake;
 use lantern_protocol::server::{
-    AccountInfo, Auth, EventOptions, MemoryAccounts, MemoryRequests, MemorySaves, MemoryTokens,
-    Options, Request, SaveOptions, Server,
+    AccountInfo, Auth, EventOptions, MemoryAccounts, MemoryRequests, MemorySaves, MemorySync,
+    MemoryTokens, Options, PeersOptions, Request, SaveOptions, Server,
 };
 use lantern_protocol::signatures::{DeviceKey, new_nonce};
 use lantern_protocol::transport::Headers;
@@ -73,7 +73,14 @@ fn main() -> Result<(), String> {
     let accounts = Arc::new(MemoryAccounts::new());
     accounts.insert(AccountInfo::new(
         "lea",
-        &["library", "saves", "requests", "admin"],
+        &[
+            "library",
+            "saves",
+            "requests",
+            "admin",
+            "sync.read",
+            "sync.write",
+        ],
     ));
     let mut auth = Auth::new(
         Arc::clone(&accounts) as _,
@@ -86,13 +93,17 @@ fn main() -> Result<(), String> {
     options.saves = Some(SaveOptions::new(Arc::new(MemorySaves::new())));
     options.requests = Some(Arc::new(MemoryRequests::new()));
     options.events = Some(EventOptions::new(entropy.as_ref()));
+    options.sync = Some(Arc::new(MemorySync::new()));
+    let mut grant_seed = [0u8; 32];
+    entropy.fill(&mut grant_seed);
+    options.peers = Some(PeersOptions::new(DeviceKey::from_seed(grant_seed)));
     let server = Server::new(Arc::new(library), options).map_err(|e| e.to_string())?;
 
     let mut seed = [0u8; 32];
     entropy.fill(&mut seed);
     let key = DeviceKey::from_seed(seed);
     let body = serde_json::to_vec(&serde_json::json!({
-        "schema": 1, "device": "Families", "scopes": ["library", "saves", "requests", "admin"],
+        "schema": 1, "device": "Families", "scopes": ["library", "saves", "requests", "admin", "sync.read", "sync.write"],
         "key": key.document()
     }))
     .map_err(|e| e.to_string())?;

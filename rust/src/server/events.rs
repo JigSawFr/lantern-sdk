@@ -953,6 +953,15 @@ pub(super) fn request_data(id: &str, platform: &str, title_id: &str, status: &st
     Recorded::new("request", document(&pairs))
 }
 
+/// The data of a sync event (SPEC.md § 18.2): a collection changed, at its revision `rev`
+/// (0 for one that was erased).
+pub(super) fn sync_data(collection: &str, rev: i64) -> Recorded {
+    Recorded::new(
+        "sync",
+        document(&[("collection", json!(collection)), ("rev", json!(rev))]),
+    )
+}
+
 /// The data of a save event (SPEC.md § 18.2).
 pub(super) fn save_data(save: &crate::generated::models::Save, device: Option<&str>) -> Recorded {
     let mut pairs = vec![
