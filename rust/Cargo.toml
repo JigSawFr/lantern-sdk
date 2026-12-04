@@ -21,6 +21,8 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 url = "2"
 caseless = "0.2"
 unicode-normalization = "0.1"
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
+hkdf = { version = "0.12", optional = true }
 getrandom = { version = "0.3", optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
@@ -38,6 +40,8 @@ indexing_slicing = "deny"
 panic = "deny"
 
 [features]
+# End-to-end encrypted save backups, lantern-save-e2e-1 (SPEC.md § 9.4)
+e2e = ["dep:chacha20poly1305", "dep:hkdf"]
 # The operating system's random bytes for the client (off by default: the library draws none itself)
 os-entropy = ["dep:getrandom"]
 # An HTTP transport over reqwest and rustls, with the server's key pinned (SPEC.md § 5.3)

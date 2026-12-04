@@ -34,6 +34,10 @@ pub enum Error {
     /// A download that is not what its document says (its SHA-256 or its size,
     /// or a `Repr-Digest` that contradicts the document): nothing of it may be installed.
     Integrity(String),
+    /// An encrypted backup a reader must refuse (SPEC.md § 9.4, L-9.4-1): of
+    /// another key, a header or a chunk that does not open, a last chunk not
+    /// marked last, or bytes after it. Restore nothing of it.
+    RefusedBackup(String),
     /// The connection failed, or the server's certificate was refused.
     Transport(String),
     /// The server's key is not the one pinned at pairing (SPEC.md § 5.3): an
@@ -90,6 +94,7 @@ impl fmt::Display for Error {
                 )
             }
             Self::Integrity(message) => write!(f, "integrity: {message}"),
+            Self::RefusedBackup(message) => write!(f, "refused backup: {message}"),
             Self::Transport(message) => write!(f, "transport: {message}"),
             Self::PinMismatch { seen, pinned } => write!(
                 f,
