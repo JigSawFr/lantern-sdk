@@ -69,6 +69,10 @@ CLIENTS: dict[str, dict[str, list[str]]] = {
         "signatures": ["sign_request"],
         "admin": ["admin_users", "admin_pairings", "admin_invitations", "admin_requests"],
         "encrypted_saves": ["save_upload_encrypted", "save_download_encrypted"],
+        "events": ["events", "poll_events"],
+        "peers": ["grant", "download_via"],
+        "sync": ["syncer", "pull", "push"],
+        "deltas": ["download_with_seeds"],
     },
     "Go": {
         "library": ["AppsPage", "Apps", "MissingPage", "Missing"],
