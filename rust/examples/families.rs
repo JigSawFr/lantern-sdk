@@ -3,7 +3,7 @@
 //! families (README.md) is checked against (`tools/check_matrix.py`). Run it
 //! from rust/: `cargo run --example families --features server`.
 
-#![allow(clippy::assigning_clones)]
+#![allow(clippy::assigning_clones, clippy::too_many_lines)]
 
 #[path = "../tests/common/demo.rs"]
 mod demo;
