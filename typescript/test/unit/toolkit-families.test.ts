@@ -680,6 +680,15 @@ describe("cheats written (SPEC.md § 10)", () => {
     assert.equal(vita.json["build_id"], undefined);
   });
 
+  test("GET and HEAD on homebrew/updates are 405 with Allow: POST, not an entry named updates", async () => {
+    const app = await lantern();
+    for (const method of ["GET", "HEAD"]) {
+      const r = await call(app, method, "homebrew/updates", { token: READER });
+      assert.equal(r.status, 405, method);
+      assert.equal(r.headers.get("Allow"), "POST", method);
+    }
+  });
+
   test("refused without cheats.write, or by a library that does not write (405), or beyond a rating cap", async () => {
     const app = await lantern();
     assert.equal((await call(app, "POST", "cheats", { token: READER, json: body(TEXT) })).status, 403);

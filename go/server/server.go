@@ -460,6 +460,21 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) *Problem {
 	if len(matched) == 0 {
 		return NotFound("No such route on this server.")
 	}
+	// A literal segment beats a wildcard one: GET /homebrew/updates is the POST route's (405), not an entry named
+	// "updates" (404).
+	literal := func(c candidate) (n int) {
+		for _, p := range c.pattern {
+			if p != "{}" {
+				n++
+			}
+		}
+		return n
+	}
+	best := 0
+	for _, m := range offered {
+		best = max(best, literal(m))
+	}
+	offered = slices.DeleteFunc(offered, func(c candidate) bool { return literal(c) != best })
 	if len(offered) == 0 {
 		return NotFound("This server does not offer it.")
 	}
