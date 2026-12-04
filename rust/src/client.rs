@@ -30,11 +30,13 @@ use crate::transport::{Headers, Request, Response, Transport, read_body, token_o
 use crate::vocabulary::FAMILIES;
 
 mod admin;
+mod delta;
 mod events;
 mod sources;
 mod sync;
 
 pub use admin::{AdminDevicesOptions, AdminList, AdminRequestsOptions, Approval};
+pub use delta::DeltaReport;
 pub use events::{EventStream, EventsOptions, StopHandle, events_of};
 pub use sources::{Source, Sources};
 pub use sync::{PushOptions, SyncPull, Syncer};

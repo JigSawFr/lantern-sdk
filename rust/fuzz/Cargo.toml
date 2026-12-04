@@ -50,3 +50,10 @@ path = "fuzz_targets/peers.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "chunks"
+path = "fuzz_targets/chunks.rs"
+test = false
+doc = false
+bench = false

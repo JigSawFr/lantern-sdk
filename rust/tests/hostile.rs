@@ -192,3 +192,42 @@ fn a_server_that_answers_everything_with_an_error_gives_an_error() {
         assert!(c.handshake().is_err(), "{status}");
     }
 }
+
+#[test]
+fn a_differential_download_from_a_server_that_never_stops_ends_in_an_error() {
+    // The index never ends, then neither does the file: the index is dropped
+    // at its limit, the file is read whole and refused at its size.
+    let mut c = client(Hostile {
+        content_type: "application/json",
+        status: 200,
+        body: |r| {
+            if r.url.ends_with("/.well-known/lantern") {
+                bytes(b"{}".to_vec())
+            } else {
+                Box::new(Endless(b'['))
+            }
+        },
+    });
+    let mut chunks = lantern_protocol::generated::models::ChunksRef::default();
+    "/chunks/sha256/x".clone_into(&mut chunks.url);
+    chunks.size = 100;
+    chunks.sha256 = sha256_hex(b"x");
+    let mut sink = MemorySink::new();
+    let sum = sha256_hex(b"");
+    let seed = vec![0u8; 100_000];
+    let err = c
+        .download_with_seeds(
+            "/files/x",
+            Some(&chunks),
+            Expected {
+                sha256: &sum,
+                size: 1024,
+            },
+            &mut sink,
+            &[&seed],
+        )
+        .unwrap_err();
+    assert!(matches!(err, Error::Integrity(_)), "{err:?}");
+    assert!(!sink.committed());
+    assert!(sink.bytes().len() <= 1024 + 64 * 1024);
+}
