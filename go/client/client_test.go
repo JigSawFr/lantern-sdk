@@ -3,6 +3,7 @@
 package client_test
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
@@ -16,6 +17,7 @@ import (
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
 	"github.com/JigSawFr/lantern-sdk/go/client"
+	"github.com/JigSawFr/lantern-sdk/go/internal/coding"
 	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
 )
 
@@ -409,5 +411,52 @@ func TestPollOnAnotherOriginIsRefused(t *testing.T) {
 	c, _ := client.New(srv.URL, client.Options{})
 	if _, err := c.Pair(t.Context(), "d", []string{"library"}, client.PairOptions{}); err == nil {
 		t.Fatal("a poll address on another origin is taken")
+	}
+}
+
+// The client asks for br, zstd and gzip and reads what it is sent in any of them, bounded.
+func TestReadsEveryContentCoding(t *testing.T) {
+	newer := []byte(`{"schema":2,"anything":true}`)
+	bomb := append([]byte(`{"schema":1,"x":"`), bytes.Repeat([]byte{'a'}, lantern.MaxJSONDocument+1)...)
+	for _, name := range []string{"br", "zstd", "gzip"} {
+		for what, body := range map[string][]byte{"a document": newer, "a bomb": bomb, "junk": []byte("not in the coding at all, not even a header")} {
+			var asked string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked = r.Header.Get("Accept-Encoding")
+				out := body
+				if what != "junk" {
+					out, _ = coding.Encode(name, body)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Encoding", name)
+				_, _ = w.Write(out)
+			}))
+			c, _ := client.New(srv.URL, client.Options{})
+			_, err := c.Handshake(t.Context())
+			srv.Close()
+			if asked != "br, zstd, gzip" {
+				t.Fatalf("%s, %s: Accept-Encoding %q", name, what, asked)
+			}
+			switch what {
+			case "a document": // read, and so found to be of a newer schema
+				if !errors.Is(err, lantern.ErrNewerSchema) {
+					t.Fatalf("%s, %s: %v", name, what, err)
+				}
+			default:
+				if err == nil || errors.Is(err, lantern.ErrNewerSchema) {
+					t.Fatalf("%s, %s: %v", name, what, err)
+				}
+			}
+		}
+	}
+	// a coding the client does not read is refused, not taken for JSON
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Encoding", "deflate")
+		_, _ = w.Write(newer)
+	}))
+	defer srv.Close()
+	c, _ := client.New(srv.URL, client.Options{})
+	if _, err := c.Handshake(t.Context()); err == nil || errors.Is(err, lantern.ErrNewerSchema) {
+		t.Fatalf("deflate: %v", err)
 	}
 }

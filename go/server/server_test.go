@@ -4,7 +4,6 @@ package server_test
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -26,6 +25,7 @@ import (
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
 	"github.com/JigSawFr/lantern-sdk/go/client"
+	"github.com/JigSawFr/lantern-sdk/go/internal/coding"
 	"github.com/JigSawFr/lantern-sdk/go/internal/demo"
 	"github.com/JigSawFr/lantern-sdk/go/schema"
 	"github.com/JigSawFr/lantern-sdk/go/server"
@@ -220,25 +220,47 @@ func TestHandshakeCaching(t *testing.T) {
 func TestCompression(t *testing.T) {
 	f := newFixture(t, server.Options{})
 	plain := f.get("/apps")
-	z := f.get("/apps", "Accept-Encoding", "zstd, gzip;q=0.8")
-	if z.Header.Get("Content-Encoding") != "gzip" || z.Header.Get("ETag") == plain.Header.Get("ETag") ||
-		!strings.Contains(z.Header.Get("Vary"), "Accept-Encoding") {
-		t.Fatalf("gzip: %v", z.Header)
-	}
-	r, err := gzip.NewReader(bytes.NewReader(z.body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := io.ReadAll(r)
-	if !bytes.Equal(raw, plain.body) {
-		t.Fatal("the compressed JSON is not the plain one")
-	}
-	if f.get("/apps", "Accept-Encoding", "gzip;q=0").Header.Get("Content-Encoding") != "" {
-		t.Fatal("gzip;q=0 refuses gzip")
+	for _, tc := range []struct{ ask, want string }{
+		{"zstd, gzip;q=0.8", "zstd"},
+		{"gzip", "gzip"},
+		{"zstd", "zstd"},
+		{"br", "br"},
+		{"gzip, zstd, br", "br"}, // a tie goes to br, then zstd, then gzip
+		{"gzip, zstd;q=0.5", "gzip"},
+		{"*", "br"},
+		{"*;q=0.5, gzip", "gzip"},
+		{"identity", ""},
+		{"gzip;q=0, br;q=0, zstd;q=0", ""},
+		{"deflate", ""},
+	} {
+		z := f.get("/apps", "Accept-Encoding", tc.ask)
+		if got := z.Header.Get("Content-Encoding"); got != tc.want {
+			t.Fatalf("Accept-Encoding %q: Content-Encoding %q, want %q", tc.ask, got, tc.want)
+		}
+		if tc.want == "" {
+			continue
+		}
+		if z.Header.Get("ETag") == plain.Header.Get("ETag") || !strings.Contains(z.Header.Get("ETag"), tc.want) ||
+			!strings.Contains(z.Header.Get("Vary"), "Accept-Encoding") {
+			t.Fatalf("%s: %v", tc.want, z.Header)
+		}
+		r, release, err := coding.Reader(tc.want, bytes.NewReader(z.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(r)
+		release()
+		if err != nil || !bytes.Equal(raw, plain.body) {
+			t.Fatalf("%s: the compressed JSON is not the plain one (%v)", tc.want, err)
+		}
+		// the tag of a coding answers a conditional GET with a 304
+		if f.get("/apps", "Accept-Encoding", tc.ask, "If-None-Match", z.Header.Get("ETag")).StatusCode != 304 {
+			t.Fatalf("%s: If-None-Match with its ETag is not a 304", tc.want)
+		}
 	}
 	// a file is never compressed (L-2.1-2)
 	file := f.fileOf(t, "Lumen Drift", 0)
-	if f.do("GET", file, nil, "Accept-Encoding", "gzip, br").Header.Get("Content-Encoding") != "" {
+	if f.do("GET", file, nil, "Accept-Encoding", "gzip, br, zstd").Header.Get("Content-Encoding") != "" {
 		t.Fatal("a file with a Content-Encoding")
 	}
 }
