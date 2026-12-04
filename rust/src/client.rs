@@ -31,8 +31,10 @@ use crate::transport::{Headers, Request, Response, Transport, read_body, token_o
 use crate::vocabulary::FAMILIES;
 
 mod admin;
+mod events;
 
 pub use admin::{AdminDevicesOptions, AdminList, AdminRequestsOptions, Approval};
+pub use events::{EventStream, EventsOptions, StopHandle, events_of};
 
 const ERROR_BODY: usize = 1 << 16;
 const MISSING_WANTS: [&str; 3] = ["base", "update", "dlc"];
@@ -128,6 +130,8 @@ struct Call<'a> {
     signer: Option<&'a DeviceKey>,
     statuses: &'a [u16],
     empty_statuses: &'a [u16],
+    /// The wait for the answer, when it is not the client's own.
+    timeout: Option<Duration>,
 }
 
 impl<'a> Call<'a> {
@@ -146,6 +150,7 @@ impl<'a> Call<'a> {
             signer: None,
             statuses: &[200],
             empty_statuses: &[],
+            timeout: None,
         }
     }
 }
@@ -596,7 +601,9 @@ impl<T: Transport> Client<T> {
         let url = self.call_url(call)?;
         for attempt in 0..2 {
             let request = self.prepare(call, &url)?;
-            let response = self.transport.send(&request, self.options.timeout)?;
+            let response = self
+                .transport
+                .send(&request, call.timeout.unwrap_or(self.options.timeout))?;
             self.last_spki.clone_from(&response.spki);
             let signed = request.headers.contains("Signature");
             match self.finish(call, response) {

@@ -237,6 +237,45 @@ async function* streamOf(response: Response): AsyncGenerator<Uint8Array> {
   }
 }
 
+/** What an address is (SPEC.md § 21.3, L-21.3-3): a server, or a static library. */
+export type FoundLibrary =
+  | { kind: "server" /** The origin: `scheme://authority`. */; root: string; handshake: Handshake }
+  | { kind: "static" /** The library, its root the address. */; root: string; library: StaticLibrary };
+
+/**
+ * What lies at an address, looked for in the order of SPEC.md § 21.3
+ * (L-21.3-3): first the origin's `/.well-known/lantern`, where a handshake
+ * without `static` is the server of that origin; then `<address>/lantern.json`,
+ * where a handshake with `static` is a static library whose root is the
+ * address. An error, a document it cannot read (not JSON, a newer `schema`)
+ * and a document of the other kind are passed over: a static library's
+ * handshake at `/.well-known/lantern` never makes the origin's root a library.
+ * Undefined when the address is neither. An address that plain HTTP may not
+ * reach throws InsecureTransport, as HttpStaticSource does. A folder on a
+ * storage has no origin: StaticLibrary.open() it.
+ */
+export async function findLibrary(
+  address: string,
+  options: { fetch?: typeof globalThis.fetch; timeout?: number; hash?: HasherFactory } = {},
+): Promise<FoundLibrary | undefined> {
+  const { hash, ...http } = options;
+  const url = new URL(address);
+  const root = new HttpStaticSource(address, http);
+  const origin = new HttpStaticSource(url.origin, http);
+  try {
+    const hello = await StaticLibrary.document(origin, ".well-known/lantern", models.readHandshake);
+    if (hello !== undefined && !isStatic(hello)) return { kind: "server", root: url.origin, handshake: hello };
+  } catch {
+    // passed over
+  }
+  try {
+    const library = await StaticLibrary.open(root, hash !== undefined ? { hash } : {});
+    return { kind: "static", root: root.root, library };
+  } catch {
+    return undefined;
+  }
+}
+
 /** A static library's handshake: one with `static` (SPEC.md § 21.2). */
 export function isStatic(hello: Handshake): boolean {
   return hello.static !== undefined;

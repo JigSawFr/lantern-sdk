@@ -13,6 +13,7 @@ lantern.server.fastapi (their extras)."""
 from lantern.missing import missing
 from lantern.server.accounts import UNSET, AccountError, Accounts, Device, Invitation, MemoryAccounts, User
 from lantern.server.app import LanternApp, check_content_digest
+from lantern.server.deprecation import Deprecated
 from lantern.server.discovery import DiscoveryResponder, advertise_dnssd, discovery_reply
 from lantern.server.files import FileRef, file_response, parse_range
 from lantern.server.http import (
@@ -64,6 +65,7 @@ __all__ = [
     "CheatWriter",
     "ChunkSource",
     "Cursors",
+    "Deprecated",
     "Device",
     "DiscoveryResponder",
     "FileRef",

@@ -83,6 +83,14 @@ README says what is there.
   list has its `all_admin_*` that follows the pages. What the specification
   refuses (a name, a scope, a state, a limit) is refused before it is sent.
 
+- **Events** (SPEC.md § 18): `Client::events` is the stream (an iterator),
+  resumed with `Last-Event-ID` after a cut, waiting the server's `retry`
+  and backing off while connecting fails, `410` and `429` and `shutdown`
+  handled, ended from another thread by its `StopHandle`; `poll_events` is
+  the long poll of `changes`. The parser (`events::SseParser`) is pure, bounded
+  (a line, an event's `data`) and fuzzed; an event of a type this library does
+  not know, or of a newer `schema`, is skipped.
+
 - **Save backups** (SPEC.md § 9):
   the account's backups, download checked against `size` and `sha256`,
   deletion, a backup in one request with its `Content-Digest`, and a
@@ -116,7 +124,7 @@ README says what is there.
   Core`).
 
 What follows, a slice at a time, the same as the other languages: DNS-SD and
-the peers' replies, the rest of the client (titles, homebrew, saves, deltas),
+the peers' replies, the rest of the client (mirrors and peers, sync, deltas, the static library),
 and the rest of the server (tokens and pairing, signed requests, `titles`,
 `homebrew`, `saves`, `admin`, `events`, zstd and br for its JSON). The table of
 families in the repository's README says where each stands.

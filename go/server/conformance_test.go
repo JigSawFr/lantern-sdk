@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,6 +47,34 @@ var required = []string{
 // It needs a Python with `jsonschema` and `referencing` (spec/tools/requirements.txt): LANTERN_PYTHON names
 // it, and the test is skipped without it.
 func TestConformance(t *testing.T) {
+	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}}, false, required, nil)
+}
+
+// pairingChecks are the checks that a server which pairs adds: its codes, the page they open, the polls, the
+// keys and the signatures of requests.
+var pairingChecks = []string{
+	"pairing.offered", "pairing.code", "pairing.verify-complete", "pairing.waiting", "pairing.slow-down",
+	"pairing.unknown", "pairing.key", "pairing.rate-limit", "handshake.auth", "signatures.unsigned",
+	"signatures.invalid", "signatures.stale", "signatures.replayed", "signatures.digest",
+	"signatures.accept-signature",
+}
+
+// A private server: the library for a device whose token is bound to its key only, and pairing for everyone. The
+// suite calls with the token and signs every request with the key, and asks for codes without either.
+func TestConformancePrivate(t *testing.T) {
+	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}}, true, append(slices.Clone(required), pairingChecks...), nil)
+}
+
+// A public server that pairs too: the library for everyone, pairing for what lies beyond.
+func TestConformancePublicPairing(t *testing.T) {
+	runSuite(t, server.Options{CORSOrigins: []string{demo.Origin}, Public: true}, true,
+		append(slices.Clone(required), pairingChecks...), nil)
+}
+
+// runSuite serves the demo library with opts, with accounts when withAccounts (a token bound to its key is given
+// to the suite), and runs the suite against it.
+func runSuite(t *testing.T, opts server.Options, withAccounts bool, expected []string, extra []string) {
+	t.Helper()
 	python := os.Getenv("LANTERN_PYTHON")
 	if python == "" {
 		t.Skip("LANTERN_PYTHON is not set: no conformance suite to run")
@@ -55,7 +84,21 @@ func TestConformance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := server.New(lib, server.Options{UID: demo.UID, Name: "Demo shelf", Base: demo.Base, Motd: "A fictional library, for tests.", CORSOrigins: []string{demo.Origin}})
+	opts.UID, opts.Name, opts.Base, opts.Motd = demo.UID, "Demo shelf", demo.Base, "A fictional library, for tests."
+	args := []string{suite}
+	if withAccounts {
+		accounts, creds, err := demo.Accounts()
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.Accounts = accounts
+		keyFile := filepath.Join(t.TempDir(), "device.key")
+		if err := os.WriteFile(keyFile, []byte(creds.Key.SeedBase64()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--token", creds.Token, "--key", keyFile)
+	}
+	s, err := server.New(lib, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,9 +124,11 @@ func TestConformance(t *testing.T) {
 		_ = server.NewDNSSD(s, port, "demo-host", netip.MustParseAddr("127.0.0.1")).Serve(c, nil)
 	})
 
-	cmd := exec.Command(python, suite, ts.URL+"/", "--origin", demo.Origin,
+	args = append(args, ts.URL+"/", "--origin", demo.Origin,
 		"--discover", "127.0.0.1", "--discover-port", strconv.Itoa(discoveryPort),
 		"--dns-sd", "127.0.0.1:"+strconv.Itoa(dnssdPort))
+	args = append(args, extra...)
+	cmd := exec.Command(python, args...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	done := make(chan error, 1)
@@ -94,7 +139,7 @@ func TestConformance(t *testing.T) {
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("the suite: %v\n%s", err, tail(out.String(), 60))
+			t.Fatalf("the suite: %v\n%s\n%s", err, grepFails(out.String()), tail(out.String(), 20))
 		}
 	case <-time.After(3 * time.Minute):
 		_ = cmd.Process.Kill()
@@ -103,9 +148,9 @@ func TestConformance(t *testing.T) {
 	report := out.String()
 	t.Log("\n" + tail(report, 20))
 	if m := regexp.MustCompile(`(\d+) passed, (\d+) failed`).FindStringSubmatch(report); m == nil || m[2] != "0" {
-		t.Fatalf("the suite's count: %v", m)
+		t.Fatalf("the suite's count: %v\n%s", m, grepFails(report))
 	}
-	for _, id := range required {
+	for _, id := range expected {
 		if !regexp.MustCompile(`(?m)^PASS\s+§ \S+\s+` + regexp.QuoteMeta(id) + `\s`).MatchString(report) {
 			t.Errorf("%s did not pass:\n%s", id, grep(report, id))
 		}
@@ -113,6 +158,17 @@ func TestConformance(t *testing.T) {
 	if m := regexp.MustCompile(`(?m)^Levels reached \([^)]*\): (.*)$`).FindStringSubmatch(report); m == nil || m[1] != LEVELS {
 		t.Errorf("the levels reached are not %q:\n%s", LEVELS, tail(report, 14))
 	}
+}
+
+func grepFails(report string) string {
+	var out []string
+	lines := strings.Split(report, "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, "FAIL") {
+			out = append(out, lines[i:min(i+3, len(lines))]...)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func tail(s string, lines int) string {

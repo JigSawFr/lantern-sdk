@@ -99,3 +99,27 @@ func Library() (*server.MemoryLibrary, error) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Credentials are a device's token and the key that binds it (SPEC.md § 5.4).
+type Credentials struct {
+	Token string
+	Key   *lantern.SigningKey
+}
+
+// User is the demo's account: it holds the scope `library`.
+const User = "lea"
+
+// Accounts is a store with the demo's account and one device of it, whose token is bound to a key
+// made now, for the conformance suite's `--token` and `--key`.
+func Accounts() (*server.MemoryAccounts, Credentials, error) {
+	accounts := server.NewMemoryAccounts(server.User{Name: User, Scopes: []string{"library"}})
+	key, err := lantern.GenerateSigningKey()
+	if err != nil {
+		return nil, Credentials{}, err
+	}
+	token := server.NewToken()
+	if _, err := accounts.AddToken(token, User, "Demo console", []string{"library"}, server.IssueOptions{Key: key.Public()}); err != nil {
+		return nil, Credentials{}, err
+	}
+	return accounts, Credentials{Token: token, Key: key}, nil
+}
