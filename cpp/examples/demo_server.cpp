@@ -82,18 +82,48 @@ int main(int argc, char** argv)
         port = static_cast<unsigned>(n);
     }
 
+    // The mirror (§ 19.2): a second server of the same files, with no token, on a port of its own; the
+    // library announces it for the android app, and the conformance run reads the bytes there
+    lantern::posix::SystemRandom random;
+    lantern::SystemClock clock;
+    lantern::MemoryLibrary mirror_library(lantern::demo::base);
+    if (auto filled = lantern::demo::fill(mirror_library); !filled)
+        return report(filled.error());
+    lantern::ServerOptions mirror_options;
+    mirror_options.uid    = lantern::demo::uid;
+    mirror_options.name   = "Demo mirror";
+    mirror_options.base   = lantern::demo::base;
+    mirror_options.scheme = "http";
+    auto mirror_server    = lantern::Server::create(mirror_library, mirror_options, random, clock);
+    if (!mirror_server)
+        return report(mirror_server.error());
+    lantern::posix::ListenOptions mirror_listen;
+    auto mirror_listener = lantern::posix::HttpListener::listen(*mirror_server, mirror_listen);
+    if (!mirror_listener)
+        return report(mirror_listener.error());
+    std::string mirror_url;
+    {
+        auto listed = mirror_library.apps(lantern::AppsFilter {}, lantern::Allocator {});
+        if (!listed)
+            return report(listed.error());
+        for (const lantern::App& app : *listed)
+        {
+            if (app.platform == "android")
+                mirror_url
+                    = "http://127.0.0.1:" + std::to_string(mirror_listener->port()) + std::string(app.file);
+        }
+    }
+
     lantern::MemoryLibrary library(lantern::demo::base);
-    if (auto filled = lantern::demo::fill(library); !filled)
+    if (auto filled = lantern::demo::fill(library, mirror_url); !filled)
         return report(filled.error());
 
-    lantern::SystemClock clock;
     lantern::MemoryAccountStore accounts;
     if (auto filled = lantern::demo::fill_accounts(accounts, clock.unix_seconds()); !filled)
         return report(filled.error());
 
     lantern::MemorySaveStore saves;
     lantern::MemoryRequestStore requests;
-    lantern::posix::SystemRandom random;
     lantern::MemorySyncStore sync(random);
     const std::array<std::string_view, 1> origins { lantern::demo::origin };
     lantern::ServerOptions options;
@@ -130,11 +160,13 @@ int main(int argc, char** argv)
     if (!listener)
         return report(listener.error());
 
+    std::thread mirror_thread([&] { mirror_listener->serve(stop); });
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
     std::printf("http://127.0.0.1:%u/\n", static_cast<unsigned>(listener->port()));
     std::fflush(stdout);
     listener->serve(stop);
+    mirror_thread.join();
     // The streams still open are told, then the listener ends them
     server->shutdown();
     std::this_thread::sleep_for(std::chrono::milliseconds(200));

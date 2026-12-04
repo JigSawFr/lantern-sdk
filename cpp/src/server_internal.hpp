@@ -287,6 +287,9 @@ using Answer = std::expected<ServerResponse, ProblemError>;
 [[nodiscard]] ServerResponse json_response(const ServerState& state, const ServerRequest& request,
     String&& body, std::uint16_t status = 200, bool validators = true);
 
+// Whether an If-None-Match holds `etag` (weakly) or is `*` (§ 14).
+[[nodiscard]] bool etag_matches(std::string_view header, std::string_view etag) noexcept;
+
 // Vary and Cache-Control of an answer to `request` (§ 14).
 void caching_headers(ResponseHeaders& headers, const ServerRequest& request);
 
@@ -499,9 +502,10 @@ class CapFilter
     const ServerState& state, const ServerRequest& request, const Caller& caller);
 [[nodiscard]] Answer cheat_text_route(
     const ServerState& state, const ServerRequest& request, const Caller& caller, std::string_view id);
-[[nodiscard]] Answer cheat_post_route(const ServerState& state, const ServerRequest& request);
+[[nodiscard]] Answer cheat_post_route(
+    const ServerState& state, const ServerRequest& request, const Caller& caller);
 [[nodiscard]] Answer cheat_write_route(
-    const ServerState& state, const ServerRequest& request, std::string_view id);
+    const ServerState& state, const ServerRequest& request, const Caller& caller, std::string_view id);
 
 // What § 10 and Annex A say a set to write must be, as a text for a 400; empty
 // when the set is fine. The set's `source` is already filled in.

@@ -378,6 +378,9 @@ Answer title_changes_route(const ServerState& state, const ServerRequest& reques
             if (!found)
                 return std::unexpected(internal_error(state));
             delta = std::move(*found);
+            // Part of them: the token says where this part ends, not where the journal is
+            if (delta.more)
+                position = delta.through;
             std::erase_if(delta.titles, [&](const Title& title) { return cap->hides(title.ratings); });
         }
     }

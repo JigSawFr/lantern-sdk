@@ -688,6 +688,16 @@ Answer serve_file(const ServerState& state, const ServerRequest& request, const 
     response.headers.set("ETag", etag);
     response.headers.set("Repr-Digest", repr);
 
+    // If-None-Match comes before any Range (RFC 9110 § 13.2.2): the tag the 200 would carry, or `*`, answers
+    // 304 with the same validators and no body (§ 14, L-14-1)
+    if (const auto given = request.header("If-None-Match"); given && detail::etag_matches(*given, etag))
+    {
+        response.status = 304;
+        response.headers.erase("Content-Type");
+        response.headers.set("Content-Length", "0");
+        return response;
+    }
+
     std::uint64_t first = 0;
     std::uint64_t last  = file.size == 0 ? 0 : file.size - 1;
     const auto asked    = request.header("Range");
@@ -761,15 +771,21 @@ bool shows_media(const Title& title, std::string_view suffix) noexcept
 
 // GET <base>/v1/media/<name> (§ 7.1, L-7.1-2): an image of a title, on this
 // origin, named by its content, so that it is kept for good (L-14-5).
-Answer media_route(const ServerState& state, const ServerRequest& request, std::string_view name)
+Answer media_route(const ServerState& state, const ServerRequest& request, const detail::Caller& caller,
+    std::string_view name)
 {
+    // A title above the caller's rating cap does not show its images (§ 12)
+    const auto cap = detail::CapFilter::of(state, caller);
+    if (!cap)
+        return std::unexpected(cap.error());
     String suffix("/v1/media/", state.allocator);
     suffix.append(name);
     auto titles = state.library->titles(
         request.header("Accept-Language").value_or(std::string_view {}), state.allocator);
     if (!titles)
         return std::unexpected(detail::internal_error(state));
-    if (std::ranges::none_of(*titles, [&](const Title& title) { return shows_media(title, suffix); }))
+    if (std::ranges::none_of(*titles,
+            [&](const Title& title) { return !cap->hides(title.ratings) && shows_media(title, suffix); }))
         return std::unexpected(detail::not_found(state, "No such image."));
     auto found = state.library->media(name, state.allocator);
     if (!found)
@@ -1090,7 +1106,7 @@ Answer route(const ServerState& state, const ServerRequest& request)
         case Route::Kind::title:
             return detail::title_route(state, request, *caller, chosen.name);
         case Route::Kind::media:
-            return media_route(state, request, chosen.name);
+            return media_route(state, request, *caller, chosen.name);
         case Route::Kind::sections:
             return detail::sections_route(state, request, *caller);
         case Route::Kind::homebrew_list:
@@ -1100,11 +1116,11 @@ Answer route(const ServerState& state, const ServerRequest& request)
         case Route::Kind::homebrew:
             return detail::homebrew_route(state, request, *caller, chosen.name);
         case Route::Kind::cheats:
-            return request.method == "POST" ? detail::cheat_post_route(state, request)
+            return request.method == "POST" ? detail::cheat_post_route(state, request, *caller)
                                             : detail::cheats_route(state, request, *caller);
         case Route::Kind::cheat:
             if (request.method == "PUT" || request.method == "DELETE")
-                return detail::cheat_write_route(state, request, chosen.name);
+                return detail::cheat_write_route(state, request, *caller, chosen.name);
             return detail::cheat_text_route(state, request, *caller, chosen.name);
         case Route::Kind::saves:
             return detail::saves_route(state, request, *caller);

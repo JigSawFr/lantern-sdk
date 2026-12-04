@@ -962,11 +962,17 @@ Answer cheat_text_route(
     return serve_library_file(state, request, **file);
 }
 
-Answer cheat_post_route(const ServerState& state, const ServerRequest& request)
+Answer cheat_post_route(const ServerState& state, const ServerRequest& request, const Caller& caller)
 {
     auto set = read_cheat(state, request);
     if (!set)
         return std::unexpected(std::move(set.error()));
+    // A title above the caller's rating cap is not there to write a set for (§ 5.6)
+    const auto cap = CapFilter::of(state, caller);
+    if (!cap)
+        return std::unexpected(cap.error());
+    if (cap->hides_title(set->platform, set->title_id))
+        return std::unexpected(not_found(state, "No such title on this server."));
     const std::scoped_lock lock(state.cheats_mutex);
     auto all = state.library->cheats(state.allocator);
     if (!all)
@@ -994,17 +1000,21 @@ Answer cheat_post_route(const ServerState& state, const ServerRequest& request)
     return json_response(state, request, std::move(out), 201);
 }
 
-Answer cheat_write_route(const ServerState& state, const ServerRequest& request, std::string_view id)
+Answer cheat_write_route(
+    const ServerState& state, const ServerRequest& request, const Caller& caller, std::string_view id)
 {
     const auto platform = platform_param(state, request);
     if (!platform)
         return std::unexpected(platform.error());
+    const auto cap = CapFilter::of(state, caller);
+    if (!cap)
+        return std::unexpected(cap.error());
     const std::scoped_lock lock(state.cheats_mutex);
     auto all = state.library->cheats(state.allocator);
     if (!all)
         return std::unexpected(internal_error(state));
     const CheatSet* found = find_cheat(*all, id, *platform);
-    if (found == nullptr)
+    if (found == nullptr || cap->hides_title(found->platform, found->title_id))
         return std::unexpected(not_found(state, "No such cheat set."));
     if (request.method == "DELETE")
     {
