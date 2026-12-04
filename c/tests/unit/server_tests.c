@@ -3,10 +3,10 @@
  * misuse says, and that nothing leaks or is released twice. No socket: each
  * request is handed to lantern_server_handle() as an HTTP server would.
  * Every name and game here is made up (Frostline Tales). */
+#include <ctype.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 
 #include "harness.h"
 #include "support.h"
@@ -231,13 +231,22 @@ static bool body_has(const lantern_server_response* response, const char* part)
     return strstr(body.data, part) != NULL;
 }
 
+static bool same_name(lantern_str header, const char* name)
+{
+    if (strlen(name) != header.size)
+        return false;
+    for (size_t i = 0; i < header.size; ++i)
+        if (tolower((unsigned char)header.data[i]) != tolower((unsigned char)name[i]))
+            return false;
+    return true;
+}
+
 static bool has_header(const lantern_server_response* response, const char* name, const char* value)
 {
     for (size_t i = 0; i < lantern_server_response_header_count(response); ++i)
     {
         const lantern_header header = lantern_server_response_header(response, i);
-        if (strlen(name) == header.name.size && strncasecmp(header.name.data, name, header.name.size) == 0
-            && (value == NULL || STR_EQ(header.value, value)))
+        if (same_name(header.name, name) && (value == NULL || STR_EQ(header.value, value)))
             return true;
     }
     return false;
