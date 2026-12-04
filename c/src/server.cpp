@@ -1,0 +1,482 @@
+// The server: the C++ server core (cpp/src/server.cpp) behind the app's
+// library callbacks, and its answers as objects the app's HTTP server reads.
+#include "callbacks.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <memory_resource>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include <lantern/server.hpp>
+
+using namespace lantern_c;
+
+namespace
+{
+
+constexpr std::string_view default_base = "/api/lantern";
+constexpr std::size_t max_requires      = 8;
+constexpr std::size_t max_includes      = 16;
+
+lantern::String terminated(std::string_view value, Resource* resource)
+{
+    return lantern::String(value, lantern::Allocator(resource));
+}
+
+lantern_str str(const lantern::String& value) noexcept
+{
+    return view(value);
+}
+
+lantern_error fresh_error() noexcept
+{
+    lantern_error error {};
+    error.struct_size = sizeof(lantern_error);
+    return error;
+}
+
+// A name in the path of <base>/v1/files/<name>, as a client writes it
+// without any escape.
+bool is_file_name(std::string_view name) noexcept
+{
+    return !name.empty() && name.size() <= 200 && std::ranges::all_of(name, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.'
+            || c == '_' || c == '-' || c == '~';
+    });
+}
+
+} // namespace
+
+// What a library's callbacks put into: each copies at once.
+struct lantern_platform_sink
+{
+    lantern::Vector<lantern::String>* out = nullptr;
+};
+
+struct lantern_app_sink
+{
+    lantern::Vector<lantern::App>* out = nullptr;
+    std::string_view base;
+};
+
+struct lantern_file_sink
+{
+    std::optional<lantern::LibraryFile>* out = nullptr;
+    Resource* resource                       = nullptr;
+};
+
+namespace
+{
+
+// A file's bytes, read through the app's callback.
+class CallbackFileReader final : public lantern::FileReader,
+                                 public CallbackHolder<lantern_file_reader_callbacks>
+{
+  public:
+    using CallbackHolder::CallbackHolder;
+
+    [[nodiscard]] lantern::Result<std::size_t> read(
+        std::uint64_t offset, std::span<std::byte> buffer) override
+    {
+        if (buffer.empty())
+            return std::size_t { 0 };
+        std::size_t got             = 0;
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().read(callbacks().user, offset,
+            reinterpret_cast<std::uint8_t*>(buffer.data()), buffer.size(), &got, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(from_callback(
+                status, &error, lantern::Category::storage, "the library's file reader failed"));
+        if (got > buffer.size())
+            return std::unexpected(lantern::Error::make(
+                lantern::Category::storage, "the library's file reader gave more bytes than asked"));
+        return got;
+    }
+};
+
+} // namespace
+
+// What a server serves: the app's callbacks.
+struct lantern_library final : lantern::Library, CallbackHolder<lantern_library_callbacks>
+{
+    lantern_library(Resource* memory, const lantern_library_callbacks& given)
+        : CallbackHolder(memory, given)
+        , base(lantern::Allocator(memory))
+    {
+    }
+
+    // The server's routes' prefix, set when a server is made of the library
+    lantern::String base;
+    bool attached = false;
+
+    [[nodiscard]] lantern::Result<lantern::Vector<lantern::String>> platforms(
+        const lantern::Allocator& allocator) override
+    {
+        lantern::Vector<lantern::String> out(allocator);
+        lantern_platform_sink sink { &out };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().platforms(callbacks().user, &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(
+                from_callback(status, &error, lantern::Category::storage, "the library's platforms failed"));
+        return out;
+    }
+
+    [[nodiscard]] lantern::Result<lantern::Vector<lantern::App>> apps(
+        const lantern::AppsFilter& filter, const lantern::Allocator& allocator) override
+    {
+        const lantern::String platform = terminated(filter.platform, resource());
+        const lantern::String type     = terminated(filter.type, resource());
+        const lantern::String format   = terminated(filter.format, resource());
+        const lantern::String title_id = terminated(filter.title_id, resource());
+        const lantern::String q        = terminated(filter.q, resource());
+        lantern_apps_filter given {};
+        given.struct_size = sizeof(given);
+        given.platform    = str(platform);
+        given.type        = str(type);
+        given.format      = str(format);
+        given.title_id    = str(title_id);
+        given.q           = str(q);
+        lantern::Vector<lantern::App> out(allocator);
+        lantern_app_sink sink { &out, base };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().apps(callbacks().user, &given, &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(
+                from_callback(status, &error, lantern::Category::storage, "the library's apps failed"));
+        return out;
+    }
+
+    [[nodiscard]] lantern::Result<std::optional<lantern::LibraryFile>> file(
+        std::string_view name, const lantern::Allocator& /*allocator*/) override
+    {
+        const lantern::String given = terminated(name, resource());
+        std::optional<lantern::LibraryFile> out;
+        lantern_file_sink sink { &out, resource() };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().file(callbacks().user, str(given), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(
+                from_callback(status, &error, lantern::Category::storage, "the library's file failed"));
+        return out;
+    }
+};
+
+// A server, and what it was made of: borrowed, held for as long as it lives.
+struct lantern_server
+{
+    ResourceRef resource;
+    lantern::Server server;
+
+    lantern_server(Resource* memory, lantern::Server&& made)
+        : resource(memory)
+        , server(std::move(made))
+    {
+    }
+};
+
+// An answer: the C++ server core's, read by the HTTP server.
+struct lantern_server_response
+{
+    ResourceRef resource;
+    lantern::ServerResponse response;
+
+    lantern_server_response(Resource* memory, lantern::ServerResponse&& made)
+        : resource(memory)
+        , response(std::move(made))
+    {
+    }
+};
+
+LANTERN_API lantern_status lantern_platform_sink_add(lantern_platform_sink* sink, const char* platform)
+{
+    if (sink == nullptr || platform == nullptr || platform[0] == '\0')
+        return LANTERN_ERROR_USAGE;
+    sink->out->emplace_back(std::string_view(platform));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_app_sink_add(lantern_app_sink* sink, const lantern_app_entry* app)
+{
+    if (sink == nullptr || app == nullptr)
+        return LANTERN_ERROR_USAGE;
+    const lantern_app_entry given = copy_struct(app);
+    const std::string_view id     = text(given.id);
+    if (id.empty() || text(given.platform).empty() || !is_file_name(text(given.file_name))
+        || given.requires_count > max_requires || given.include_count > max_includes
+        || (given.requires_count > 0 && given.requires_ == nullptr)
+        || (given.include_count > 0 && given.includes == nullptr))
+        return LANTERN_ERROR_USAGE;
+    const lantern::Allocator allocator = sink->out->get_allocator();
+    lantern::App out(allocator);
+    out.id.assign(id);
+    out.platform.assign(text(given.platform));
+    out.title_id.assign(text(given.title_id));
+    out.app_id.assign(text(given.app_id));
+    out.type.assign(text(given.type));
+    out.version_code = given.version_code;
+    out.version_name.assign(text(given.version_name));
+    out.name.assign(text(given.name));
+    out.size = given.size;
+    out.format.assign(text(given.format));
+    for (std::size_t i = 0; i < given.requires_count; ++i)
+        out.requires_.emplace_back(text(given.requires_[i]));
+    for (std::size_t i = 0; i < given.include_count; ++i)
+    {
+        out.includes.emplace_back();
+        out.includes.back().app_id       = text(given.includes[i].app_id);
+        out.includes.back().version_code = given.includes[i].version_code;
+    }
+    out.sha256 = digest_of(given.sha256);
+    out.added.assign(text(given.added));
+    out.file.assign(sink->base);
+    out.file.append("/v1/files/");
+    out.file.append(text(given.file_name));
+    if (given.has_installed_size)
+        out.installed_size = given.installed_size;
+    sink->out->push_back(std::move(out));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_file_sink_set(
+    lantern_file_sink* sink, const lantern_file_info* info, const lantern_file_reader_callbacks* reader)
+{
+    if (sink == nullptr || info == nullptr || reader == nullptr)
+        return LANTERN_ERROR_USAGE;
+    const lantern_file_info given                = copy_struct(info);
+    const lantern_file_reader_callbacks callback = copy_struct(reader);
+    if (callback.read == nullptr)
+        return LANTERN_ERROR_USAGE;
+    const lantern::Allocator allocator(sink->resource);
+    lantern::LibraryFile file(allocator);
+    file.size   = given.size;
+    file.sha256 = digest_of(given.sha256);
+    if (given.content_type != nullptr && given.content_type[0] != '\0')
+        file.content_type.assign(given.content_type);
+    // From here the reader is the server's: its `release` is called once it is dropped
+    file.reader = std::allocate_shared<CallbackFileReader>(
+        std::pmr::polymorphic_allocator<CallbackFileReader>(sink->resource), sink->resource, callback);
+    sink->out->emplace(std::move(file));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_library_create(const lantern_library_callbacks* callbacks,
+    const lantern_allocator* allocator, lantern_library** out, lantern_error* error)
+{
+    return make_callbacks(
+        callbacks, allocator,
+        [](const lantern_library_callbacks& c) {
+            return c.platforms != nullptr && c.apps != nullptr && c.file != nullptr;
+        },
+        out, error);
+}
+
+LANTERN_API void lantern_library_free(lantern_library* library)
+{
+    unbox(library);
+}
+
+LANTERN_API lantern_status lantern_server_create(const lantern_server_options* options,
+    lantern_library* library, lantern_random* random, lantern_clock* clock,
+    const lantern_allocator* allocator, lantern_server** out, lantern_error* error)
+{
+    if (out == nullptr)
+        return usage(error, "out is NULL");
+    *out = nullptr;
+    if (options == nullptr || library == nullptr || random == nullptr || clock == nullptr)
+        return usage(error, "options, library, random and clock are required");
+    const lantern_server_options given = copy_struct(options);
+    if (given.cors_origin_count > 0 && given.cors_origins == nullptr)
+        return usage(error, "cors_origins is NULL");
+    const ScopedResource resource(allocator);
+    if (!resource)
+        return usage(error, "an allocator without its functions");
+
+    std::string_view base = given.base != nullptr && given.base[0] != '\0' ? text(given.base) : default_base;
+    while (base.size() > 1 && base.ends_with('/'))
+        base.remove_suffix(1);
+    // A library hands out paths under one base: it serves one server
+    if (library->attached && library->base != base)
+        return usage(error, "the library already serves a server of another base");
+
+    lantern::Vector<std::string_view> origins { lantern::Allocator(resource.get()) };
+    origins.reserve(given.cors_origin_count);
+    for (std::size_t i = 0; i < given.cors_origin_count; ++i)
+        origins.push_back(text(given.cors_origins[i]));
+
+    lantern::ServerOptions made;
+    made.uid          = text(given.uid);
+    made.name         = text(given.name);
+    made.base         = base;
+    made.cors_origins = origins;
+    if (given.scheme != nullptr && given.scheme[0] != '\0')
+        made.scheme = text(given.scheme);
+    made.hsts = given.hsts;
+    if (given.hsts_max_age != 0)
+        made.hsts_max_age = given.hsts_max_age;
+    made.compression = !given.no_compression;
+    if (given.compression_min != 0)
+        made.compression_min = given.compression_min;
+    if (given.page_limit != 0)
+        made.page_limit = given.page_limit;
+    if (given.default_page_size != 0)
+        made.default_page_size = given.default_page_size;
+    if (given.cursor_lifetime != 0)
+        made.cursor_lifetime = given.cursor_lifetime;
+    made.software_name    = text(given.software_name);
+    made.software_version = text(given.software_version);
+    made.motd             = text(given.motd);
+
+    const lantern::Allocator memory(resource.get());
+    library->base.assign(base);
+    auto server = lantern::Server::create(*library, made, *random, *clock, memory);
+    if (!server)
+        return fail(error, server.error());
+    library->attached = true;
+    *out              = box_new<lantern_server>(resource.get(), resource.get(), std::move(*server));
+    return ok(error);
+}
+
+LANTERN_API void lantern_server_free(lantern_server* server)
+{
+    unbox(server);
+}
+
+LANTERN_API lantern_str lantern_server_base(const lantern_server* server)
+{
+    if (server == nullptr)
+        return empty_str();
+    const std::string_view base = server->server.base();
+    return { base.data(), base.size() };
+}
+
+LANTERN_API lantern_status lantern_server_handle(const lantern_server* server,
+    const lantern_server_request* request, lantern_server_response** out, lantern_error* error)
+{
+    if (out == nullptr)
+        return usage(error, "out is NULL");
+    *out = nullptr;
+    if (server == nullptr || request == nullptr)
+        return usage(error, "server and request are required");
+    const lantern_server_request given = copy_struct(request);
+    const auto view_of                 = [](lantern_str value) {
+        return value.data == nullptr ? std::string_view() : std::string_view(value.data, value.size);
+    };
+    if (given.header_count > 0 && given.headers == nullptr)
+        return usage(error, "headers is NULL");
+    if (given.body_size > 0 && given.body == nullptr)
+        return usage(error, "body is NULL");
+
+    Resource* memory                   = server->resource.get();
+    const lantern::Allocator allocator = lantern::Allocator(memory);
+    const std::string_view method      = view_of(given.method);
+    const std::string_view target      = view_of(given.target);
+    if (method.empty())
+        return usage(error, "method is empty");
+
+    lantern::Vector<lantern::Header> headers(allocator);
+    headers.reserve(given.header_count);
+    for (std::size_t i = 0; i < given.header_count; ++i)
+        headers.push_back({ view_of(given.headers[i].name), view_of(given.headers[i].value) });
+
+    lantern::ServerResponse response(allocator);
+    auto parsed = lantern::parse_target(target, allocator);
+    if (!parsed)
+    {
+        response = lantern::problem_response(400, lantern::Code::bad_request,
+            "The request target is not a path this server can read.", allocator);
+    }
+    else
+    {
+        lantern::Vector<lantern::QueryParam> query(allocator);
+        query.reserve(parsed->query.size());
+        for (const auto& [name, value] : parsed->query)
+            query.push_back({ name, value });
+        lantern::ServerRequest handed;
+        handed.method  = method;
+        handed.path    = parsed->path;
+        handed.query   = query;
+        handed.headers = headers;
+        handed.body
+            = std::span<const std::byte>(reinterpret_cast<const std::byte*>(given.body), given.body_size);
+        handed.scheme = view_of(given.scheme);
+        handed.target = target;
+        handed.remote = view_of(given.remote);
+        response      = server->server.handle(handed);
+    }
+    *out = box_new<lantern_server_response>(memory, memory, std::move(response));
+    return ok(error);
+}
+
+LANTERN_API void lantern_server_response_free(lantern_server_response* response)
+{
+    unbox(response);
+}
+
+LANTERN_API uint16_t lantern_server_response_status(const lantern_server_response* response)
+{
+    return response == nullptr ? uint16_t { 0 } : response->response.status;
+}
+
+LANTERN_API size_t lantern_server_response_header_count(const lantern_server_response* response)
+{
+    return response == nullptr ? 0 : response->response.headers.entries().size();
+}
+
+LANTERN_API lantern_header lantern_server_response_header(
+    const lantern_server_response* response, size_t index)
+{
+    if (response == nullptr || index >= response->response.headers.entries().size())
+        return { empty_str(), empty_str() };
+    const auto& entry = response->response.headers.entries()[index];
+    return { view(entry.first), view(entry.second) };
+}
+
+LANTERN_API lantern_str lantern_server_response_body(const lantern_server_response* response)
+{
+    return response == nullptr ? empty_str() : view(response->response.body);
+}
+
+LANTERN_API bool lantern_server_response_file(const lantern_server_response* response, uint64_t* length)
+{
+    if (response == nullptr || !response->response.file)
+        return false;
+    if (length != nullptr)
+        *length = response->response.file->length;
+    return true;
+}
+
+LANTERN_API lantern_status lantern_server_response_read_file(lantern_server_response* response,
+    uint64_t position, uint8_t* out, size_t size, size_t* read, lantern_error* error)
+{
+    if (read == nullptr)
+        return usage(error, "read is NULL");
+    *read = 0;
+    if (response == nullptr || (out == nullptr && size > 0))
+        return usage(error, "response and out are required");
+    if (!response->response.file)
+        return usage(error, "the answer has no file");
+    const lantern::ServerFile& file = *response->response.file;
+    if (position >= file.length || size == 0)
+        return ok(error);
+    const std::size_t wanted
+        = static_cast<std::size_t>(std::min<std::uint64_t>(size, file.length - position));
+    auto got = file.reader->read(
+        file.offset + position, std::span<std::byte>(reinterpret_cast<std::byte*>(out), wanted));
+    if (!got)
+        return fail(error, got.error());
+    *read = *got;
+    return ok(error);
+}
+
+LANTERN_API const char* lantern_server_status_text(uint16_t status)
+{
+    // The core's phrases are static text, NUL-terminated
+    return lantern::status_text(status).data();
+}

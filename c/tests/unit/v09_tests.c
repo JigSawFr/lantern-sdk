@@ -97,7 +97,7 @@ static void install_decisions_of_the_vectors(void)
 
 static void decisions_of_nothing(void)
 {
-    CHECK(LANTERN_C_API_VERSION == 7);
+    CHECK(LANTERN_C_API_VERSION >= 7);
     lantern_install_decision* decision = (lantern_install_decision*)&decision;
     lantern_error error                = LANTERN_INIT(lantern_error);
     CHECK_STATUS(lantern_app_install_decision(NULL, NULL, 0, NULL, 0, NULL, 0, NULL, &decision, &error),

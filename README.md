@@ -137,12 +137,12 @@ FastAPI is `lantern.server.fastapi.include(app, lantern_app)`; in Node, `Lantern
 
 ## 🧩 Families by language
 
-Each family of the specification (SPEC.md § 4.2), read as a client and served (client / server): ✓ yes, – no, ◐ part of it. C++ has a peer's side (`PeerGate`, § 19.4) and a server core, whose conformance runs (ctest's `conformance`, four runs of the specification's suite against the demo server) show every family; the C API wraps the C++ client and has no server. Go's server offers the families of its demo (the library with its apps) and Rust's (feature `server`) offers its `library` family: both are built a slice at a time ([`go/`](go/README.md), [`rust/`](rust/README.md)). CI checks the rows against the Python, TypeScript, Go and Rust libraries' families and against what their demo servers offer, against the checks the C++ conformance runs must pass, and the Rust and Go clients against the calls that read each family and the tests that call them ([`tools/check_matrix.py`](tools/check_matrix.py)); a server marked ✓ is one whose conformance suite runs in CI, a client marked ✓ one whose calls are all tested.
+Each family of the specification (SPEC.md § 4.2), read as a client and served (client / server): ✓ yes, – no, ◐ part of it. C++ has a peer's side (`PeerGate`, § 19.4) and a server core, whose conformance runs (ctest's `conformance`, four runs of the specification's suite against the demo server) show every family; the C API wraps the C++ client, and its server (`lantern_server_*`, a library of callbacks over the C++ server core) is built a slice at a time too: for now it offers `library` ([`c/`](c/README.md)). Go's server offers the families of its demo (the library with its apps) and Rust's (feature `server`) offers its `library` family: both are built a slice at a time ([`go/`](go/README.md), [`rust/`](rust/README.md)). CI checks the rows against the Python, TypeScript, Go and Rust libraries' families and against what their demo servers offer, against the checks the C++ and C conformance runs must pass, and the Rust and Go clients against the calls that read each family and the tests that call them ([`tools/check_matrix.py`](tools/check_matrix.py)); a server marked ✓ is one whose conformance suite runs in CI, a client marked ✓ one whose calls are all tested.
 
 <!-- families:start -->
 | Family | C++ | C | Python | TypeScript | Go | Rust |
 |---|---|---|---|---|---|---|
-| `library` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
+| `library` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
 | `titles` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / – |
 | `changes` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / – |
 | `sections` | ✓ / ✓ | ✓ / – | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / – |

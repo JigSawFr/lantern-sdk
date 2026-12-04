@@ -107,6 +107,7 @@ set(LANTERN_C_SOURCES
     src/homebrew.cpp
     src/peers.cpp
     src/saves.cpp
+    src/server.cpp
     src/state.cpp
     src/static_library.cpp
     src/sync.cpp
@@ -216,6 +217,16 @@ if (LANTERN_C_BUILD_EXAMPLES)
     # Plain fopen, as README.md shows it; Microsoft's CRT calls it unsafe
     target_compile_definitions(lantern_c_read_library PRIVATE $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>)
     lantern_c_warnings(lantern_c_read_library)
+endif ()
+
+# The server's demo, for the conformance run (tests/conformance/run_conformance.py): plain POSIX sockets
+if (LANTERN_C_BUILD_EXAMPLES AND UNIX)
+    find_package(Threads REQUIRED)
+    add_executable(lantern_c_demo_server examples/demo_server.c)
+    set_target_properties(lantern_c_demo_server PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
+        LINKER_LANGUAGE CXX)
+    target_link_libraries(lantern_c_demo_server PRIVATE Lantern::c_static Threads::Threads)
+    lantern_c_warnings(lantern_c_demo_server)
 endif ()
 
 # Tests -------------------------------------------------------------------

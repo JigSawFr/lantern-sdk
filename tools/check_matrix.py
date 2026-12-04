@@ -14,7 +14,9 @@ it ("client / server": ✓ yes, – no, ◐ part of it). What can be shown is:
   (cpp/tests/integration/run_conformance.py, which `ctest` runs against the C++ demo server);
 - the Rust and Go clients show ✓ for a family whose calls exist and are called by the library's own tests, ◐ when
   only some are, – when none is (their calls are listed in CLIENTS below);
-- no other server claims ✓: it would have no conformance run to show it, and the C API has no server.
+- the C API's server shows ✓ for exactly the families whose checks the run of ctest's `c_conformance` must pass
+  (c/tests/conformance/run_conformance.py, against the C demo server);
+- no other server claims ✓: it would have no conformance run to show it.
 
   tools/check_matrix.py        (from the repository's root; needs uv, node, go and cargo)
 """
@@ -138,6 +140,19 @@ def cpp_conformed() -> set[str]:
     return {family for family, check in CPP_CONFORMANCE.items() if check in everywhere}
 
 
+def c_conformed() -> set[str]:
+    """The families whose check the C API's conformance run must pass, once ctest has the run."""
+    cmake = (ROOT / "c/tests/CMakeLists.txt").read_text(encoding="utf-8")
+    if "add_test(NAME c_conformance" not in cmake:
+        sys.exit("c/tests/CMakeLists.txt no longer adds ctest's `c_conformance`: the C server has no run to show")
+    path = ROOT / "c/tests/conformance/run_conformance.py"
+    spec = importlib.util.spec_from_file_location("c_run_conformance", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return {family for family, check in CPP_CONFORMANCE.items() if check in set(module.REQUIRED)}
+
+
 def table() -> list[tuple[str, dict[str, str]]]:
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     found = re.search(r"<!-- families:start -->(.*?)<!-- families:end -->", text, re.S)
@@ -176,6 +191,7 @@ def main() -> None:
         problems.append(f"Python's families {python['families']} are not Rust's {rust['families']}")
     clients = {library: client_support(library) for library in CLIENTS}
     conformed = cpp_conformed()
+    c_conformed_families = c_conformed()
     served = {
         "Python": set(python["server"]),
         "TypeScript": set(typescript["server"]),
@@ -195,8 +211,9 @@ def main() -> None:
                 if server != want:
                     problems.append(f"{name} / C++: the table says '{server}', the conformance runs say '{want}'")
             elif library == "C":
-                if server != "–":
-                    problems.append(f"{name} / C: the C API has no server, the table says '{server}'")
+                want = "✓" if name in c_conformed_families else "–"
+                if server != want:
+                    problems.append(f"{name} / C: the table says '{server}', the C conformance run says '{want}'")
             elif library in CHECKED:
                 if (server == "✓") != (name in served[library]):
                     problems.append(f"{name} / {library}: the table says '{server}', the demo server {'offers' if name in served[library] else 'does not offer'} it")
@@ -204,7 +221,7 @@ def main() -> None:
                 problems.append(f"{name} / {library}: a server marked '{server}' needs a conformance run in CI, and this check knows none for it")
     if problems:
         sys.exit("README.md's table of families:\n  " + "\n  ".join(problems))
-    print(f"the table of {len(rows)} families agrees with the servers of Python, TypeScript, Go, Rust and C++, and the clients of Rust and Go")
+    print(f"the table of {len(rows)} families agrees with the servers of Python, TypeScript, Go, Rust, C++ and C, and the clients of Rust and Go")
 
 
 if __name__ == "__main__":
