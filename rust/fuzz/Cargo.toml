@@ -43,3 +43,10 @@ path = "fuzz_targets/events.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "peers"
+path = "fuzz_targets/peers.rs"
+test = false
+doc = false
+bench = false
