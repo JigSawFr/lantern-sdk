@@ -64,6 +64,7 @@ use crate::generated::models::{
 };
 use crate::homebrew::caseless_key;
 use crate::limits::{NAME, PAGE_ITEMS, clip, load_json};
+use crate::missing::missing;
 use crate::transport::Headers;
 use crate::variants::{FORMAT_WORD, REQUIRES_TOKEN, WORDS_MAX};
 use crate::vocabulary::{CORE_ID, FAMILIES, WORD, is_platform};
@@ -77,7 +78,6 @@ mod families;
 mod files;
 mod library;
 pub mod mdns;
-mod missing;
 mod paging;
 mod pairing;
 mod problem;
@@ -92,7 +92,6 @@ pub use discovery::Discovery;
 pub use library::{
     CheatDraft, File, Journal, Library, MemoryLibrary, Source, file_path, media_path,
 };
-pub use missing::missing;
 pub use pairing::PendingPairing;
 pub use problem::{LibraryError, PROBLEM_LANGUAGE, Problem};
 
