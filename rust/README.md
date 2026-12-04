@@ -173,7 +173,7 @@ README says what is there.
   serve or to nest, files read in blocks on tokio's blocking threads.
   `examples/demo.rs` serves a fictional library; the specification's
   conformance suite runs against it in CI, in the tests and as a program
-  (`tests/server_conformance.rs`, `Lantern Core`).
+  (`tests/server_conformance.rs`, `Lantern Core +titles +homebrew +cheats`).
   - **Without `Options::auth`**, the library is served to everyone and a token
     is a 401, as before.
   - **With it** (`Auth`: the `Accounts` and `Tokens` the application keeps,
