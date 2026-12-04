@@ -23,7 +23,7 @@ namespace lantern
 namespace
 {
 
-constexpr std::size_t file_buffer = 64U * 1024U;
+constexpr std::size_t file_buffer = std::size_t { 64 } * std::size_t { 1024 };
 constexpr std::size_t index_limit
     = std::size_t { 32 } * std::size_t { 1024 } * std::size_t { 1024 }; // § 13: a JSON document
 constexpr std::size_t max_segment  = 128;
