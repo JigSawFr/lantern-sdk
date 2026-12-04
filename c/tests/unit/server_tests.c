@@ -14,7 +14,7 @@
 
 #define PACKAGE "0123456789abcdef"
 #define PACKAGE_SIZE 16
-static const char package_bytes[PACKAGE_SIZE] = PACKAGE;
+static const char package_bytes[PACKAGE_SIZE + 1] = PACKAGE;
 #define BASE "/api/lantern"
 
 /* What the test library counts and may be told to do */
