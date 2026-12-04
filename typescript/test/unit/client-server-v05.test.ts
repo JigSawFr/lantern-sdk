@@ -476,12 +476,13 @@ describe("a static library written from the demo (SPEC.md § 21)", () => {
         res.end(wellKnown);
         return;
       }
-      try {
-        res.end(readFileSync(join(out, path.replace(/^\/shelf\//, ""))));
-      } catch {
-        res.statusCode = 404;
-        res.end();
+      // Only the one file the address leads to: never a path made of the request's
+      if (path === "/shelf/lantern.json") {
+        res.end(readFileSync(join(out, "lantern.json")));
+        return;
       }
+      res.statusCode = 404;
+      res.end();
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
