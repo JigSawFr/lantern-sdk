@@ -34,6 +34,7 @@ if (LANTERN_BUILD_TESTS)
     add_executable(lantern_unit_tests
         unit/main.cpp
         unit/client_tests.cpp
+        unit/coding_tests.cpp
         unit/crypto_tests.cpp
         unit/deflate_tests.cpp
         unit/dnssd_tests.cpp
@@ -64,6 +65,19 @@ if (LANTERN_BUILD_TESTS)
     target_link_libraries(lantern_unit_tests PRIVATE Lantern::lantern lantern_doctest)
     target_compile_definitions(lantern_unit_tests PRIVATE LANTERN_SPEC_DIR="${LANTERN_SPEC_DIR}"
         $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>)
+    # The decoders that check what the server's zstd and br write (LanternCompression.cmake)
+    if (LANTERN_HAS_ZSTD)
+        target_include_directories(lantern_unit_tests PRIVATE ${LANTERN_ZSTD_INCLUDE_DIR})
+        target_link_libraries(lantern_unit_tests PRIVATE ${LANTERN_ZSTD_LIBRARY})
+        target_compile_definitions(lantern_unit_tests PRIVATE LANTERN_HAS_ZSTD)
+    endif ()
+    if (LANTERN_HAS_BROTLI)
+        find_library(LANTERN_BROTLI_DEC_LIBRARY brotlidec REQUIRED)
+        target_include_directories(lantern_unit_tests PRIVATE ${LANTERN_BROTLI_INCLUDE_DIR})
+        target_link_libraries(lantern_unit_tests PRIVATE ${LANTERN_BROTLI_DEC_LIBRARY}
+            ${LANTERN_BROTLI_COMMON_LIBRARY})
+        target_compile_definitions(lantern_unit_tests PRIVATE LANTERN_HAS_BROTLI)
+    endif ()
     lantern_warnings(lantern_unit_tests)
     if (LANTERN_NO_EXCEPTIONS)
         lantern_no_exceptions(lantern_unit_tests)
