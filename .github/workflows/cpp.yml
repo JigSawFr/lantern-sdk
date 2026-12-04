@@ -64,6 +64,9 @@ jobs:
       # The committed types are those the pinned specification's schemas give
       - name: gen_types.py --check
         run: python3 cpp/tools/gen_types.py --check
+      # The Unicode tables are Python's unicodedata: compared when this Python has the table's Unicode version
+      - name: gen_unicode.py --check
+        run: python3 cpp/tools/gen_unicode.py --check
 
   # GCC 16, the newest release (Ubuntu 26.04 only has a snapshot of it from
   # before), from GCC's official image on Debian 13: the hardened dev

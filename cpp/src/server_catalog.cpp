@@ -137,6 +137,11 @@ bool title_before(const Title* a, const Title* b) noexcept
 
 } // namespace
 
+void write_title_document_members(json::Writer& w, const Title& title)
+{
+    write_title_members(w, title);
+}
+
 void write_image_object(json::Writer& w, const Image& image)
 {
     w.begin_object();
