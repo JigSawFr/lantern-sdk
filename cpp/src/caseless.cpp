@@ -119,7 +119,7 @@ std::uint8_t combining_class(char32_t cp) noexcept
 {
     if (cp < 0x300)
         return 0;
-    const auto* table = detail::combining_classes;
+    const auto* table = &detail::combining_classes[0];
     const auto* end   = table + detail::combining_class_count;
     const auto* it    = std::lower_bound(
         table, end, cp, [](const detail::CombiningRange& r, char32_t c) { return r.last < c; });
@@ -141,8 +141,8 @@ void decompose(const Points& in, Points& out)
                 out.push_back(t_base + t);
         }
         else if (const UnicodeMapping* found
-            = cp < 0xC0 ? nullptr : find(detail::decompositions, detail::decomposition_count, cp))
-            out.append(detail::decomposition_pool + found->first, found->count);
+            = cp < 0xC0 ? nullptr : find(&detail::decompositions[0], detail::decomposition_count, cp))
+            out.append(&detail::decomposition_pool[0] + found->first, found->count);
         else
             out.push_back(cp);
     }
@@ -170,8 +170,8 @@ void fold_case(const Points& in, Points& out)
     out.reserve(in.size());
     for (const char32_t cp : in)
     {
-        if (const UnicodeMapping* found = find(detail::case_foldings, detail::case_folding_count, cp))
-            out.append(detail::case_folding_pool + found->first, found->count);
+        if (const UnicodeMapping* found = find(&detail::case_foldings[0], detail::case_folding_count, cp))
+            out.append(&detail::case_folding_pool[0] + found->first, found->count);
         else
             out.push_back(cp);
     }

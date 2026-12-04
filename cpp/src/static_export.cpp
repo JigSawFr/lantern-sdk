@@ -23,8 +23,9 @@ namespace lantern
 namespace
 {
 
-constexpr std::size_t file_buffer  = 64U * 1024U;
-constexpr std::size_t index_limit  = std::size_t { 32 } * 1024 * 1024; // § 13: a JSON document
+constexpr std::size_t file_buffer = 64U * 1024U;
+constexpr std::size_t index_limit
+    = std::size_t { 32 } * std::size_t { 1024 } * std::size_t { 1024 }; // § 13: a JSON document
 constexpr std::size_t max_segment  = 128;
 constexpr std::size_t max_page     = 1000;
 constexpr std::string_view v1_root = "v1/";
@@ -119,7 +120,7 @@ class Exporter
     Result<StaticExportSummary> run();
 
   private:
-    Result<void> check_options() const;
+    [[nodiscard]] Result<void> check_options() const;
     Result<void> read_previous();
     Result<void> collect();
     Result<void> build_platform(std::string_view platform);
@@ -129,7 +130,12 @@ class Exporter
     Result<String> read_all(FileReader& reader, std::uint64_t size, std::size_t limit);
     void pages(std::string_view family, std::string_view platform, std::string_view member,
         const Vector<String>& items, bool with_total, bool with_unknown);
-    String hello() const;
+    [[nodiscard]] String hello() const;
+    void abandon()
+    {
+        const auto ended = sink_.end(false);
+        static_cast<void>(ended);
+    }
     Result<void> put(std::string_view path, std::string_view bytes);
     Result<void> copy(std::string_view path, const LibraryFile& file, std::uint64_t size, const Digest& sha);
     Result<void> write_all(StaticExportSummary& summary);
@@ -665,7 +671,7 @@ Result<void> Exporter::put(std::string_view path, std::string_view bytes)
         return ok;
     if (auto ok = sink_.append(bytes_of(bytes)); !ok)
     {
-        (void)sink_.end(false);
+        abandon();
         return ok;
     }
     return sink_.end(true);
@@ -688,21 +694,21 @@ Result<void> Exporter::copy(
         auto got        = file.reader->read(offset, std::span(buffer.data(), want));
         if (!got || *got == 0)
         {
-            (void)sink_.end(false);
+            abandon();
             return got ? fail(Category::integrity, "a file of the library is shorter than its size")
                        : std::unexpected(got.error());
         }
         hash.update(std::span<const std::byte>(buffer.data(), *got));
         if (auto ok = sink_.append(std::span<const std::byte>(buffer.data(), *got)); !ok)
         {
-            (void)sink_.end(false);
+            abandon();
             return ok;
         }
         offset += *got;
     }
     if (!same_digest(hash.finish(), sha))
     {
-        (void)sink_.end(false);
+        abandon();
         return fail(Category::integrity, "a file of the library is not the file of its SHA-256 once copied");
     }
     return sink_.end(true);
