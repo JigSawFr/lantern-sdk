@@ -4,6 +4,20 @@ export const PLATFORM_HEADER = "Lantern-Platform";
 export const JSON_TYPE = "application/json";
 export const PROBLEM_JSON = "application/problem+json";
 
+/**
+ * An address with a zone, `http://[fe80::1%25eth0]:8080/` (RFC 6874; `%eth0` unescaped is read too), cut in two:
+ * the URL without it, which `URL` reads, and the zone. A WHATWG URL has no zone, so a transport that can
+ * connect to a link-local address (`Transport.useZone`) is told it apart. A text with no zone comes back as it
+ * is; a zone of other characters than letters, digits and `._~-` is a TypeError.
+ */
+export function splitZone(url: string): { url: string; zone?: string } {
+  const found = /^([a-z][a-z0-9+.-]*:\/\/(?:[^/?#@[\]]*@)?\[[0-9a-fA-F:.]+)%(?:25)?([^\]]*)\]/i.exec(url);
+  if (found === null) return { url };
+  const zone = found[2] ?? "";
+  if (!/^[A-Za-z0-9._~-]{1,64}$/.test(zone)) throw new TypeError(`${zone.slice(0, 40)} is not an interface's zone`);
+  return { url: `${found[1]}]${url.slice(found[0].length)}`, zone };
+}
+
 /** An origin: scheme, host (lower case, IPv6 in brackets) and port, made explicit. */
 export interface Origin {
   scheme: "http" | "https";
