@@ -272,10 +272,10 @@ static lantern_status library_file(
 
 /* A 1 by 1 PNG: the demo's icons, which are no game's */
 static const uint8_t pixel_png[67] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
-    0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
-    0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60,
-    0x82 };
+    0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00,
+    0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01,
+    0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+    0xAE, 0x42, 0x60, 0x82 };
 
 /* The icon's name under <base>/v1/media/: the PNG's SHA-256 in hex, then .png */
 static void icon_name(char out[70])
@@ -305,7 +305,8 @@ static lantern_status icon_read(
     return LANTERN_OK;
 }
 
-static lantern_status library_media(void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error)
+static lantern_status library_media(
+    void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error)
 {
     (void)user;
     (void)error;
@@ -324,7 +325,8 @@ static lantern_status library_media(void* user, lantern_str name, lantern_file_s
 
 /* Four titles: the first with all its sheet (an icon of the server's, a banner and a video elsewhere),
  * the others sparser */
-static lantern_status library_titles(void* user, lantern_str languages, lantern_title_sink* sink, lantern_error* error)
+static lantern_status library_titles(
+    void* user, lantern_str languages, lantern_title_sink* sink, lantern_error* error)
 {
     (void)user;
     (void)languages;
@@ -333,19 +335,19 @@ static lantern_status library_titles(void* user, lantern_str languages, lantern_
     char name[70];
     icon_name(name);
     snprintf(url, sizeof(url), "%s/v1/media/%s", DEMO_BASE, name);
-    lantern_image_entry icon = LANTERN_INIT(lantern_image_entry);
-    icon.url                 = url;
-    icon.has_width           = true;
-    icon.width               = 1;
-    icon.has_height          = true;
-    icon.height              = 1;
-    lantern_image_entry banner = LANTERN_INIT(lantern_image_entry);
-    banner.url                 = "https://images.example.org/lumen-drift-banner.jpg";
-    banner.has_external        = true;
-    banner.external            = true;
-    const char* const genres[]    = { "adventure", "puzzle" };
-    const char* const tags[]      = { "co-op", "space" };
-    const char* const languages_[] = { "en", "fr" };
+    lantern_image_entry icon             = LANTERN_INIT(lantern_image_entry);
+    icon.url                             = url;
+    icon.has_width                       = true;
+    icon.width                           = 1;
+    icon.has_height                      = true;
+    icon.height                          = 1;
+    lantern_image_entry banner           = LANTERN_INIT(lantern_image_entry);
+    banner.url                           = "https://images.example.org/lumen-drift-banner.jpg";
+    banner.has_external                  = true;
+    banner.external                      = true;
+    const char* const genres[]           = { "adventure", "puzzle" };
+    const char* const tags[]             = { "co-op", "space" };
+    const char* const languages_[]       = { "en", "fr" };
     const lantern_rating_entry ratings[] = { { "PEGI", "7" } };
 
     lantern_title_entry lumen = LANTERN_INIT(lantern_title_entry);
@@ -383,16 +385,16 @@ static lantern_status library_titles(void* user, lantern_str languages, lantern_
     if (status != LANTERN_OK)
         return status;
 
-    const char* const platformer[]   = { "platformer" };
-    lantern_title_entry moth         = LANTERN_INIT(lantern_title_entry);
-    moth.platform                    = "switch";
-    moth.title_id                    = "0100CD3400020000";
-    moth.language                    = "en";
-    moth.name                        = "Copper Moth";
-    moth.release                     = "2026-02-14";
-    moth.genres                      = platformer;
-    moth.genre_count                 = 1;
-    moth.summary                     = "A moth of copper looks for the moon.";
+    const char* const platformer[] = { "platformer" };
+    lantern_title_entry moth       = LANTERN_INIT(lantern_title_entry);
+    moth.platform                  = "switch";
+    moth.title_id                  = "0100CD3400020000";
+    moth.language                  = "en";
+    moth.name                      = "Copper Moth";
+    moth.release                   = "2026-02-14";
+    moth.genres                    = platformer;
+    moth.genre_count               = 1;
+    moth.summary                   = "A moth of copper looks for the moon.";
     if ((status = lantern_title_sink_add(sink, &moth)) != LANTERN_OK)
         return status;
 

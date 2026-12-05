@@ -59,7 +59,8 @@ static void remember(catalog_state* state, lantern_str languages)
     state->last_languages[size] = '\0';
 }
 
-static lantern_status titles(void* user, lantern_str languages, lantern_title_sink* sink, lantern_error* error)
+static lantern_status titles(
+    void* user, lantern_str languages, lantern_title_sink* sink, lantern_error* error)
 {
     catalog_state* state = user;
     ++state->titles_calls;
@@ -69,34 +70,34 @@ static lantern_status titles(void* user, lantern_str languages, lantern_title_si
         lantern_error_set(error, state->titles_status, "the catalog is down");
         return state->titles_status;
     }
-    const char* const genres[] = { "adventure", "puzzle" };
+    const char* const genres[]           = { "adventure", "puzzle" };
     const lantern_rating_entry ratings[] = { { "ESRB", "E" } };
-    lantern_image_entry icon = LANTERN_INIT(lantern_image_entry);
-    icon.url                 = BASE "/v1/media/icon.png";
-    icon.has_width           = true;
-    icon.width               = 1;
-    icon.has_external        = true;
-    icon.external            = false;
-    lantern_title_entry entry = LANTERN_INIT(lantern_title_entry);
-    entry.platform            = "switch";
-    entry.title_id            = "0100AB1200010000";
-    entry.language            = "fr";
-    entry.name                = state->bad_title ? "" : "Contes de Frostline";
-    entry.publisher           = "Northwind Toys";
-    entry.genres              = genres;
-    entry.genre_count         = 2;
-    entry.has_players         = true;
-    entry.has_players_min     = true;
-    entry.players_min         = 1;
-    entry.has_players_max     = true;
-    entry.players_max         = 4;
-    entry.ratings             = ratings;
-    entry.rating_count        = 1;
-    entry.summary             = "Un conte d'hiver.";
-    entry.icon                = &icon;
-    entry.video_url           = "https://video.example.org/frostline";
-    entry.video_external      = true;
-    state->entry_status       = lantern_title_sink_add(sink, &entry);
+    lantern_image_entry icon             = LANTERN_INIT(lantern_image_entry);
+    icon.url                             = BASE "/v1/media/icon.png";
+    icon.has_width                       = true;
+    icon.width                           = 1;
+    icon.has_external                    = true;
+    icon.external                        = false;
+    lantern_title_entry entry            = LANTERN_INIT(lantern_title_entry);
+    entry.platform                       = "switch";
+    entry.title_id                       = "0100AB1200010000";
+    entry.language                       = "fr";
+    entry.name                           = state->bad_title ? "" : "Contes de Frostline";
+    entry.publisher                      = "Northwind Toys";
+    entry.genres                         = genres;
+    entry.genre_count                    = 2;
+    entry.has_players                    = true;
+    entry.has_players_min                = true;
+    entry.players_min                    = 1;
+    entry.has_players_max                = true;
+    entry.players_max                    = 4;
+    entry.ratings                        = ratings;
+    entry.rating_count                   = 1;
+    entry.summary                        = "Un conte d'hiver.";
+    entry.icon                           = &icon;
+    entry.video_url                      = "https://video.example.org/frostline";
+    entry.video_external                 = true;
+    state->entry_status                  = lantern_title_sink_add(sink, &entry);
     return state->entry_status;
 }
 
@@ -137,7 +138,7 @@ static lantern_status sections(
     catalog_state* state = user;
     ++state->sections_calls;
     remember(state, languages);
-    const char* const apps[] = { "a_frostline" };
+    const char* const apps[]    = { "a_frostline" };
     lantern_section_entry entry = LANTERN_INIT(lantern_section_entry);
     entry.id                    = "winter";
     entry.title                 = "Hiver";
@@ -230,13 +231,14 @@ static void rig_close(rig* r)
     CHECK(r->counter.bytes == 0);
 }
 
-static lantern_status ask(const rig* r, const char* target, const char* language, lantern_server_response** out)
+static lantern_status ask(
+    const rig* r, const char* target, const char* language, lantern_server_response** out)
 {
     lantern_header header;
-    header.name.data  = "Accept-Language";
-    header.name.size  = strlen(header.name.data);
-    header.value.data = language;
-    header.value.size = language == NULL ? 0 : strlen(language);
+    header.name.data               = "Accept-Language";
+    header.name.size               = strlen(header.name.data);
+    header.value.data              = language;
+    header.value.size              = language == NULL ? 0 : strlen(language);
     lantern_server_request request = LANTERN_INIT(lantern_server_request);
     request.method.data            = "GET";
     request.method.size            = 3;
@@ -307,8 +309,8 @@ static void an_image_is_served_by_its_name(void)
     uint8_t got[sizeof(icon_bytes)] = { 0 };
     size_t size                     = 0;
     lantern_error error             = LANTERN_INIT(lantern_error);
-    CHECK_CALL(lantern_server_response_read_file(response, 0, got, sizeof(got), &size, &error), LANTERN_OK,
-        &error);
+    CHECK_CALL(
+        lantern_server_response_read_file(response, 0, got, sizeof(got), &size, &error), LANTERN_OK, &error);
     CHECK(size == sizeof(icon_bytes));
     CHECK(memcmp(got, icon_bytes, sizeof(icon_bytes)) == 0);
     lantern_server_response_free(response);

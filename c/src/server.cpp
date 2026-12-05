@@ -341,7 +341,8 @@ LANTERN_API lantern_status lantern_title_sink_add(lantern_title_sink* sink, cons
         return LANTERN_ERROR_USAGE;
     const lantern_title_entry given = copy_struct(title);
     if (text(given.platform).empty() || text(given.title_id).empty() || text(given.name).empty()
-        || (given.genre_count > 0 && given.genres == nullptr) || (given.tag_count > 0 && given.tags == nullptr)
+        || (given.genre_count > 0 && given.genres == nullptr)
+        || (given.tag_count > 0 && given.tags == nullptr)
         || (given.rating_count > 0 && given.ratings == nullptr)
         || (given.language_count > 0 && given.languages == nullptr)
         || (given.screenshot_count > 0 && given.screenshots == nullptr))
