@@ -3258,9 +3258,13 @@ typedef struct lantern_server_options
      * `hsts_max_age` in seconds, 15552000 (six months) or more; 0: a year. */
     bool hsts;
     uint32_t hsts_max_age;
-    /* JSON answers of `compression_min` bytes or more (0: 256) go out as gzip
-     * to a client whose Accept-Encoding allows it (§ 2.1), unless
-     * `no_compression`. */
+    /* JSON answers of `compression_min` bytes or more (0: 256) go out coded
+     * to a client whose Accept-Encoding allows it (§ 2.1): br, zstd or gzip,
+     * the one the client weighs highest (a tie: br, then zstd, then gzip).
+     * br and zstd are there when the library was built with libbrotli and
+     * libzstd, gzip always; the ETag carries the coding (`"…-gzip"`), and
+     * a body that does not shrink goes out plain. `no_compression`
+     * turns all of it off. */
     bool no_compression;
     uint32_t compression_min;
     /* The largest page, 1 to 1000 (0: 500), and the default one (0: 100). */

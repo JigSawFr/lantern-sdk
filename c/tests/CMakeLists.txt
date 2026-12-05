@@ -125,9 +125,19 @@ endif ()
 # The server of the C API (c/examples/demo_server.c) against the specification's conformance suite
 # (spec/conformance/run.py): Lantern Core, over a library of callbacks
 if (TARGET lantern_c_demo_server)
+    # With libzstd or libbrotli linked into the C++ core the demo must offer zstd or br (compression.json
+    # passes, no warning); without them it offers gzip, which the library writes itself
+    set(LANTERN_C_CONFORMANCE_COMPRESSED "")
+    if (TARGET lantern)
+        get_target_property(_lantern_definitions lantern COMPILE_DEFINITIONS)
+        if (_lantern_definitions MATCHES "LANTERN_HAS_ZSTD|LANTERN_HAS_BROTLI")
+            set(LANTERN_C_CONFORMANCE_COMPRESSED --compressed)
+        endif ()
+    endif ()
     add_test(NAME c_conformance
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/conformance/run_conformance.py
-            --demo $<TARGET_FILE:lantern_c_demo_server> --suite ${LANTERN_SPEC_DIR}/conformance/run.py)
+            --demo $<TARGET_FILE:lantern_c_demo_server> --suite ${LANTERN_SPEC_DIR}/conformance/run.py
+            ${LANTERN_C_CONFORMANCE_COMPRESSED})
     set_tests_properties(c_conformance PROPERTIES TIMEOUT 300)
 endif ()
 

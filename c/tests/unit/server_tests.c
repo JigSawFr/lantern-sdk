@@ -159,7 +159,7 @@ static lantern_server_options default_options(void)
     return options;
 }
 
-static bool rig_open(rig* r)
+static bool rig_open_with(rig* r, const lantern_server_options* given)
 {
     memset(r, 0, sizeof(*r));
     r->allocator                              = counting_allocator_make(&r->counter);
@@ -174,7 +174,7 @@ static bool rig_open(rig* r)
     callbacks.apps                            = apps;
     callbacks.file                            = file;
     callbacks.release                         = release_library;
-    const lantern_server_options options      = default_options();
+    const lantern_server_options options      = *given;
     return CHECK_CALL(lantern_random_create(&random_callbacks, &r->allocator, &r->random, &error), LANTERN_OK,
                &error)
         && CHECK_CALL(
@@ -184,6 +184,12 @@ static bool rig_open(rig* r)
         && CHECK_CALL(lantern_server_create(
                           &options, r->library, r->random, r->clock, &r->allocator, &r->server, &error),
             LANTERN_OK, &error);
+}
+
+static bool rig_open(rig* r)
+{
+    const lantern_server_options options = default_options();
+    return rig_open_with(r, &options);
 }
 
 static void rig_close(rig* r)
@@ -536,6 +542,129 @@ static void a_library_is_released_once(void)
     CHECK(r.state.library_released == 1);
 }
 
+/* The handshake of a server whose name repeats itself: JSON that gzip makes smaller */
+#define LONG_NAME                                                                                            \
+    "Frostline shelf Frostline shelf Frostline shelf Frostline shelf Frostline shelf Frostline shelf "       \
+    "Frostline shelf Frostline shelf Frostline shelf Frostline shelf Frostline shelf Frostline shelf"
+
+static lantern_status ask_encoded(const rig* r, const char* accept, lantern_server_response** out)
+{
+    const char* const headers[][2] = { { "Accept-Encoding", accept } };
+    return ask(
+        r, "GET", "/.well-known/lantern", accept == NULL ? NULL : headers, accept == NULL ? 0 : 1, out);
+}
+
+static bool etag_ends_with(const lantern_server_response* response, const char* tail)
+{
+    for (size_t i = 0; i < lantern_server_response_header_count(response); ++i)
+    {
+        const lantern_header header = lantern_server_response_header(response, i);
+        if (same_name(header.name, "ETag"))
+        {
+            const size_t length = strlen(tail);
+            return header.value.size >= length
+                && memcmp(header.value.data + header.value.size - length, tail, length) == 0;
+        }
+    }
+    return false;
+}
+
+static void json_goes_out_as_gzip_when_asked(void)
+{
+    lantern_server_options options = default_options();
+    options.name                   = LONG_NAME;
+    rig r;
+    REQUIRE(rig_open_with(&r, &options));
+
+    lantern_server_response* plain = NULL;
+    REQUIRE_STATUS(ask_encoded(&r, NULL, &plain), LANTERN_OK);
+    CHECK(!has_header(plain, "Content-Encoding", NULL));
+    CHECK(has_header(plain, "Vary", NULL));
+    CHECK(!etag_ends_with(plain, "-gzip\""));
+    const size_t plain_size = lantern_server_response_body(plain).size;
+    CHECK(plain_size >= 256);
+
+    lantern_server_response* packed = NULL;
+    REQUIRE_STATUS(ask_encoded(&r, "br;q=0, gzip", &packed), LANTERN_OK);
+    CHECK(lantern_server_response_status(packed) == 200);
+    CHECK(has_header(packed, "Content-Encoding", "gzip"));
+    CHECK(has_header(packed, "Content-Type", "application/json"));
+    /* § 2.1: the answer varies with Accept-Encoding, and the validator is the coded one's (L-2.1-3) */
+    bool varies = false;
+    for (size_t i = 0; i < lantern_server_response_header_count(packed); ++i)
+    {
+        const lantern_header header = lantern_server_response_header(packed, i);
+        if (same_name(header.name, "Vary") && strstr(header.value.data, "Accept-Encoding") != NULL)
+            varies = true;
+    }
+    CHECK(varies);
+    CHECK(etag_ends_with(packed, "-gzip\""));
+    const lantern_str body = lantern_server_response_body(packed);
+    CHECK(body.size > 18 && body.size < plain_size);
+    const unsigned char* bytes = (const unsigned char*)body.data;
+    CHECK(bytes[0] == 0x1f && bytes[1] == 0x8b && bytes[2] == 0x08); /* RFC 1952 header, deflate */
+    CHECK(!body_has(packed, "Frostline"));
+    lantern_server_response_free(packed);
+
+    /* The coded validator answers 304 to itself */
+    lantern_server_response* tagged = NULL;
+    REQUIRE_STATUS(ask_encoded(&r, "gzip", &tagged), LANTERN_OK);
+    char etag[96] = "";
+    for (size_t i = 0; i < lantern_server_response_header_count(tagged); ++i)
+    {
+        const lantern_header header = lantern_server_response_header(tagged, i);
+        if (same_name(header.name, "ETag") && header.value.size < sizeof(etag))
+        {
+            memcpy(etag, header.value.data, header.value.size);
+            etag[header.value.size] = '\0';
+        }
+    }
+    CHECK(etag[0] == '"');
+    lantern_server_response_free(tagged);
+    const char* const conditional[][2] = { { "Accept-Encoding", "gzip" }, { "If-None-Match", etag } };
+    lantern_server_response* again     = NULL;
+    REQUIRE_STATUS(ask(&r, "GET", "/.well-known/lantern", conditional, 2, &again), LANTERN_OK);
+    CHECK(lantern_server_response_status(again) == 304);
+    lantern_server_response_free(again);
+
+    /* Without gzip in the client's list, or refused with q=0, nothing is coded */
+    const char* const refusals[] = { "identity", "gzip;q=0", "deflate, compress" };
+    for (size_t i = 0; i < sizeof(refusals) / sizeof(refusals[0]); ++i)
+    {
+        lantern_server_response* refused = NULL;
+        REQUIRE_STATUS(ask_encoded(&r, refusals[i], &refused), LANTERN_OK);
+        CHECK(!has_header(refused, "Content-Encoding", NULL));
+        CHECK(lantern_server_response_body(refused).size == plain_size);
+        lantern_server_response_free(refused);
+    }
+    lantern_server_response_free(plain);
+    rig_close(&r);
+}
+
+static void json_stays_plain_below_the_minimum_or_when_switched_off(void)
+{
+    lantern_server_options options = default_options();
+    options.name                   = LONG_NAME;
+    options.compression_min        = 100000;
+    rig r;
+    REQUIRE(rig_open_with(&r, &options));
+    lantern_server_response* response = NULL;
+    REQUIRE_STATUS(ask_encoded(&r, "gzip", &response), LANTERN_OK);
+    CHECK(!has_header(response, "Content-Encoding", NULL));
+    CHECK(!etag_ends_with(response, "-gzip\""));
+    lantern_server_response_free(response);
+    rig_close(&r);
+
+    options                = default_options();
+    options.name           = LONG_NAME;
+    options.no_compression = true;
+    REQUIRE(rig_open_with(&r, &options));
+    REQUIRE_STATUS(ask_encoded(&r, "gzip", &response), LANTERN_OK);
+    CHECK(!has_header(response, "Content-Encoding", NULL));
+    lantern_server_response_free(response);
+    rig_close(&r);
+}
+
 const test_case server_tests[] = {
     { "server: the handshake", the_handshake },
     { "server: the apps of a library of callbacks", the_apps_of_a_library },
@@ -546,5 +675,8 @@ const test_case server_tests[] = {
     { "server: a bad app of the library is refused", a_library_that_gives_a_bad_app_is_told },
     { "server: what a misuse says", what_a_misuse_says },
     { "server: the library is released once", a_library_is_released_once },
+    { "server: JSON goes out as gzip when asked", json_goes_out_as_gzip_when_asked },
+    { "server: JSON stays plain below the minimum or switched off",
+        json_stays_plain_below_the_minimum_or_when_switched_off },
 };
 const size_t server_test_count = sizeof(server_tests) / sizeof(server_tests[0]);

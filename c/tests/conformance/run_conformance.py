@@ -29,7 +29,8 @@ the homebrew's and the cheat sets' (written, with the console's token) included.
 
 The checks that must pass are the C++ demo's for the library (cpp/tests/integration/run_conformance.py, which this
 script reads) and those of the apps' listing and of what is missing that this server also answers.
-Warnings allowed: plain HTTP on loopback, and JSON that is not compressed as zstd or br ask (§ 2.1).
+Warnings allowed: plain HTTP on loopback, and JSON that is not compressed as zstd or br ask (§ 2.1) unless
+the build links libzstd or libbrotli (`--compressed`: compression.json must then pass).
 """
 import argparse
 import base64
@@ -136,6 +137,8 @@ def run_once(args, key_file, name, flags, token, levels_needed, required):
         problems.append(f"levels reached: {levels.group(1)}, but this server keeps no encrypted backup")
     problems += [f"{check}: {status.get(check, 'absent')}, expected PASS" for check in required
                  if status.get(check) != "PASS"]
+    if args.compressed and status.get("compression.json") != "PASS":
+        problems.append(f"compression.json: {status.get('compression.json', 'absent')}, expected PASS (zstd or br)")
     problems += [f"{check}: an unexpected warning" for check, s in status.items()
                  if s == "WARN" and check not in cpp.WARNINGS]
     for problem in problems:
@@ -149,6 +152,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--demo", required=True, help="the demo server's executable")
     parser.add_argument("--suite", required=True, help="spec/conformance/run.py")
+    parser.add_argument("--compressed", action="store_true",
+                        help="libzstd or libbrotli is linked: the demo must offer zstd or br")
     parser.add_argument("--origin", default=cpp.ORIGIN, help="the origin the demo allows (CORS)")
     args = parser.parse_args()
 
