@@ -126,7 +126,7 @@ constant LANTERN_TRUST_UNVERIFIED: 2
 constant LANTERN_UNAVAILABLE: 1
 constant LANTERN_WARN: 1
 define LANTERN_C_ABI_VERSION: 1
-define LANTERN_C_API_VERSION: 19
+define LANTERN_C_API_VERSION: 20
 define LANTERN_KNOWN_SCHEMA: 1
 define LANTERN_SAVE_CHUNK_SIZE: 65536
 define LANTERN_SAVE_HEADER_SIZE: 88
@@ -949,12 +949,19 @@ function lantern_sync_item_get_rev: bool lantern_sync_item_get_rev(const lantern
 function lantern_sync_item_get_updated: lantern_str lantern_sync_item_get_updated(const lantern_sync_item*value)
 function lantern_sync_item_get_value: lantern_str lantern_sync_item_get_value(const lantern_sync_item*value)
 function lantern_sync_merge_items: lantern_status lantern_sync_merge_items(const lantern_sync_item_input*have, const lantern_sync_item_input*sent, int64_t now, int64_t skew, lantern_sync_merge*out, lantern_error*error)
+function lantern_sync_sink_add_collection: lantern_status lantern_sync_sink_add_collection(lantern_sync_sink*sink, lantern_str name, uint64_t rev, uint64_t items)
+function lantern_sync_sink_add_item: lantern_status lantern_sync_sink_add_item(lantern_sync_sink*sink, const lantern_stored_sync_item*item)
+function lantern_sync_sink_set_generation: lantern_status lantern_sync_sink_set_generation(lantern_sync_sink*sink, lantern_str generation)
+function lantern_sync_sink_set_rev: lantern_status lantern_sync_sink_set_rev(lantern_sync_sink*sink, uint64_t rev, uint64_t floor)
 function lantern_sync_state_collections_get_extra_at: bool lantern_sync_state_collections_get_extra_at(const lantern_sync_state_collections*value, size_t index, lantern_str*key, lantern_str*json)
 function lantern_sync_state_collections_get_extra_count: size_t lantern_sync_state_collections_get_extra_count(const lantern_sync_state_collections*value)
 function lantern_sync_state_free: void lantern_sync_state_free(lantern_sync_state*value)
 function lantern_sync_state_get_collections: const lantern_sync_state_collections*lantern_sync_state_get_collections(const lantern_sync_state*value)
 function lantern_sync_state_get_device: lantern_str lantern_sync_state_get_device(const lantern_sync_state*value)
 function lantern_sync_state_get_generation: lantern_str lantern_sync_state_get_generation(const lantern_sync_state*value)
+function lantern_sync_store_create: lantern_status lantern_sync_store_create(const lantern_sync_callbacks*callbacks, const lantern_allocator*allocator, lantern_sync_store**out, lantern_error*error)
+function lantern_sync_store_create_memory: lantern_status lantern_sync_store_create_memory(lantern_random*random, uint32_t item_limit, const lantern_allocator*allocator, lantern_sync_store**out, lantern_error*error)
+function lantern_sync_store_free: void lantern_sync_store_free(lantern_sync_store*store)
 function lantern_target_uri: lantern_status lantern_target_uri(const char*url, const lantern_allocator*allocator, lantern_string**out, lantern_error*error)
 function lantern_title_changes_free: void lantern_title_changes_free(lantern_title_changes*value)
 function lantern_title_changes_get_more: bool lantern_title_changes_get_more(const lantern_title_changes*value, bool*out)
@@ -1192,8 +1199,10 @@ opaque lantern_strings
 opaque lantern_sync_collection
 opaque lantern_sync_event
 opaque lantern_sync_item
+opaque lantern_sync_sink
 opaque lantern_sync_state
 opaque lantern_sync_state_collections
+opaque lantern_sync_store
 opaque lantern_title
 opaque lantern_title_changes
 opaque lantern_title_changes_sink
@@ -1303,7 +1312,7 @@ struct lantern_save_callbacks: size_t struct_size; void*user; lantern_status(*sa
 struct lantern_save_info: size_t struct_size; const char*platform; const char*kind; const char*slot; bool has_game_version_code; uint64_t game_version_code; const char*profile; const char*note; const char*encryption_key_id
 struct lantern_section_entry: size_t struct_size; const char*id; const char*title; const char*const*apps; size_t app_count
 struct lantern_seed: const uint8_t*bytes; size_t size
-struct lantern_server_options: size_t struct_size; const char*uid; const char*name; const char*base; const char*scheme; const char*const*cors_origins; size_t cors_origin_count; bool hsts; uint32_t hsts_max_age; bool no_compression; uint32_t compression_min; uint32_t page_limit; uint32_t default_page_size; uint32_t cursor_lifetime; const char*software_name; const char*software_version; const char*motd; lantern_account_store*accounts; bool require_auth; bool bound_only; bool no_admin; uint32_t skew; uint32_t nonce_limit; const char*verify; const uint8_t*spki; uint32_t token_lifetime; uint32_t pairing_interval; uint32_t pairing_expires; uint32_t pairing_requests; uint32_t pairing_window; uint32_t invitation_attempts; uint32_t invitation_window; lantern_request_store*requests; bool no_settle_requests; lantern_save_store*saves; uint64_t save_body; uint64_t save_size; uint64_t save_chunk; uint32_t saves_kept; uint32_t upload_hours; bool no_encrypted_saves; bool deltas; const uint8_t*grant_seed; uint32_t grant_lifetime; bool events; uint32_t heartbeat; uint32_t event_streams; uint32_t wait_limit; uint32_t events_kept; uint32_t stream_lifetime
+struct lantern_server_options: size_t struct_size; const char*uid; const char*name; const char*base; const char*scheme; const char*const*cors_origins; size_t cors_origin_count; bool hsts; uint32_t hsts_max_age; bool no_compression; uint32_t compression_min; uint32_t page_limit; uint32_t default_page_size; uint32_t cursor_lifetime; const char*software_name; const char*software_version; const char*motd; lantern_account_store*accounts; bool require_auth; bool bound_only; bool no_admin; uint32_t skew; uint32_t nonce_limit; const char*verify; const uint8_t*spki; uint32_t token_lifetime; uint32_t pairing_interval; uint32_t pairing_expires; uint32_t pairing_requests; uint32_t pairing_window; uint32_t invitation_attempts; uint32_t invitation_window; lantern_request_store*requests; bool no_settle_requests; lantern_save_store*saves; uint64_t save_body; uint64_t save_size; uint64_t save_chunk; uint32_t saves_kept; uint32_t upload_hours; bool no_encrypted_saves; bool deltas; const uint8_t*grant_seed; uint32_t grant_lifetime; bool events; uint32_t heartbeat; uint32_t event_streams; uint32_t wait_limit; uint32_t events_kept; uint32_t stream_lifetime; lantern_sync_store*sync
 struct lantern_server_request: size_t struct_size; lantern_str method; lantern_str target; const lantern_header*headers; size_t header_count; const uint8_t*body; size_t body_size; lantern_str scheme; lantern_str remote; bool resumed; uint64_t waited_ms
 struct lantern_signature_check: size_t struct_size; const char*method; const char*target_uri; const char*authorization; const char*content_digest; bool has_body; const char*signature_input; const char*signature; uint8_t public_key[32]; int64_t now; uint32_t skew; bool has_body_sha256; uint8_t body_sha256[32]
 struct lantern_signature_entry: const char*alg; const char*public_key; const char*value
@@ -1315,9 +1324,11 @@ struct lantern_static_files_callbacks: size_t struct_size; void*user; lantern_st
 struct lantern_static_sink_callbacks: size_t struct_size; void*user; lantern_status(*read_handshake)(void*user, lantern_static_handshake_sink*sink, lantern_error*error); lantern_status(*has_tree)(void*user, bool*present, lantern_error*error); lantern_status(*remove_tree)(void*user, lantern_error*error); lantern_status(*begin)(void*user, lantern_str path, lantern_error*error); lantern_status(*append)(void*user, const uint8_t*bytes, size_t size, lantern_error*error); lantern_status(*end)(void*user, bool keep, lantern_error*error); void(*release)(void*user)
 struct lantern_store_entry: const char*store; const char*id; const char*url
 struct lantern_stored_save: size_t struct_size; const char*platform; const char*title_id; const char*save_id; const char*created; uint64_t size; uint8_t sha256[32]; const char*slot; const char*kind; bool has_game_version_code; uint64_t game_version_code; const char*profile; const char*note; const char*device; const char*encryption_scheme; const char*encryption_key_id
+struct lantern_stored_sync_item: size_t struct_size; const char*key; const char*value; bool deleted; const char*updated; uint64_t rev
 struct lantern_stored_upload: size_t struct_size; const char*id; const char*user; const lantern_stored_save*save; int64_t expires; uint64_t offset
 struct lantern_str: const char*data; size_t size
 struct lantern_stream_event: size_t struct_size; lantern_event_kind kind; lantern_str id; lantern_str data
+struct lantern_sync_callbacks: size_t struct_size; void*user; uint32_t item_limit; lantern_status(*overview)(void*user, lantern_str account, int64_t now, lantern_sync_sink*sink, lantern_error*error); lantern_status(*read)(void*user, lantern_str account, lantern_str collection, int64_t now, lantern_sync_sink*sink, lantern_error*error); lantern_status(*write)(void*user, lantern_str account, lantern_str collection, const lantern_stored_sync_item*items, size_t count, uint64_t rev, int64_t now, lantern_error*error); lantern_status(*erase)(void*user, lantern_str account, lantern_str collection, lantern_sync_sink*sink, lantern_error*error); lantern_status(*forget)(void*user, lantern_str account, lantern_error*error); void(*release)(void*user)
 struct lantern_sync_consent: size_t struct_size; bool sync; bool installed
 struct lantern_sync_item_input: const char*key; const char*value; bool deleted; const char*updated
 struct lantern_sync_merge: size_t struct_size; bool replaced; int64_t updated

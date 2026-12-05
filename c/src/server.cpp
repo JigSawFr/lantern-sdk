@@ -1174,6 +1174,12 @@ LANTERN_API lantern_status lantern_server_create(const lantern_server_options* o
         made.save_limits.upload_hours = given.upload_hours;
     made.encrypted_saves = !given.no_encrypted_saves;
 
+    // Sync (§ 20): the app's store, borrowed
+    if (given.sync != nullptr && given.accounts == nullptr)
+        return usage(error, "sync needs accounts");
+    if (given.sync != nullptr)
+        made.sync = given.sync->impl;
+
     // Differential updates (§ 22) and peers (§ 19.3)
     made.deltas = given.deltas;
     if (given.grant_seed != nullptr)
