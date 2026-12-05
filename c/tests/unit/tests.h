@@ -29,6 +29,9 @@ extern const size_t server_test_count;
 extern const test_case accounts_tests[];
 extern const size_t accounts_test_count;
 
+extern const test_case catalog_tests[];
+extern const size_t catalog_test_count;
+
 extern const test_case static_export_tests[];
 extern const size_t static_export_test_count;
 

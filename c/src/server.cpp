@@ -52,6 +52,25 @@ bool is_file_name(std::string_view name) noexcept
     });
 }
 
+// An image of the app's, or nothing when its url is missing.
+bool copy_image(const lantern_image_entry* from, const lantern::Allocator& allocator, lantern::Image& out)
+{
+    const lantern_image_entry given = copy_struct(from);
+    if (text(given.url).empty())
+        return false;
+    out.url.assign(text(given.url));
+    if (given.has_width)
+        out.width = given.width;
+    if (given.has_height)
+        out.height = given.height;
+    if (given.has_sha256)
+        out.sha256 = digest_of(given.sha256);
+    if (given.has_external)
+        out.external = given.external;
+    (void)allocator;
+    return true;
+}
+
 } // namespace
 
 // What a library's callbacks put into: each copies at once.
@@ -64,6 +83,16 @@ struct lantern_app_sink
 {
     lantern::Vector<lantern::App>* out = nullptr;
     std::string_view base;
+};
+
+struct lantern_title_sink
+{
+    lantern::Vector<lantern::Title>* out = nullptr;
+};
+
+struct lantern_section_sink
+{
+    lantern::Vector<lantern::Section>* out = nullptr;
 };
 
 struct lantern_file_sink
@@ -170,6 +199,58 @@ struct lantern_library final : lantern::Library, CallbackHolder<lantern_library_
                 from_callback(status, &error, lantern::Category::storage, "the library's file failed"));
         return out;
     }
+
+    [[nodiscard]] bool offers_titles() override { return callbacks().titles != nullptr; }
+
+    [[nodiscard]] lantern::Result<lantern::Vector<lantern::Title>> titles(
+        std::string_view languages, const lantern::Allocator& allocator) override
+    {
+        lantern::Vector<lantern::Title> out(allocator);
+        if (callbacks().titles == nullptr)
+            return out;
+        const lantern::String given = terminated(languages, resource());
+        lantern_title_sink sink { &out };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().titles(callbacks().user, str(given), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(
+                from_callback(status, &error, lantern::Category::storage, "the library's titles failed"));
+        return out;
+    }
+
+    [[nodiscard]] lantern::Result<std::optional<lantern::LibraryFile>> media(
+        std::string_view name, const lantern::Allocator& /*allocator*/) override
+    {
+        std::optional<lantern::LibraryFile> out;
+        if (callbacks().media == nullptr)
+            return out;
+        const lantern::String given = terminated(name, resource());
+        lantern_file_sink sink { &out, resource() };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().media(callbacks().user, str(given), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(
+                from_callback(status, &error, lantern::Category::storage, "the library's media failed"));
+        return out;
+    }
+
+    [[nodiscard]] bool offers_sections() override { return callbacks().sections != nullptr; }
+
+    [[nodiscard]] lantern::Result<lantern::Vector<lantern::Section>> sections(
+        std::string_view languages, const lantern::Allocator& allocator) override
+    {
+        lantern::Vector<lantern::Section> out(allocator);
+        if (callbacks().sections == nullptr)
+            return out;
+        const lantern::String given = terminated(languages, resource());
+        lantern_section_sink sink { &out };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().sections(callbacks().user, str(given), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(
+                from_callback(status, &error, lantern::Category::storage, "the library's sections failed"));
+        return out;
+    }
 };
 
 lantern::Library& lantern_c::library_of(lantern_library* library) noexcept
@@ -250,6 +331,104 @@ LANTERN_API lantern_status lantern_app_sink_add(lantern_app_sink* sink, const la
     out.file.append(text(given.file_name));
     if (given.has_installed_size)
         out.installed_size = given.installed_size;
+    sink->out->push_back(std::move(out));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_title_sink_add(lantern_title_sink* sink, const lantern_title_entry* title)
+{
+    if (sink == nullptr || title == nullptr)
+        return LANTERN_ERROR_USAGE;
+    const lantern_title_entry given = copy_struct(title);
+    if (text(given.platform).empty() || text(given.title_id).empty() || text(given.name).empty()
+        || (given.genre_count > 0 && given.genres == nullptr) || (given.tag_count > 0 && given.tags == nullptr)
+        || (given.rating_count > 0 && given.ratings == nullptr)
+        || (given.language_count > 0 && given.languages == nullptr)
+        || (given.screenshot_count > 0 && given.screenshots == nullptr))
+        return LANTERN_ERROR_USAGE;
+    const lantern::Allocator allocator = sink->out->get_allocator();
+    lantern::Title out(allocator);
+    out.platform.assign(text(given.platform));
+    out.title_id.assign(text(given.title_id));
+    out.language.assign(text(given.language));
+    out.name.assign(text(given.name));
+    out.publisher.assign(text(given.publisher));
+    out.developer.assign(text(given.developer));
+    out.release.assign(text(given.release));
+    out.updated.assign(text(given.updated));
+    for (std::size_t i = 0; i < given.genre_count; ++i)
+        out.genres.emplace_back(text(given.genres[i]));
+    for (std::size_t i = 0; i < given.tag_count; ++i)
+        out.tags.emplace_back(text(given.tags[i]));
+    if (given.has_players)
+    {
+        lantern::TitlePlayers players;
+        if (given.has_players_min)
+            players.min = given.players_min;
+        if (given.has_players_max)
+            players.max = given.players_max;
+        if (given.has_players_online)
+            players.online = given.players_online;
+        if (given.has_players_online_max)
+            players.online_max = given.players_online_max;
+        out.players = players;
+    }
+    for (std::size_t i = 0; i < given.rating_count; ++i)
+    {
+        out.ratings.emplace_back();
+        out.ratings.back().system.assign(text(given.ratings[i].system));
+        out.ratings.back().rating.assign(text(given.ratings[i].rating));
+    }
+    for (std::size_t i = 0; i < given.language_count; ++i)
+        out.languages.emplace_back(text(given.languages[i]));
+    out.summary.assign(text(given.summary));
+    out.description.assign(text(given.description));
+    if (given.icon != nullptr)
+    {
+        lantern::Image icon(allocator);
+        if (!copy_image(given.icon, allocator, icon))
+            return LANTERN_ERROR_USAGE;
+        out.icon = std::move(icon);
+    }
+    if (given.banner != nullptr)
+    {
+        lantern::Image banner(allocator);
+        if (!copy_image(given.banner, allocator, banner))
+            return LANTERN_ERROR_USAGE;
+        out.banner = std::move(banner);
+    }
+    for (std::size_t i = 0; i < given.screenshot_count; ++i)
+    {
+        lantern::Image shot(allocator);
+        if (!copy_image(&given.screenshots[i], allocator, shot))
+            return LANTERN_ERROR_USAGE;
+        out.screenshots.push_back(std::move(shot));
+    }
+    if (given.video_url != nullptr && given.video_url[0] != '\0')
+    {
+        lantern::TitleVideo video(allocator);
+        video.url.assign(given.video_url);
+        video.external = given.video_external;
+        out.video      = std::move(video);
+    }
+    out.atlas.assign(text(given.atlas));
+    sink->out->push_back(std::move(out));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_section_sink_add(
+    lantern_section_sink* sink, const lantern_section_entry* section)
+{
+    if (sink == nullptr || section == nullptr)
+        return LANTERN_ERROR_USAGE;
+    const lantern_section_entry given = copy_struct(section);
+    if (text(given.id).empty() || (given.app_count > 0 && given.apps == nullptr))
+        return LANTERN_ERROR_USAGE;
+    lantern::Section out(sink->out->get_allocator());
+    out.id.assign(text(given.id));
+    out.title.assign(text(given.title));
+    for (std::size_t i = 0; i < given.app_count; ++i)
+        out.apps.emplace_back(text(given.apps[i]));
     sink->out->push_back(std::move(out));
     return LANTERN_OK;
 }

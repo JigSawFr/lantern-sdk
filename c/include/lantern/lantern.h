@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 10
+#define LANTERN_C_API_VERSION 11
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2207,7 +2207,9 @@ LANTERN_API lantern_status lantern_client_admin_delete_user(
  * store (below) it also takes tokens, pairs devices (a code, an invitation, a
  * device key), checks signed requests and offers the administration API with
  * its invitations; without one every caller is anonymous and the server
- * offers `library` alone. Since API 8; accounts since API 10. */
+ * offers `library` alone. Titles (with their images) and sections, when the
+ * library's callbacks give them, since API 11. Since API 8; accounts since
+ * API 10. */
 
 /* What lantern_library_callbacks.apps() is asked for (§ 6.2). The server
  * applies every one itself, so a library may ignore them; empty strings: not
@@ -2294,6 +2296,83 @@ typedef struct lantern_file_sink lantern_file_sink;
 LANTERN_API lantern_status lantern_file_sink_set(
     lantern_file_sink* sink, const lantern_file_info* info, const lantern_file_reader_callbacks* reader);
 
+/* An image of a title (§ 7.1): where it is, and what is known of it. */
+typedef struct lantern_image_entry
+{
+    size_t struct_size;
+    const char* url; /* required; <base>/v1/media/<name> for an image of the library */
+    bool has_width;
+    uint64_t width;
+    bool has_height;
+    uint64_t height;
+    bool has_sha256;
+    uint8_t sha256[32];
+    bool has_external; /* the image lives on another origin */
+    bool external;
+} lantern_image_entry;
+typedef struct lantern_rating_entry
+{
+    const char* system; /* "esrb", "pegi", ... */
+    const char* rating;
+} lantern_rating_entry;
+/* A title (§ 7.1) the library serves, its texts in the language it chose for
+ * the request (`language`: what the caller's Accept-Language got). `platform`,
+ * `title_id` and `name` are required. */
+typedef struct lantern_title_entry
+{
+    size_t struct_size;
+    const char* platform;
+    const char* title_id;
+    const char* language;
+    const char* name;
+    const char* publisher;
+    const char* developer;
+    const char* release; /* a date: 2026-10-10 */
+    const char* updated; /* a UTC time */
+    const char* const* genres;
+    size_t genre_count;
+    const char* const* tags;
+    size_t tag_count;
+    bool has_players;
+    bool has_players_min;
+    uint64_t players_min;
+    bool has_players_max;
+    uint64_t players_max;
+    bool has_players_online;
+    bool players_online;
+    bool has_players_online_max;
+    uint64_t players_online_max;
+    const lantern_rating_entry* ratings;
+    size_t rating_count;
+    const char* const* languages; /* the languages its texts exist in */
+    size_t language_count;
+    const char* summary;
+    const char* description;
+    const lantern_image_entry* icon; /* NULL: none */
+    const lantern_image_entry* banner;
+    const lantern_image_entry* screenshots;
+    size_t screenshot_count;
+    const char* video_url; /* NULL: none */
+    bool video_external;
+    const char* atlas;
+} lantern_title_entry;
+/* A shelf (§ 6.5): its id, its title and its apps' ids in order. */
+typedef struct lantern_section_entry
+{
+    size_t struct_size;
+    const char* id;
+    const char* title;
+    const char* const* apps;
+    size_t app_count;
+} lantern_section_entry;
+typedef struct lantern_title_sink lantern_title_sink;
+/* One title, copied at once. USAGE (a missing platform, title_id, name or
+ * image url) leaves the sink as it was. */
+LANTERN_API lantern_status lantern_title_sink_add(lantern_title_sink* sink, const lantern_title_entry* title);
+typedef struct lantern_section_sink lantern_section_sink;
+LANTERN_API lantern_status lantern_section_sink_add(
+    lantern_section_sink* sink, const lantern_section_entry* section);
+
 /* What a server serves. Every callback is called per request, from whichever
  * thread calls lantern_server_handle(): answer with what is there now. */
 typedef struct lantern_library_callbacks
@@ -2310,6 +2389,19 @@ typedef struct lantern_library_callbacks
      * does not have. */
     lantern_status (*file)(void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error);
     void (*release)(void* user);
+    /* Since API 11. Titles (§ 7), the family `titles`, offered when this is
+     * set: every title, its texts in the best of `languages` it has (the
+     * request's Accept-Language as written, or empty). The server narrows them
+     * by platform and id itself. */
+    lantern_status (*titles)(
+        void* user, lantern_str languages, lantern_title_sink* sink, lantern_error* error);
+    /* The image of <base>/v1/media/<name> (as `file`); not called, no image. */
+    lantern_status (*media)(void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error);
+    /* Sections (§ 6.5), the family `sections`, offered when this is set: every
+     * shelf the library curates, its title in the best of `languages`. The
+     * server leaves out the apps a caller does not see and empty shelves. */
+    lantern_status (*sections)(
+        void* user, lantern_str languages, lantern_section_sink* sink, lantern_error* error);
 } lantern_library_callbacks;
 typedef struct lantern_library lantern_library;
 LANTERN_API lantern_status lantern_library_create(const lantern_library_callbacks* callbacks,

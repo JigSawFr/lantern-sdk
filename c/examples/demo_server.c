@@ -268,6 +268,186 @@ static lantern_status library_file(
     return LANTERN_OK; /* nothing under that name: a 404 */
 }
 
+/* ------------------------------------------- Titles, sections and media */
+
+/* A 1 by 1 PNG: the demo's icons, which are no game's */
+static const uint8_t pixel_png[67] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+    0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+    0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60,
+    0x82 };
+
+/* The icon's name under <base>/v1/media/: the PNG's SHA-256 in hex, then .png */
+static void icon_name(char out[70])
+{
+    uint8_t digest[32];
+    char hex[65];
+    lantern_sha256(pixel_png, sizeof(pixel_png), digest);
+    hex_of(digest, hex);
+    snprintf(out, 70, "%s.png", hex);
+}
+
+static lantern_status icon_read(
+    void* user, uint64_t offset, uint8_t* out, size_t size, size_t* read, lantern_error* error)
+{
+    (void)user;
+    (void)error;
+    if (offset >= sizeof(pixel_png))
+    {
+        *read = 0;
+        return LANTERN_OK;
+    }
+    size_t take = size;
+    if (take > sizeof(pixel_png) - (size_t)offset)
+        take = sizeof(pixel_png) - (size_t)offset;
+    memcpy(out, pixel_png + offset, take);
+    *read = take;
+    return LANTERN_OK;
+}
+
+static lantern_status library_media(void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)error;
+    char wanted[70];
+    icon_name(wanted);
+    if (strlen(wanted) != name.size || memcmp(wanted, name.data, name.size) != 0)
+        return LANTERN_OK; /* no image under that name: a 404 */
+    lantern_file_info info = LANTERN_INIT(lantern_file_info);
+    info.size              = sizeof(pixel_png);
+    info.content_type      = "image/png";
+    lantern_sha256(pixel_png, sizeof(pixel_png), info.sha256);
+    lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
+    reader.read                          = icon_read;
+    return lantern_file_sink_set(sink, &info, &reader);
+}
+
+/* Four titles: the first with all its sheet (an icon of the server's, a banner and a video elsewhere),
+ * the others sparser */
+static lantern_status library_titles(void* user, lantern_str languages, lantern_title_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)languages;
+    (void)error;
+    char url[160];
+    char name[70];
+    icon_name(name);
+    snprintf(url, sizeof(url), "%s/v1/media/%s", DEMO_BASE, name);
+    lantern_image_entry icon = LANTERN_INIT(lantern_image_entry);
+    icon.url                 = url;
+    icon.has_width           = true;
+    icon.width               = 1;
+    icon.has_height          = true;
+    icon.height              = 1;
+    lantern_image_entry banner = LANTERN_INIT(lantern_image_entry);
+    banner.url                 = "https://images.example.org/lumen-drift-banner.jpg";
+    banner.has_external        = true;
+    banner.external            = true;
+    const char* const genres[]    = { "adventure", "puzzle" };
+    const char* const tags[]      = { "co-op", "space" };
+    const char* const languages_[] = { "en", "fr" };
+    const lantern_rating_entry ratings[] = { { "PEGI", "7" } };
+
+    lantern_title_entry lumen = LANTERN_INIT(lantern_title_entry);
+    lumen.platform            = "switch";
+    lumen.title_id            = "0100AB1200010000";
+    lumen.language            = "en";
+    lumen.name                = "Lumen Drift";
+    lumen.publisher           = "Northwind Toys";
+    lumen.developer           = "Northwind Toys";
+    lumen.release             = "2025-11-02";
+    lumen.updated             = "2026-10-28T19:02:11Z";
+    lumen.genres              = genres;
+    lumen.genre_count         = 2;
+    lumen.tags                = tags;
+    lumen.tag_count           = 2;
+    lumen.has_players         = true;
+    lumen.has_players_min     = true;
+    lumen.players_min         = 1;
+    lumen.has_players_max     = true;
+    lumen.players_max         = 2;
+    lumen.has_players_online  = true;
+    lumen.players_online      = false;
+    lumen.ratings             = ratings;
+    lumen.rating_count        = 1;
+    lumen.languages           = languages_;
+    lumen.language_count      = 2;
+    lumen.summary             = "Guide a drifting lantern between quiet planets.";
+    lumen.icon                = &icon;
+    lumen.banner              = &banner;
+    lumen.screenshots         = &icon;
+    lumen.screenshot_count    = 1;
+    lumen.video_url           = "https://video.example.org/lumen-drift";
+    lumen.video_external      = true;
+    lantern_status status     = lantern_title_sink_add(sink, &lumen);
+    if (status != LANTERN_OK)
+        return status;
+
+    const char* const platformer[]   = { "platformer" };
+    lantern_title_entry moth         = LANTERN_INIT(lantern_title_entry);
+    moth.platform                    = "switch";
+    moth.title_id                    = "0100CD3400020000";
+    moth.language                    = "en";
+    moth.name                        = "Copper Moth";
+    moth.release                     = "2026-02-14";
+    moth.genres                      = platformer;
+    moth.genre_count                 = 1;
+    moth.summary                     = "A moth of copper looks for the moon.";
+    if ((status = lantern_title_sink_add(sink, &moth)) != LANTERN_OK)
+        return status;
+
+    const char* const simulation[] = { "simulation" };
+    lantern_title_entry tide       = LANTERN_INIT(lantern_title_entry);
+    tide.platform                  = "switch";
+    tide.title_id                  = "0100EF5600030000";
+    tide.name                      = "Quiet Tide";
+    tide.release                   = "2024-06-30";
+    tide.genres                    = simulation;
+    tide.genre_count               = 1;
+    if ((status = lantern_title_sink_add(sink, &tide)) != LANTERN_OK)
+        return status;
+
+    const char* const adventure[] = { "adventure" };
+    lantern_title_entry android   = LANTERN_INIT(lantern_title_entry);
+    android.platform              = "android";
+    android.title_id              = "org.example.lumendrift";
+    android.name                  = "Lumen Drift";
+    android.release               = "2026-03-01";
+    android.genres                = adventure;
+    android.genre_count           = 1;
+    return lantern_title_sink_add(sink, &android);
+}
+
+/* The shelves: the four newest apps, and the games to play together */
+static lantern_status library_sections(
+    void* user, lantern_str languages, lantern_section_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)languages;
+    (void)error;
+    const char* newest[4];
+    const size_t newest_index[4] = { 9, 8, 7, 6 };
+    for (size_t i = 0; i < 4; ++i)
+        newest[i] = packages[newest_index[i]].id;
+    lantern_section_entry fresh = LANTERN_INIT(lantern_section_entry);
+    fresh.id                    = "new";
+    fresh.title                 = "New this month";
+    fresh.apps                  = newest;
+    fresh.app_count             = 4;
+    lantern_status status       = lantern_section_sink_add(sink, &fresh);
+    if (status != LANTERN_OK)
+        return status;
+    const char* together[4];
+    for (size_t i = 0; i < 4; ++i)
+        together[i] = packages[i].id;
+    lantern_section_entry coop = LANTERN_INIT(lantern_section_entry);
+    coop.id                    = "co-op";
+    coop.title                 = "Play together";
+    coop.apps                  = together;
+    coop.app_count             = 4;
+    return lantern_section_sink_add(sink, &coop);
+}
+
 static int64_t clock_now(void* user)
 {
     (void)user;
@@ -805,6 +985,9 @@ int main(int argc, char** argv)
     callbacks.platforms                 = library_platforms;
     callbacks.apps                      = library_apps;
     callbacks.file                      = library_file;
+    callbacks.media                     = library_media;
+    callbacks.titles                    = library_titles;
+    callbacks.sections                  = library_sections;
     if (lantern_library_create(&callbacks, NULL, &library, &error) != LANTERN_OK)
         return fail_with("library", &error);
     if (export_to != NULL)
