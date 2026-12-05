@@ -248,3 +248,31 @@ fn dns_sd_advertisements_are_read() {
     let plain = txt(&[("servers", "s"), ("path", "/l"), ("v", "1"), ("tls", "0")]);
     assert!(peer_from_txt(public, 1, &plain, "n").is_none());
 }
+
+#[test]
+fn a_link_local_address_keeps_its_zone_in_the_url() {
+    use lantern_protocol::discovery::{from_txt_zone, peer_from_txt_zone};
+    let server_txt = txt(&[("uid", "6f1c2a8e"), ("path", "/api/lantern"), ("v", "1")]);
+    let link: IpAddr = "fe80::1".parse().unwrap();
+    let found = from_txt_zone(link, Some("eth0"), 443, &server_txt, "Shelf").unwrap();
+    assert_eq!(found.url, "https://[fe80::1%25eth0]/");
+    assert_eq!(found.zone.as_deref(), Some("eth0"));
+    // A zone with a character outside the unreserved ones is percent-encoded.
+    let odd = from_txt_zone(link, Some("Wi Fi/1"), 8443, &server_txt, "Shelf").unwrap();
+    assert_eq!(odd.url, "https://[fe80::1%25Wi%20Fi%2F1]:8443/");
+    // No zone, an empty one, or an address that is not link-local: none kept.
+    for (address, zone) in [
+        (link, None),
+        (link, Some("")),
+        ("2001:db8::1".parse().unwrap(), Some("eth0")),
+        ("10.0.0.7".parse().unwrap(), Some("eth0")),
+    ] {
+        let found = from_txt_zone(address, zone, 443, &server_txt, "Shelf").unwrap();
+        assert_eq!(found.zone, None);
+        assert!(!found.url.contains('%'), "{}", found.url);
+    }
+
+    let peer_txt = txt(&[("path", "/lantern"), ("v", "1"), ("tls", "1")]);
+    let peer = peer_from_txt_zone(link, Some("eth0"), 47116, &peer_txt, "Console").unwrap();
+    assert_eq!(peer.url, "https://[fe80::1%25eth0]:47116/lantern");
+}
