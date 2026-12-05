@@ -30,7 +30,7 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 (below): so far Lantern Core, the library of apps and their files, and, since
 version 10, the accounts of § 5: tokens, pairing, invitations and signed
 requests, and, since version 11, the titles (§ 7) with their images, and the
-sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them, and, since version 16, the save backups (§ 9), the encrypted ones too, and, since version 17, the differential updates (§ 22) and the peers' grants (§ 19.3), with the mirrors of an app (§ 19.2), and, since version 18, the events (§ 18). Since version 9, that library can also be written as a static library.
+sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them, and, since version 16, the save backups (§ 9), the encrypted ones too, and, since version 17, the differential updates (§ 22) and the peers' grants (§ 19.3), with the mirrors of an app (§ 19.2), and, since version 18, the events (§ 18), and, since version 19, the sync data (§ 20). Since version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -427,6 +427,16 @@ up, then handed to `lantern_server_handle()` again with `resumed` and `waited_ms
 `lantern_server_shutdown()` ends the streams (`shutdown`) and frees the held requests before the server stops. The
 events are kept in memory: an id of a previous run is a 410. The demo does all of this (a cheat set written
 or deleted is a `library` event).
+Since version 19, `lantern_server_options.sync` offers the sync data of § 20 for the scopes `sync.read` and `sync.write`:
+the overview with the device's id, the collections `wishes` and `installed` read whole or after a revision, written with
+the merge rule of § 20.4 (`If-Match`, the generation, the limit of items), erased by collection or whole, with `features.sync`
+and `limits.sync_items` in the handshake and the event `sync` for the account's devices. It needs `accounts`. Where it is
+kept is the app's `lantern_sync_store`: the library's own in memory (`lantern_sync_store_create_memory()`: it draws its
+generations from the server's `lantern_random`, which outlives it), or `lantern_sync_callbacks` (an overview, a
+collection read, items written with the collection's new revision, an erasure that gives the new generation, an account
+forgotten) over the app's disk or database, each answering through a `lantern_sync_sink`. The server does the
+protocol's work; the store keeps each account's items, deletions included. Deleting an account erases its sync data.
+The demo serves it in memory with `--accounts`.
 The other families come with the next versions of the API.
 
 ```c
@@ -867,7 +877,7 @@ the reference server.
 
 - What the C++ library leaves for later (DNS-SD, compression, Annex B's
   retries).
-- The server's other slices: sync, a durable event log (the events are in memory), gzip of the answers; a port's `one_of` data groups.
+- The server's other slices: a durable event log and a durable sync store (both are in memory), gzip of the answers; a port's `one_of` data groups.
   Until they are there, `lantern_server_*` offers the families listed above, not these.
 - The Swift and Kotlin bindings are examples, not packages: an app copies
   the pattern, or a later binding builds on it.

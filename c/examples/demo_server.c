@@ -19,7 +19,7 @@
  * reads the library: the same as the C++ demo's), their requests for games
  * (§ 11) in memory and the administration API's decisions on them, and the
  * save backups (§ 9), with the encrypted ones, in memory (`--no-encrypted-saves`
- * keeps none encrypted: a 400, § 9.4).
+ * keeps none encrypted: a 400, § 9.4), and the sync data (§ 20) in memory.
  * `--private` asks for a token on the library. The library is this
  * file's callbacks, and the HTTP server a few lines of POSIX sockets, one
  * thread per connection, which only read the request, give it to
@@ -1809,6 +1809,11 @@ int main(int argc, char** argv)
     if (with_accounts && lantern_save_store_create_memory(NULL, &saves, &error) != LANTERN_OK)
         return fail_with("saves", &error);
 
+    /* The sync data (§ 20) too: the library's own store, in memory; it draws its generations from `random` */
+    lantern_sync_store* sync = NULL;
+    if (with_accounts && lantern_sync_store_create_memory(random, 0, NULL, &sync, &error) != LANTERN_OK)
+        return fail_with("sync", &error);
+
     const char* const origins[]    = { DEMO_ORIGIN };
     lantern_server_options options = LANTERN_INIT(lantern_server_options);
     options.uid                    = DEMO_UID;
@@ -1822,6 +1827,7 @@ int main(int argc, char** argv)
     options.accounts               = accounts;
     options.requests               = requests;
     options.saves                  = saves;
+    options.sync                   = sync;
     options.no_encrypted_saves     = no_encrypted;
     options.require_auth           = is_private;
     options.deltas                 = true;
@@ -1879,6 +1885,7 @@ int main(int argc, char** argv)
     lantern_server_free(other.served);
     lantern_library_free(mirror_library);
     lantern_server_free(server);
+    lantern_sync_store_free(sync);
     lantern_save_store_free(saves);
     lantern_request_store_free(requests);
     lantern_account_store_free(accounts);

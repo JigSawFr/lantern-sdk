@@ -109,6 +109,7 @@ set(LANTERN_C_SOURCES
     src/peers.cpp
     src/requests.cpp
     src/save_store.cpp
+    src/sync_store.cpp
     src/saves.cpp
     src/server.cpp
     src/state.cpp

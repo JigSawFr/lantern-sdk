@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 18
+#define LANTERN_C_API_VERSION 19
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -3150,6 +3150,92 @@ LANTERN_API lantern_status lantern_save_store_create_memory(
     const lantern_allocator* allocator, lantern_save_store** out, lantern_error* error);
 LANTERN_API void lantern_save_store_free(lantern_save_store* store);
 
+/* What an account keeps of its sync data (§ 20), as the sync store's callbacks
+ * give or are given it: an item with its key, its JSON `value` ("" for a
+ * deletion, which has `deleted` instead), its `updated` (a sync time as kept)
+ * and the `rev` of the collection at which it was last written. Borrowed for
+ * the call. */
+typedef struct lantern_stored_sync_item
+{
+    size_t struct_size;
+    const char* key;
+    const char* value;
+    bool deleted;
+    const char* updated;
+    uint64_t rev;
+} lantern_stored_sync_item;
+
+/* What the sync store's callbacks put into: the generation, the collections
+ * of an overview, a collection's revision, floor and items. Each is copied at
+ * once. LANTERN_ERROR_USAGE for a call the callback's question does not take
+ * (an item for an overview), a generation or collection that is empty, or an
+ * item without its key or its `updated`. */
+typedef struct lantern_sync_sink lantern_sync_sink;
+/* The account's generation (§ 20.5): what `overview`, `read` and `erase` answer. */
+LANTERN_API lantern_status lantern_sync_sink_set_generation(lantern_sync_sink* sink, lantern_str generation);
+/* `overview`: a collection the account holds items in, with its revision and
+ * its live items; the others are empty, at revision 0. */
+LANTERN_API lantern_status lantern_sync_sink_add_collection(
+    lantern_sync_sink* sink, lantern_str name, uint64_t rev, uint64_t items);
+/* `read`: the collection's revision and its floor, the revision up to which
+ * deletions were dropped (0: none; a read after an older revision is a 410). */
+LANTERN_API lantern_status lantern_sync_sink_set_rev(lantern_sync_sink* sink, uint64_t rev, uint64_t floor);
+/* `read`: an item, deletions included, in any order. */
+LANTERN_API lantern_status lantern_sync_sink_add_item(
+    lantern_sync_sink* sink, const lantern_stored_sync_item* item);
+
+/* Where a server keeps the sync data (§ 20), for the accounts with the scopes
+ * `sync.read` and `sync.write`: the library's own, in memory
+ * (lantern_sync_store_create_memory()), or the app's callbacks over its disk
+ * or database. The server does the protocol's work (the collections and the
+ * form of their items, § 20.4's merge item by item, the revisions, If-Match,
+ * the generation, the limit of items, the events); a store keeps each
+ * account's collections of items, deletions included, a revision per
+ * collection and a generation that changes only when the data is erased.
+ * A deletion is kept at least 30 days (L-20.5-2); a store that drops the
+ * older ones tells up to which revision (`floor`). Every call is atomic and
+ * several threads make them. A callback that fails (a status other than
+ * LANTERN_OK) makes the request a 500. Every string a callback is given is
+ * borrowed for the call. `account` is the account's name, `now` Unix seconds. */
+typedef struct lantern_sync_callbacks
+{
+    size_t struct_size;
+    void* user;
+    /* How many items a collection holds at most (`limits.sync_items`,
+     * L-20.5-4), 1 to 100000 (0: 10000). */
+    uint32_t item_limit;
+    /* The account's generation (a new one when it has none yet, which the
+     * store keeps) and the collections it holds items in. */
+    lantern_status (*overview)(
+        void* user, lantern_str account, int64_t now, lantern_sync_sink* sink, lantern_error* error);
+    /* A collection whole (empty at revision 0 when the account has none, with
+     * the generation). */
+    lantern_status (*read)(void* user, lantern_str account, lantern_str collection, int64_t now,
+        lantern_sync_sink* sink, lantern_error* error);
+    /* Keeps `items` (each item replaces the one of its key) and sets the
+     * collection's revision to `rev`. */
+    lantern_status (*write)(void* user, lantern_str account, lantern_str collection,
+        const lantern_stored_sync_item* items, size_t count, uint64_t rev, int64_t now, lantern_error* error);
+    /* Erases a collection, or every one when `collection` is empty, deletions
+     * included, and gives the account a new generation (L-20.5-1), which it
+     * puts with lantern_sync_sink_set_generation(). */
+    lantern_status (*erase)(void* user, lantern_str account, lantern_str collection, lantern_sync_sink* sink,
+        lantern_error* error);
+    /* Erases an account's data, the account being deleted (L-20.5-3). */
+    lantern_status (*forget)(void* user, lantern_str account, lantern_error* error);
+    /* Called once, when the store is freed; may be NULL. */
+    void (*release)(void* user);
+} lantern_sync_callbacks;
+typedef struct lantern_sync_store lantern_sync_store;
+LANTERN_API lantern_status lantern_sync_store_create(const lantern_sync_callbacks* callbacks,
+    const lantern_allocator* allocator, lantern_sync_store** out, lantern_error* error);
+/* The sync data in memory, behind a mutex: lost with the store. `random`
+ * draws the generations and outlives the store; `item_limit` is 1 to 100000
+ * (0: 10000). */
+LANTERN_API lantern_status lantern_sync_store_create_memory(lantern_random* random, uint32_t item_limit,
+    const lantern_allocator* allocator, lantern_sync_store** out, lantern_error* error);
+LANTERN_API void lantern_sync_store_free(lantern_sync_store* store);
+
 /* What a server is: zero (or NULL) members keep the defaults. */
 typedef struct lantern_server_options
 {
@@ -3291,6 +3377,12 @@ typedef struct lantern_server_options
     /* How long a stream lives before the server ends it (the client resumes
      * with the last id it read), in seconds, 60 or more (0: 3600). */
     uint32_t stream_lifetime;
+    /* Since API 19. Sync (§ 20), for the accounts with the scopes `sync.read`
+     * and `sync.write`: where it is kept. NULL: the server offers no `sync`;
+     * it also needs `accounts`. Deleting an account erases its sync data, and
+     * a change tells the account's devices with the event `sync` when
+     * `events` is on. Borrowed: it outlives the server. */
+    lantern_sync_store* sync;
 } lantern_server_options;
 
 typedef struct lantern_server lantern_server;
