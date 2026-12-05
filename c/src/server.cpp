@@ -236,6 +236,11 @@ struct lantern_homebrew_sink
     std::string_view base;
 };
 
+struct lantern_cheat_sink
+{
+    lantern::Vector<lantern::CheatSet>* out = nullptr;
+};
+
 struct lantern_journal_position_sink
 {
     lantern::JournalPosition* out = nullptr;
@@ -425,6 +430,96 @@ struct lantern_library final : lantern::Library, lantern::Journal, CallbackHolde
             return std::unexpected(
                 from_callback(status, &error, lantern::Category::storage, "the library's homebrew failed"));
         return out;
+    }
+
+    [[nodiscard]] bool offers_cheats() override
+    {
+        return callbacks().cheats != nullptr && callbacks().cheat_file != nullptr;
+    }
+
+    [[nodiscard]] lantern::Result<lantern::Vector<lantern::CheatSet>> cheats(
+        const lantern::Allocator& allocator) override
+    {
+        lantern::Vector<lantern::CheatSet> out(allocator);
+        if (!offers_cheats())
+            return out;
+        lantern_cheat_sink sink { &out };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().cheats(callbacks().user, &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(
+                from_callback(status, &error, lantern::Category::storage, "the library's cheat sets failed"));
+        return out;
+    }
+
+    [[nodiscard]] lantern::Result<std::optional<lantern::LibraryFile>> cheat_file(
+        std::string_view id, const lantern::Allocator& /*allocator*/) override
+    {
+        std::optional<lantern::LibraryFile> out;
+        if (!offers_cheats())
+            return out;
+        const lantern::String given = terminated(id, resource());
+        lantern_file_sink sink { &out, resource() };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().cheat_file(callbacks().user, str(given), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(from_callback(
+                status, &error, lantern::Category::storage, "the library's cheat set text failed"));
+        return out;
+    }
+
+    [[nodiscard]] bool writes_cheats() override
+    {
+        return offers_cheats() && callbacks().write_cheat != nullptr && callbacks().delete_cheat != nullptr;
+    }
+
+    [[nodiscard]] lantern::Result<lantern::CheatSet> write_cheat(const lantern::CheatWrite& set,
+        std::string_view replacing, const lantern::Allocator& allocator) override
+    {
+        if (!writes_cheats())
+            return lantern::fail(lantern::Category::unsupported, "this library takes no cheat set");
+        // Every lantern_str the app gets is NUL-terminated: copied for the call
+        const lantern::String platform = terminated(set.platform, resource());
+        const lantern::String title_id = terminated(set.title_id, resource());
+        const lantern::String build_id = terminated(set.build_id, resource());
+        const lantern::String source   = terminated(set.source, resource());
+        const lantern::String note     = terminated(set.note, resource());
+        const lantern::String body     = terminated(set.text, resource());
+        const lantern::String given    = terminated(replacing, resource());
+        lantern_cheat_write write {};
+        write.struct_size = sizeof(write);
+        write.platform    = platform.c_str();
+        write.title_id    = title_id.c_str();
+        write.build_id    = build_id.c_str();
+        write.source      = source.c_str();
+        write.note        = note.c_str();
+        write.text        = body.c_str();
+        lantern::Vector<lantern::CheatSet> made(allocator);
+        lantern_cheat_sink sink { &made };
+        lantern_error error = fresh_error();
+        const lantern_status status
+            = callbacks().write_cheat(callbacks().user, &write, str(given), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(from_callback(
+                status, &error, lantern::Category::storage, "the library's cheat set write failed"));
+        if (made.size() != 1)
+            return lantern::fail(
+                lantern::Category::storage, "the library's cheat set write did not give the set it kept");
+        return std::move(made.front());
+    }
+
+    [[nodiscard]] lantern::Result<bool> delete_cheat(std::string_view id) override
+    {
+        if (!writes_cheats())
+            return lantern::fail(lantern::Category::unsupported, "this library takes no cheat set");
+        const lantern::String given = terminated(id, resource());
+        bool found                  = false;
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().delete_cheat(callbacks().user, str(given), &found, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(from_callback(
+                status, &error, lantern::Category::storage, "the library's cheat set delete failed"));
+        return found;
     }
 
     // The journal is the library itself, answering through the app's callbacks
@@ -641,6 +736,28 @@ LANTERN_API lantern_status lantern_title_sink_add(lantern_title_sink* sink, cons
         out.video      = std::move(video);
     }
     out.atlas.assign(text(given.atlas));
+    sink->out->push_back(std::move(out));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_cheat_sink_add(lantern_cheat_sink* sink, const lantern_cheat_entry* set)
+{
+    if (sink == nullptr || set == nullptr)
+        return LANTERN_ERROR_USAGE;
+    const lantern_cheat_entry given = copy_struct(set);
+    if (text(given.id).empty() || text(given.platform).empty() || text(given.title_id).empty()
+        || text(given.source).empty() || text(given.updated).empty())
+        return LANTERN_ERROR_USAGE;
+    lantern::CheatSet out(sink->out->get_allocator());
+    out.id.assign(text(given.id));
+    out.platform.assign(text(given.platform));
+    out.title_id.assign(text(given.title_id));
+    out.build_id.assign(text(given.build_id));
+    out.source.assign(text(given.source));
+    out.note.assign(text(given.note));
+    out.updated.assign(text(given.updated));
+    out.size   = given.size;
+    out.sha256 = digest_of(given.sha256);
     sink->out->push_back(std::move(out));
     return LANTERN_OK;
 }

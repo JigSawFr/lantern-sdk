@@ -126,7 +126,7 @@ constant LANTERN_TRUST_UNVERIFIED: 2
 constant LANTERN_UNAVAILABLE: 1
 constant LANTERN_WARN: 1
 define LANTERN_C_ABI_VERSION: 1
-define LANTERN_C_API_VERSION: 13
+define LANTERN_C_API_VERSION: 14
 define LANTERN_KNOWN_SCHEMA: 1
 define LANTERN_SAVE_CHUNK_SIZE: 65536
 define LANTERN_SAVE_HEADER_SIZE: 88
@@ -254,6 +254,7 @@ function lantern_cheat_set_get_updated: lantern_str lantern_cheat_set_get_update
 function lantern_cheat_sets_free: void lantern_cheat_sets_free(lantern_cheat_sets*value)
 function lantern_cheat_sets_get_cheats_at: const lantern_cheat_set*lantern_cheat_sets_get_cheats_at(const lantern_cheat_sets*value, size_t index)
 function lantern_cheat_sets_get_cheats_count: size_t lantern_cheat_sets_get_cheats_count(const lantern_cheat_sets*value)
+function lantern_cheat_sink_add: lantern_status lantern_cheat_sink_add(lantern_cheat_sink*sink, const lantern_cheat_entry*set)
 function lantern_check_data_path: lantern_path_problem lantern_check_data_path(const char*path, size_t size)
 function lantern_check_data_root: lantern_path_problem lantern_check_data_root(const char*path, size_t size)
 function lantern_check_device_path: lantern_path_problem lantern_check_device_path(const char*path, size_t size)
@@ -1071,6 +1072,7 @@ opaque lantern_apps_page
 opaque lantern_changes
 opaque lantern_cheat_set
 opaque lantern_cheat_sets
+opaque lantern_cheat_sink
 opaque lantern_chunk_index
 opaque lantern_client
 opaque lantern_clock
@@ -1198,6 +1200,7 @@ struct lantern_app_entry: size_t struct_size; const char*id; const char*platform
 struct lantern_app_include: const char*app_id; uint64_t version_code
 struct lantern_apps_filter: size_t struct_size; lantern_str platform; lantern_str type; lantern_str format; lantern_str title_id; lantern_str q
 struct lantern_apps_query: size_t struct_size; const char*platform; const char*type; const char*title_id; const char*q; const char*sort; uint32_t page_size; const char*cursor; const char*format
+struct lantern_cheat_entry: size_t struct_size; const char*id; const char*platform; const char*title_id; const char*build_id; const char*source; const char*note; const char*updated; uint64_t size; uint8_t sha256[32]
 struct lantern_cheat_write: size_t struct_size; const char*platform; const char*title_id; const char*build_id; const char*source; const char*note; const char*text
 struct lantern_cheats_query: size_t struct_size; const char*platform; const char*title_id; const char*build_id
 struct lantern_client_config: size_t struct_size; const char*origin; const char*user_agent; const char*platform; const char*accept_language; lantern_transport*transport; lantern_random*random; lantern_clock*clock; lantern_trust*trust; lantern_deprecation_log*deprecations; const lantern_allocator*allocator; const lantern_limits*limits; size_t max_error_body; lantern_request_signer*signer
@@ -1241,7 +1244,7 @@ struct lantern_invitation_create: size_t struct_size; const char*user; const cha
 struct lantern_invitation_info: size_t struct_size; const char*id; const char*code; const char*user; const char*const*scopes; size_t scope_count; int64_t expires; uint32_t devices; uint32_t used; const lantern_rating_cap_input*rating_cap; const char*note; int64_t created
 struct lantern_invitation_link: size_t struct_size; char code[33]; bool has_spki; uint8_t spki[32]
 struct lantern_launch_issue: size_t struct_size; lantern_str path; lantern_str hint; lantern_data_issue issue; bool in_group
-struct lantern_library_callbacks: size_t struct_size; void*user; lantern_status(*platforms)(void*user, lantern_platform_sink*sink, lantern_error*error); lantern_status(*apps)(void*user, const lantern_apps_filter*filter, lantern_app_sink*sink, lantern_error*error); lantern_status(*file)(void*user, lantern_str name, lantern_file_sink*sink, lantern_error*error); void(*release)(void*user); lantern_status(*titles)(void*user, lantern_str languages, lantern_title_sink*sink, lantern_error*error); lantern_status(*media)(void*user, lantern_str name, lantern_file_sink*sink, lantern_error*error); lantern_status(*sections)(void*user, lantern_str languages, lantern_section_sink*sink, lantern_error*error); lantern_status(*journal_position)(void*user, lantern_journal_position_sink*sink, lantern_error*error); lantern_status(*app_changes)(void*user, uint64_t after, lantern_str platform, lantern_app_changes_sink*sink, lantern_error*error); lantern_status(*title_changes)(void*user, uint64_t after, lantern_str platform, lantern_str languages, lantern_title_changes_sink*sink, lantern_error*error); lantern_status(*homebrew)(void*user, lantern_str languages, lantern_homebrew_sink*sink, lantern_error*error)
+struct lantern_library_callbacks: size_t struct_size; void*user; lantern_status(*platforms)(void*user, lantern_platform_sink*sink, lantern_error*error); lantern_status(*apps)(void*user, const lantern_apps_filter*filter, lantern_app_sink*sink, lantern_error*error); lantern_status(*file)(void*user, lantern_str name, lantern_file_sink*sink, lantern_error*error); void(*release)(void*user); lantern_status(*titles)(void*user, lantern_str languages, lantern_title_sink*sink, lantern_error*error); lantern_status(*media)(void*user, lantern_str name, lantern_file_sink*sink, lantern_error*error); lantern_status(*sections)(void*user, lantern_str languages, lantern_section_sink*sink, lantern_error*error); lantern_status(*journal_position)(void*user, lantern_journal_position_sink*sink, lantern_error*error); lantern_status(*app_changes)(void*user, uint64_t after, lantern_str platform, lantern_app_changes_sink*sink, lantern_error*error); lantern_status(*title_changes)(void*user, uint64_t after, lantern_str platform, lantern_str languages, lantern_title_changes_sink*sink, lantern_error*error); lantern_status(*homebrew)(void*user, lantern_str languages, lantern_homebrew_sink*sink, lantern_error*error); lantern_status(*cheats)(void*user, lantern_cheat_sink*sink, lantern_error*error); lantern_status(*cheat_file)(void*user, lantern_str id, lantern_file_sink*sink, lantern_error*error); lantern_status(*write_cheat)(void*user, const lantern_cheat_write*set, lantern_str replacing, lantern_cheat_sink*sink, lantern_error*error); lantern_status(*delete_cheat)(void*user, lantern_str id, bool*found, lantern_error*error)
 struct lantern_limits: size_t struct_size; size_t max_document; size_t max_depth; size_t max_string; size_t max_memory
 struct lantern_manifest_item: const char*path; uint64_t size; uint8_t sha256[32]
 struct lantern_mbedtls_options: size_t struct_size; lantern_random*random; lantern_trust*trust; const char*ca_pem; uint32_t timeout_ms

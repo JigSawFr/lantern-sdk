@@ -576,6 +576,238 @@ static void fill_android_title(lantern_title_entry* title)
     title->genre_count                   = 1;
 }
 
+/* ------------------------------------------- Cheat sets */
+
+/* The cheat sets (§ 10) the library keeps, in memory, written to by clients with the scope cheats.write. The
+ * server calls the callbacks below one at a time, but a text it has begun to send is read after the call that
+ * gave it: so the text of a set is an immutable blob that is never freed (the demo does not run for long). */
+typedef struct cheat_blob
+{
+    uint64_t size;
+    uint8_t* bytes;
+} cheat_blob;
+
+typedef struct demo_cheat
+{
+    bool used;
+    char id[32];
+    char platform[32];
+    char title_id[72];
+    char build_id[72];
+    char source[72];
+    char note[128];
+    char updated[32];
+    uint64_t size;
+    uint8_t sha256[32];
+    cheat_blob* blob;
+} demo_cheat;
+
+#define CHEAT_MAX 32
+static demo_cheat cheat_sets[CHEAT_MAX];
+
+static void copy_text(char* out, size_t capacity, const char* from)
+{
+    snprintf(out, capacity, "%s", from == NULL ? "" : from);
+}
+
+static void cheat_time(char out[32])
+{
+    const time_t now = time(NULL);
+    struct tm parts;
+    gmtime_r(&now, &parts);
+    strftime(out, 32, "%Y-%m-%dT%H:%M:%SZ", &parts);
+}
+
+/* The text of a set: kept as is, and its size and SHA-256 */
+static bool keep_text(demo_cheat* set, const char* text)
+{
+    const size_t size = strlen(text);
+    cheat_blob* blob  = malloc(sizeof(*blob));
+    uint8_t* bytes    = malloc(size == 0 ? 1 : size);
+    if (blob == NULL || bytes == NULL)
+    {
+        free(blob);
+        free(bytes);
+        return false;
+    }
+    memcpy(bytes, text, size);
+    blob->size  = size;
+    blob->bytes = bytes;
+    set->blob   = blob; /* the one before is still read by whoever has it */
+    set->size   = size;
+    lantern_sha256(bytes, size, set->sha256);
+    cheat_time(set->updated);
+    return true;
+}
+
+/* What identifies a set gives its id: the same set, the same id ("cs_" and 18 hex digits) */
+static void cheat_id(demo_cheat* set)
+{
+    char identity[400];
+    const int length = snprintf(identity, sizeof(identity), "%s\x1f%s\x1f%s\x1f%s\x1f", set->platform,
+        set->title_id, set->build_id, set->source);
+    uint8_t digest[32];
+    char hex[65];
+    lantern_sha256((const uint8_t*)identity, length > 0 ? (size_t)length : 0, digest);
+    hex_of(digest, hex);
+    snprintf(set->id, sizeof(set->id), "cs_%.18s", hex);
+}
+
+static lantern_status put_cheat_entry(lantern_cheat_sink* sink, const demo_cheat* set)
+{
+    lantern_cheat_entry entry = LANTERN_INIT(lantern_cheat_entry);
+    entry.id                  = set->id;
+    entry.platform            = set->platform;
+    entry.title_id            = set->title_id;
+    entry.build_id            = set->build_id;
+    entry.source              = set->source;
+    entry.note                = set->note;
+    entry.updated             = set->updated;
+    entry.size                = set->size;
+    memcpy(entry.sha256, set->sha256, sizeof(entry.sha256));
+    return lantern_cheat_sink_add(sink, &entry);
+}
+
+static demo_cheat* find_cheat_set(lantern_str id)
+{
+    for (size_t i = 0; i < CHEAT_MAX; ++i)
+    {
+        if (cheat_sets[i].used && strlen(cheat_sets[i].id) == id.size
+            && memcmp(cheat_sets[i].id, id.data, id.size) == 0)
+            return &cheat_sets[i];
+    }
+    return NULL;
+}
+
+/* Two sources for one build of a game, one for another */
+static bool make_cheats(void)
+{
+    static const struct
+    {
+        const char* title_id;
+        const char* build_id;
+        const char* source;
+        const char* note;
+        const char* text;
+    } seeds[] = {
+        { "0100AB1200010000", "AB12CD34EF560789", "Community list", "Endless lamp oil",
+            "[Endless lamp oil]\n04000000 0011A0B0 00000063\n" },
+        { "0100AB1200010000", "AB12CD34EF560789", "Mira", "", "[Slow comets]\n04000000 0011A0C8 00000001\n" },
+        { "0100CD3400020000", "0123456789ABCDEF", "Community list", "",
+            "[Moon jump]\n04000000 00ABC010 0000FFFF\n" },
+    };
+    for (size_t i = 0; i < sizeof(seeds) / sizeof(seeds[0]); ++i)
+    {
+        demo_cheat* set = &cheat_sets[i];
+        set->used       = true;
+        copy_text(set->platform, sizeof(set->platform), "switch");
+        copy_text(set->title_id, sizeof(set->title_id), seeds[i].title_id);
+        copy_text(set->build_id, sizeof(set->build_id), seeds[i].build_id);
+        copy_text(set->source, sizeof(set->source), seeds[i].source);
+        copy_text(set->note, sizeof(set->note), seeds[i].note);
+        cheat_id(set);
+        if (!keep_text(set, seeds[i].text))
+            return false;
+    }
+    return true;
+}
+
+static lantern_status library_cheats(void* user, lantern_cheat_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)error;
+    for (size_t i = 0; i < CHEAT_MAX; ++i)
+    {
+        if (!cheat_sets[i].used)
+            continue;
+        const lantern_status status = put_cheat_entry(sink, &cheat_sets[i]);
+        if (status != LANTERN_OK)
+            return status;
+    }
+    return LANTERN_OK;
+}
+
+static lantern_status cheat_read(
+    void* user, uint64_t offset, uint8_t* out, size_t size, size_t* read, lantern_error* error)
+{
+    (void)error;
+    const cheat_blob* blob = user;
+    if (offset >= blob->size)
+    {
+        *read = 0;
+        return LANTERN_OK;
+    }
+    size_t take = size;
+    if ((uint64_t)take > blob->size - offset)
+        take = (size_t)(blob->size - offset);
+    memcpy(out, blob->bytes + offset, take);
+    *read = take;
+    return LANTERN_OK;
+}
+
+static lantern_status library_cheat_file(
+    void* user, lantern_str id, lantern_file_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)error;
+    const demo_cheat* set = find_cheat_set(id);
+    if (set == NULL)
+        return LANTERN_OK; /* nothing under that id: a 404 */
+    lantern_file_info info = LANTERN_INIT(lantern_file_info);
+    info.size              = set->size;
+    memcpy(info.sha256, set->sha256, sizeof(info.sha256));
+    info.content_type                    = "text/plain; charset=utf-8";
+    lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
+    reader.user                          = set->blob;
+    reader.read                          = cheat_read;
+    return lantern_file_sink_set(sink, &info, &reader);
+}
+
+/* A set written: new, or, with `replacing`, the text and note of that set (the server has checked it) */
+static lantern_status library_write_cheat(void* user, const lantern_cheat_write* write, lantern_str replacing,
+    lantern_cheat_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)error;
+    demo_cheat* set = NULL;
+    if (replacing.size > 0)
+    {
+        set = find_cheat_set(replacing);
+        if (set == NULL)
+            return LANTERN_ERROR_USAGE;
+    }
+    else
+    {
+        for (size_t i = 0; i < CHEAT_MAX && set == NULL; ++i)
+            if (!cheat_sets[i].used)
+                set = &cheat_sets[i];
+        if (set == NULL)
+            return LANTERN_ERROR_LIMIT; /* the demo keeps CHEAT_MAX sets */
+        memset(set, 0, sizeof(*set));
+        copy_text(set->platform, sizeof(set->platform), write->platform);
+        copy_text(set->title_id, sizeof(set->title_id), write->title_id);
+        copy_text(set->build_id, sizeof(set->build_id), write->build_id);
+        copy_text(set->source, sizeof(set->source), write->source);
+        cheat_id(set);
+    }
+    copy_text(set->note, sizeof(set->note), write->note);
+    if (!keep_text(set, write->text))
+        return LANTERN_ERROR_LIMIT;
+    set->used = true;
+    return put_cheat_entry(sink, set);
+}
+
+static lantern_status library_delete_cheat(void* user, lantern_str id, bool* found, lantern_error* error)
+{
+    (void)user;
+    (void)error;
+    demo_cheat* set = find_cheat_set(id);
+    *found          = set != NULL;
+    if (set != NULL)
+        set->used = false; /* its text stays for a reader that has begun */
+    return LANTERN_OK;
+}
+
 /* Four titles: the first with all its sheet (an icon of the server's, a banner and a video elsewhere),
  * the others sparser */
 static lantern_status library_titles(
@@ -1262,7 +1494,7 @@ int main(int argc, char** argv)
         }
         port = (unsigned)given;
     }
-    if (!make_packages() || !make_brews())
+    if (!make_packages() || !make_brews() || !make_cheats())
     {
         fprintf(stderr, "demo server: out of memory\n");
         return 1;
@@ -1290,6 +1522,10 @@ int main(int argc, char** argv)
     callbacks.app_changes               = library_app_changes;
     callbacks.title_changes             = library_title_changes;
     callbacks.homebrew                  = library_homebrew;
+    callbacks.cheats                    = library_cheats;
+    callbacks.cheat_file                = library_cheat_file;
+    callbacks.write_cheat               = library_write_cheat;
+    callbacks.delete_cheat              = library_delete_cheat;
     if (lantern_library_create(&callbacks, NULL, &library, &error) != LANTERN_OK)
         return fail_with("library", &error);
     if (export_to != NULL)

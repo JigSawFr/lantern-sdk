@@ -42,6 +42,7 @@ set(LANTERN_C_UNIT_SOURCES
     unit/accounts_tests.c
     unit/catalog_tests.c
     unit/homebrew_server_tests.c
+    unit/cheats_server_tests.c
     unit/static_export_tests.c)
 
 # Against the shared library (what it exports is enough) and the static one
