@@ -3,6 +3,7 @@
 #include "callbacks.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -16,6 +17,7 @@
 #include <lantern/accounts.hpp>
 #include <lantern/homebrew.hpp>
 #include <lantern/server.hpp>
+#include <lantern/sha256.hpp>
 
 using namespace lantern_c;
 
@@ -25,6 +27,7 @@ namespace
 constexpr std::string_view default_base = "/api/lantern";
 constexpr std::size_t max_requires      = 8;
 constexpr std::size_t max_includes      = 16;
+constexpr std::size_t max_mirrors       = 8;
 
 lantern::String terminated(std::string_view value, Resource* resource)
 {
@@ -51,6 +54,37 @@ bool is_file_name(std::string_view name) noexcept
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.'
             || c == '_' || c == '-' || c == '~';
     });
+}
+
+// The other addresses of a file's bytes (§ 19.2), 8 at most
+bool copy_mirrors(const char* const* from, std::size_t count, lantern::Vector<lantern::Mirror>& out)
+{
+    if (count > max_mirrors || (count > 0 && from == nullptr))
+        return false;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (text(from[i]).empty())
+            return false;
+        out.emplace_back();
+        out.back().url.assign(text(from[i]));
+    }
+    return true;
+}
+
+// The `chunks` of a file (§ 22.1): its index is at <base>/v1/chunks/sha256/<the file's SHA-256>
+void copy_chunks(bool has, std::uint64_t size, const std::uint8_t index_sha256[32], const lantern::Digest& file,
+    std::string_view base, const lantern::Allocator& allocator, std::optional<lantern::AppChunks>& out)
+{
+    if (!has)
+        return;
+    lantern::AppChunks chunks(allocator);
+    const auto hex = lantern::to_hex(file);
+    chunks.url.assign(base);
+    chunks.url.append("/v1/chunks/sha256/");
+    chunks.url.append(hex.data(), hex.size());
+    chunks.size   = size;
+    chunks.sha256 = digest_of(index_sha256);
+    out           = std::move(chunks);
 }
 
 // An image of the app's, or nothing when its url is missing.
@@ -109,6 +143,9 @@ bool copy_package(const lantern_package_entry* from, std::string_view base,
     out.file.append(text(given.file_name));
     out.size   = given.size;
     out.sha256 = digest_of(given.sha256);
+    if (!copy_mirrors(given.mirrors, given.mirror_count, out.mirrors))
+        return false;
+    copy_chunks(given.has_chunks, given.chunks_size, given.chunks_sha256, out.sha256, base, allocator, out.chunks);
     out.path.assign(text(given.path));
     for (std::size_t i = 0; i < given.manifest_count; ++i)
     {
@@ -516,6 +553,21 @@ struct lantern_library final : lantern::Library, lantern::Journal, CallbackHolde
         return found;
     }
 
+    [[nodiscard]] lantern::Result<std::optional<lantern::LibraryFile>> chunk_index(
+        const lantern::Digest& file_sha256, const lantern::Allocator& /*allocator*/) override
+    {
+        std::optional<lantern::LibraryFile> out;
+        if (callbacks().chunk_index == nullptr)
+            return out;
+        lantern_file_sink sink { &out, resource() };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().chunk_index(callbacks().user, file_sha256.data(), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(from_callback(
+                status, &error, lantern::Category::storage, "the library's chunk index failed"));
+        return out;
+    }
+
     // The journal is the library itself, answering through the app's callbacks
     [[nodiscard]] lantern::Journal* journal() override
     {
@@ -648,6 +700,10 @@ LANTERN_API lantern_status lantern_app_sink_add(lantern_app_sink* sink, const la
     out.file.append(text(given.file_name));
     if (given.has_installed_size)
         out.installed_size = given.installed_size;
+    if (!copy_mirrors(given.mirrors, given.mirror_count, out.mirrors))
+        return LANTERN_ERROR_USAGE;
+    copy_chunks(given.has_chunks, given.chunks_size, given.chunks_sha256, out.sha256, sink->base, allocator,
+        out.chunks);
     sink->out->push_back(std::move(out));
     return LANTERN_OK;
 }
@@ -1089,6 +1145,17 @@ LANTERN_API lantern_status lantern_server_create(const lantern_server_options* o
     if (given.upload_hours != 0)
         made.save_limits.upload_hours = given.upload_hours;
     made.encrypted_saves = !given.no_encrypted_saves;
+
+    // Differential updates (§ 22) and peers (§ 19.3)
+    made.deltas = given.deltas;
+    if (given.grant_seed != nullptr)
+    {
+        std::array<std::uint8_t, 32> seed {};
+        std::memcpy(seed.data(), given.grant_seed, seed.size());
+        made.grant_seed = seed;
+    }
+    if (given.grant_lifetime != 0)
+        made.grant_lifetime = given.grant_lifetime;
 
     const lantern::Allocator memory(resource.get());
     library->base.assign(base);

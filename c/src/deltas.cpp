@@ -9,6 +9,8 @@
 
 #include <lantern/canonical.hpp>
 #include <lantern/chunks.hpp>
+#include <lantern/json.hpp>
+#include <lantern/sha256.hpp>
 #include <lantern/static_library.hpp>
 
 #include "callbacks.hpp"
@@ -368,6 +370,109 @@ LANTERN_API lantern_status lantern_canonical_number(
     if (auto done = lantern::canonical_number(text(number), written); !done)
         return fail(error, done.error());
     *out = give_string(resource.get(), std::move(written));
+    return ok(error);
+}
+
+LANTERN_API lantern_status lantern_chunk_index_cut(const lantern_file_reader_callbacks* reader, uint64_t size,
+    uint64_t chunker_size, const lantern_allocator* allocator, lantern_string** out, lantern_error* error)
+{
+    if (out == nullptr)
+        return usage(error, "out is NULL");
+    *out = nullptr;
+    if (reader == nullptr || reader->read == nullptr || size == 0)
+        return usage(error, "a reader and a size above zero are required");
+    const ScopedResource resource(allocator);
+    if (!resource)
+        return usage(error, "an allocator without its functions");
+    std::uint64_t chunker = chunker_size;
+    if (chunker == 0)
+    {
+        const auto chosen = lantern::cdc_size_for(size);
+        if (!chosen)
+            return usage(error, "the file is too large for any chunker (SPEC.md 22.1)");
+        chunker = *chosen;
+    }
+    const auto bounds = lantern::cdc_bounds(chunker);
+    if (!bounds)
+        return usage(error, "a chunker's size is a power of two from 65536 to 4194304 (SPEC.md 22.2)");
+
+    const lantern::Allocator memory(resource.get());
+    const lantern_file_reader_callbacks given = copy_struct(reader);
+    // Held: what is read and not yet cut. A chunk is at most `bounds->max` bytes, and the chunker looks at
+    // no more than that, so a window of that size cuts as the whole file would.
+    lantern::Vector<std::byte> window(bounds->max, std::byte {}, memory);
+    std::size_t begin       = 0;
+    std::size_t end         = 0;
+    std::uint64_t consumed  = 0;
+    std::uint64_t read_upto = 0;
+    lantern::Sha256 whole;
+    lantern::String text(memory);
+    lantern::json::Writer w(text);
+    w.begin_object();
+    w.key("chunker");
+    w.begin_object();
+    w.key("alg");
+    w.string(lantern::cdc_algorithm);
+    w.key("size");
+    w.number(chunker);
+    w.end_object();
+    w.key("chunks");
+    w.begin_array();
+    while (consumed < size)
+    {
+        // Fill the window from the file, as far as it goes
+        if (begin > 0)
+        {
+            std::copy(window.begin() + static_cast<std::ptrdiff_t>(begin),
+                window.begin() + static_cast<std::ptrdiff_t>(end), window.begin());
+            end -= begin;
+            begin = 0;
+        }
+        while (end < window.size() && read_upto < size)
+        {
+            const std::size_t wanted
+                = static_cast<std::size_t>(std::min<std::uint64_t>(window.size() - end, size - read_upto));
+            std::size_t got     = 0;
+            lantern_error fault = {};
+            fault.struct_size   = sizeof(fault);
+            const lantern_status status = given.read(
+                given.user, read_upto, reinterpret_cast<std::uint8_t*>(window.data() + end), wanted, &got, &fault);
+            if (status != LANTERN_OK)
+                return fail(error,
+                    from_callback(status, &fault, lantern::Category::storage, "the file could not be read"));
+            if (got == 0 || got > wanted)
+                return fail(error, lantern::Category::storage,
+                    "the file ends before its size, or the reader gave more than asked");
+            end += got;
+            read_upto += got;
+        }
+        // Cut what the window decides: all of it at the file's end, else only while a whole chunk fits
+        const bool last = read_upto >= size;
+        while (begin < end && (last || end - begin >= bounds->max))
+        {
+            const std::span<const std::byte> rest(window.data() + begin, end - begin);
+            const std::size_t length = lantern::cdc_next(rest, *bounds);
+            const auto chunk         = rest.first(length);
+            whole.update(chunk);
+            const auto hex = lantern::to_hex(lantern::Sha256::of(chunk));
+            w.begin_array();
+            w.number(static_cast<std::uint64_t>(length));
+            w.string(std::string_view(hex.data(), hex.size()));
+            w.end_array();
+            begin += length;
+            consumed += length;
+        }
+    }
+    w.end_array();
+    const auto file_hex = lantern::to_hex(whole.finish());
+    w.key("schema");
+    w.number(lantern::known_schema);
+    w.key("sha256");
+    w.string(std::string_view(file_hex.data(), file_hex.size()));
+    w.key("size");
+    w.number(size);
+    w.end_object();
+    *out = give_string(resource.get(), std::move(text));
     return ok(error);
 }
 

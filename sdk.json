@@ -457,7 +457,7 @@
         },
         "c": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         },
         "python": {
           "client": "yes",
@@ -544,7 +544,7 @@
         },
         "c": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         },
         "python": {
           "client": "yes",

@@ -30,7 +30,7 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 (below): so far Lantern Core, the library of apps and their files, and, since
 version 10, the accounts of § 5: tokens, pairing, invitations and signed
 requests, and, since version 11, the titles (§ 7) with their images, and the
-sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them, and, since version 16, the save backups (§ 9), the encrypted ones too. Since version 9, that library can also be written as a static library.
+sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them, and, since version 16, the save backups (§ 9), the encrypted ones too, and, since version 17, the differential updates (§ 22) and the peers' grants (§ 19.3), with the mirrors of a package (§ 19.2). Since version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -401,6 +401,16 @@ archive, the limits `save_body`, `save_size`, `save_chunk`, `saves_kept` and `up
 the backups kept per title, erasing an account's backups with the account); the store keeps
 bytes and documents, per account, and a body reaches it piece by piece (`append`), so that a
 large save is never held in memory by the server.
+Since version 17, `lantern_server_options.deltas` offers the chunk indexes of § 22 (the route
+`<base>/v1/chunks/sha256/<hex>` and `features.deltas`): an app or a package (`lantern_app_entry`,
+`lantern_package_entry`) says `has_chunks` with the `chunks_size` and `chunks_sha256` of its index, the
+server names the index's address after the file's SHA-256, and the library's `chunk_index` callback gives
+its bytes (put with `lantern_file_sink_set()`, read by pieces). `lantern_chunk_index_cut()` makes one from a file
+read by pieces (lantern-cdc-1, the chunker chosen or given): cut it once per file and keep it, as the demo does at
+start. `grant_seed` (32 bytes of an Ed25519 key) offers `peers`: the grant key in the handshake and the grants
+for the files of the library (`grant_lifetime`, 1 to 900 seconds); `mirrors` (8 at most) of an app or a package
+are the other addresses of its bytes (§ 19.2). The demo serves both, and a second server of the same files as the
+mirror of its android app.
 The other families come with the next versions of the API.
 
 ```c
@@ -841,9 +851,8 @@ the reference server.
 
 - What the C++ library leaves for later (DNS-SD, compression, Annex B's
   retries).
-- The server's other slices: events, peers, sync and differential updates; a port's `one_of` data groups,
-  the `chunks` and `mirrors` of a package, and the library's observer. Until they are there, `lantern_server_*` serves the library family
-  alone.
+- The server's other slices: events (with the library's observer) and sync; a port's `one_of` data groups.
+  Until they are there, `lantern_server_*` offers the families listed above, not these.
 - The Swift and Kotlin bindings are examples, not packages: an app copies
   the pattern, or a later binding builds on it.
 

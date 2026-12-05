@@ -8,7 +8,9 @@ few lines of POSIX sockets. It serves Lantern Core: the handshake, the platforms
 sorts, pages and cursors, what a device is missing, and the files with their ranges; and, with accounts
 (`--accounts`, the library's store in memory: mira, noor and the demo console's token, as the C++ demo's), the tokens,
 the pairing, the invitations, the signed requests and the administration API of § 5, and the requests for games of § 11
-(the library's store in memory), which the administration API decides. The suite runs four times,
+(the library's store in memory), which the administration API decides. The library also gives the differential updates (§ 22: the chunk
+indexes of the two updates of a game, cut at start) and the peers' grants (§ 19.3), and a second server of the same files, with no
+token, is the mirror of its android app (§ 19.2): `--fetch-mirrors` reads it. The suite runs four times,
 each against a demo of its own (the pairing and invitation checks leave their address rate limited for a while):
 
 - anonymously, with no account store: the library alone;
@@ -21,7 +23,7 @@ each against a demo of its own (the pairing and invitation checks leave their ad
 
 This script fails when a check fails, when a check of what the server serves is not a pass, when an unexpected
 warning is raised, or when Lantern Core (and, with accounts, +admin) is not among the levels reached. The families
-a later slice adds to the C server (SPEC.md § 17: saves... in c/README.md) are not offered, and the
+a later slice adds to the C server (SPEC.md § 17: events, sync... in c/README.md) are not offered, and the
 suite says so. Every check of what the server serves must pass, the change journal's (`changes`, `titles.changes`),
 the homebrew's and the cheat sets' (written, with the console's token) included.
 
@@ -68,17 +70,18 @@ cpp = reference()
 TITLES_MORE = ["features.titles", "features.sections", "titles.known", "titles.unknown", "titles.bulk", "titles.bulk-limit", "titles.images",
                "titles.bad-token", "features.changes", "changes.token", "changes.bad-token", "titles.changes"] + cpp.HOMEBREW + cpp.CHEATS
 # The checks that must pass, not be skipped, by what the demo serves: the library alone...
-LIBRARY_ONLY = cpp.LIBRARY + CORE_MORE + TITLES_MORE
+LIBRARY_ONLY = cpp.LIBRARY + CORE_MORE + TITLES_MORE + cpp.DELTAS
 # ...and, with accounts: pairing, invitations and signatures (the C++ demo's, but for the cheats), the console's
 # token, the save backups (the encrypted ones too), the requests for games and the administration API, which
 # decides them
-ACCOUNTS = LIBRARY_ONLY + cpp.PAIRING + cpp.WITH_TOKEN + cpp.SAVES + cpp.REQUESTS + cpp.ADMIN
-LEVELS = ("Lantern Core", "+homebrew", "+saves", "+cheats", "+requests", "+admin")
+ACCOUNTS = LIBRARY_ONLY + cpp.PAIRING + cpp.WITH_TOKEN + cpp.SAVES + cpp.REQUESTS + cpp.ADMIN + cpp.PEERS
+LEVELS = ("Lantern Core", "+homebrew", "+saves", "+cheats", "+requests", "+admin", "+peers", "+deltas")
 # What no demo can pass yet, and why
 EXPECTED_FAILURES = {}
 # (name, the demo's flags, whether it has a token, the levels it must reach, the checks that must pass)
 RUNS = [
-    ("anonymous", [], False, ("Lantern Core", "+homebrew", "+cheats"), LIBRARY_ONLY + cpp.ANONYMOUS),
+    ("anonymous", [], False, ("Lantern Core", "+homebrew", "+cheats", "+peers", "+deltas"),
+     LIBRARY_ONLY + cpp.PEERS + cpp.ANONYMOUS),
     ("accounts, with a token", ["--accounts"], True, LEVELS + ("+encrypted_saves",),
      ACCOUNTS + cpp.ENCRYPTED_SAVES),
     ("private, with a token", ["--private"], True, LEVELS + ("+encrypted_saves",),
@@ -94,7 +97,8 @@ def run_once(args, key_file, name, flags, token, levels_needed, required):
         if not url.startswith("http://127.0.0.1:"):
             print(f"the demo server did not say where it listens: {url!r}", file=sys.stderr)
             return False
-        command = [sys.executable, args.suite, url, "--origin", args.origin]
+        # The mirror the demo announces (§ 19.2) is read too, with no token
+        command = [sys.executable, args.suite, url, "--origin", args.origin, "--fetch-mirrors"]
         if token:
             command += ["--token", cpp.TOKEN, "--key", key_file, "--admin-writes"]
         if any(importlib.util.find_spec(m) is None for m in ("jsonschema", "referencing")):
