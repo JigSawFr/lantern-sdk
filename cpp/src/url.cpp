@@ -74,7 +74,26 @@ Result<UrlParts> split_url(std::string_view url) noexcept
     }
     if (out.host.empty())
         return fail(Category::usage, "a URL without a host");
-    for (const char c : out.host)
+    // An IPv6 zone (RFC 6874): `fe80::1%25eth0`, the `%25` kept as it is written
+    std::string_view checked = out.host;
+    if (out.authority.front() == '[')
+    {
+        if (const std::size_t zone = checked.find('%'); zone != std::string_view::npos)
+        {
+            const std::string_view id = checked.substr(zone);
+            const bool zone_ok        = id.starts_with("%25") && id.size() > 3 && id.size() <= 18
+                && std::ranges::all_of(id.substr(3),
+                    [](char c)
+                    {
+                        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                            || c == '.' || c == '_' || c == '-' || c == '~';
+                    });
+            if (!zone_ok)
+                return fail(Category::usage, "a malformed IPv6 zone");
+            checked = checked.substr(0, zone);
+        }
+    }
+    for (const char c : checked)
     {
         const bool allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
             || c == '.' || c == '-' || c == ':' || c == '_';

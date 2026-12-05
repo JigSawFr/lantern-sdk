@@ -281,7 +281,7 @@ TEST_CASE("dnssd: with no address of its own, the one the answer came from stand
 TEST_CASE("dnssd: an IPv6 address is written short, and names are not case-sensitive")
 {
     Raw address;
-    for (const int group : { 0xfe80, 0, 0, 0, 0x1234, 0, 0, 1 })
+    for (const int group : { 0xfd00, 0, 0, 0, 0x1234, 0, 0, 1 })
         u16(address, static_cast<std::uint16_t>(group));
     const Raw message = response({
         record(name({ "_LANTERN", "_TCP", "LOCAL" }), 12, name({ "Shelf", "_Lantern", "_tcp", "local" })),
@@ -292,8 +292,31 @@ TEST_CASE("dnssd: an IPv6 address is written short, and names are not case-sensi
     });
     const auto found  = servers_of(message, "fe80::1");
     REQUIRE(found.size() == 1);
-    CHECK(found[0].address == "fe80::1234:0:0:1");
-    CHECK(found[0].origin == "https://[fe80::1234:0:0:1]:8443");
+    CHECK(found[0].address == "fd00::1234:0:0:1");
+    CHECK(found[0].origin == "https://[fd00::1234:0:0:1]:8443");
+}
+
+TEST_CASE("dnssd: a link-local address keeps the zone of its source, and is not offered without one")
+{
+    Raw address;
+    for (const int group : { 0xfe80, 0, 0, 0, 0, 0, 0, 1 })
+        u16(address, static_cast<std::uint16_t>(group));
+    const Raw message = response({
+        record(name({ "_lantern", "_tcp", "local" }), 12, name({ "Shelf", "_lantern", "_tcp", "local" })),
+        record(name({ "Shelf", "_lantern", "_tcp", "local" }), 33, srv(8443, name({ "shelf", "local" }))),
+        record(name({ "Shelf", "_lantern", "_tcp", "local" }), 16,
+            txt({ "uid=" + std::string(uid), "path=/api/lantern", "v=1" })),
+        record(name({ "shelf", "local" }), 28, address),
+    });
+    const auto zoned  = servers_of(message, "fe80::1%eth0");
+    REQUIRE(zoned.size() == 1);
+    CHECK(zoned[0].address == "fe80::1%eth0");
+    CHECK(zoned[0].origin == "https://[fe80::1%25eth0]:8443");
+    // With no zone an fe80:: address leads nowhere; the answer's own IPv4 source stands for the host
+    CHECK(servers_of(message, "fe80::1").empty());
+    const auto from_v4 = servers_of(message, "192.168.1.99");
+    REQUIRE(from_v4.size() == 1);
+    CHECK(from_v4[0].address == "192.168.1.99");
 }
 
 TEST_CASE("dnssd: names are compressed as responders write them")

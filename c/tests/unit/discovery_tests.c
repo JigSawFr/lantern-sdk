@@ -154,13 +154,24 @@ typedef struct mdns
     int heard;
     uint8_t answer[512];
     size_t answer_size;
+    const char* group; /* where the question must go */
+    const char* from; /* the answer's source */
+    bool ipv6;
+    bool refuse; /* a host without IPv6: the socket cannot send */
 } mdns;
+
+static bool mdns_is_ipv6(void* user)
+{
+    return ((mdns*)user)->ipv6;
+}
 
 static lantern_status mdns_send(
     void* user, const char* address, uint16_t port, const uint8_t* bytes, size_t size)
 {
     mdns* net = user;
-    CHECK(strcmp(address, "224.0.0.251") == 0);
+    if (net->refuse)
+        return LANTERN_ERROR_TRANSPORT;
+    CHECK(strcmp(address, net->group) == 0);
     CHECK(port == 5353);
     CHECK(size > 12 && bytes[4] == 0 && bytes[5] == 1); /* one question */
     ++net->asked;
@@ -180,32 +191,34 @@ static lantern_status mdns_receive(
     ++net->heard;
     memcpy(buffer, net->answer, net->answer_size);
     out->size = net->answer_size;
-    snprintf(out->address, sizeof(out->address), "192.168.1.99");
+    snprintf(out->address, sizeof(out->address), "%s", net->from);
     out->port = 5353;
     *received = true;
     return LANTERN_OK;
 }
 
 static int found_servers;
+static char found_address[64];
+static char found_origin[96];
 static bool on_found_server(void* user, const lantern_discovered_server* server)
 {
     (void)user;
     ++found_servers;
-    CHECK(STR_EQ(server->address, "192.168.1.20"));
-    CHECK(STR_EQ(server->origin, "https://192.168.1.20:8443"));
+    snprintf(found_address, sizeof(found_address), "%.*s", (int)server->address.size, server->address.data);
+    snprintf(found_origin, sizeof(found_origin), "%.*s", (int)server->origin.size, server->origin.data);
     CHECK(STR_EQ(lantern_discovery_reply_get_name(server->reply), "Ines's shelf"));
     CHECK(STR_EQ(lantern_discovery_reply_get_base(server->reply), "/api/lantern"));
     return true;
 }
 
-static void dnssd_over_the_apps_socket(void)
+/* A responder's answer for the Ines's shelf instance: an A record, or an AAAA one */
+static void mdns_answer(mdns* net, bool v6)
 {
-    mdns net                     = { 0, 0, { 0 }, 0 };
     const char* const service[]  = { "_lantern", "_tcp", "local", NULL };
     const char* const instance[] = { "Ines's shelf", "_lantern", "_tcp", "local", NULL };
     const char* const host[]     = { "shelf", "local", NULL };
     uint8_t rdata[128];
-    uint8_t* at = net.answer;
+    uint8_t* at = net->answer;
     memset(at, 0, 12);
     at[2] = 0x84; /* a response */
     at[7] = 4; /* four answers */
@@ -222,16 +235,32 @@ static void dnssd_over_the_apps_socket(void)
         size += strlen(pairs[i]);
     }
     at += put_record(at, instance, 16, rdata, size);
-    const uint8_t address[4] = { 192, 168, 1, 20 };
-    at += put_record(at, host, 1, address, 4);
-    net.answer_size = (size_t)(at - net.answer);
+    const uint8_t v4_address[4]  = { 192, 168, 1, 20 };
+    const uint8_t v6_address[16] = { 0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
+    at += v6 ? put_record(at, host, 28, v6_address, 16) : put_record(at, host, 1, v4_address, 4);
+    net->answer_size = (size_t)(at - net->answer);
+}
 
+static lantern_udp_socket* mdns_socket(mdns* net, bool ipv6)
+{
+    net->group                      = ipv6 ? "ff02::fb" : "224.0.0.251";
+    net->from                       = ipv6 ? "fe80::1%eth0" : "192.168.1.99";
+    net->ipv6                       = ipv6;
     lantern_udp_callbacks callbacks = LANTERN_INIT(lantern_udp_callbacks);
-    callbacks.user                  = &net;
+    callbacks.user                  = net;
     callbacks.send_to               = mdns_send;
     callbacks.receive               = mdns_receive;
+    callbacks.is_ipv6               = mdns_is_ipv6;
     lantern_udp_socket* socket      = NULL;
-    REQUIRE_STATUS(lantern_udp_socket_create(&callbacks, NULL, &socket, NULL), LANTERN_OK);
+    CHECK(lantern_udp_socket_create(&callbacks, NULL, &socket, NULL) == LANTERN_OK);
+    return socket;
+}
+
+static void dnssd_over_the_apps_socket(void)
+{
+    mdns net = { 0, 0, { 0 }, 0, NULL, NULL, false, false };
+    mdns_answer(&net, false);
+    lantern_udp_socket* socket    = mdns_socket(&net, false);
     lantern_dnssd_options options = LANTERN_INIT(lantern_dnssd_options);
     options.wait_ms               = 200;
     found_servers                 = 0;
@@ -239,8 +268,62 @@ static void dnssd_over_the_apps_socket(void)
     REQUIRE_CALL(lantern_browse_dnssd(socket, &options, on_found_server, NULL, &error), LANTERN_OK, &error);
     CHECK(net.asked >= 1);
     CHECK(found_servers == 1);
+    CHECK(strcmp(found_address, "192.168.1.20") == 0);
+    CHECK(strcmp(found_origin, "https://192.168.1.20:8443") == 0);
     CHECK(lantern_browse_dnssd(NULL, &options, on_found_server, NULL, &error) < 0);
     lantern_udp_socket_free(socket);
+}
+
+/* The IPv6 socket asks ff02::fb; with the two, each is asked and both are read (API 20) */
+static void dnssd_on_the_ipv6_socket(void)
+{
+    mdns net6 = { 0, 0, { 0 }, 0, NULL, NULL, false, false };
+    mdns_answer(&net6, true);
+    lantern_udp_socket* socket6   = mdns_socket(&net6, true);
+    lantern_dnssd_options options = LANTERN_INIT(lantern_dnssd_options);
+    options.wait_ms               = 200;
+    lantern_error error           = LANTERN_INIT(lantern_error);
+    found_servers                 = 0;
+    REQUIRE_CALL(lantern_browse_dnssd(socket6, &options, on_found_server, NULL, &error), LANTERN_OK, &error);
+    CHECK(net6.asked >= 1);
+    CHECK(found_servers == 1);
+    /* fd00::5 is the host's AAAA record, the source's zone no part of it */
+    CHECK(strcmp(found_address, "fd00::5") == 0);
+    CHECK(strcmp(found_origin, "https://[fd00::5]:8443") == 0);
+
+    mdns net4 = { 0, 0, { 0 }, 0, NULL, NULL, false, false };
+    mdns_answer(&net4, false);
+    lantern_udp_socket* socket4 = mdns_socket(&net4, false);
+    found_servers               = 0;
+    REQUIRE_CALL(lantern_browse_dnssd_dual(socket4, socket6, &options, on_found_server, NULL, &error),
+        LANTERN_OK, &error);
+    CHECK(net4.asked >= 1);
+    CHECK(net6.asked >= 2);
+    CHECK(found_servers == 1); /* once by uid, IPv4 preferred */
+    CHECK(strcmp(found_address, "192.168.1.20") == 0);
+
+    options.ip_version = LANTERN_DNSSD_IP_V6;
+    found_servers      = 0;
+    const int asked4   = net4.asked;
+    REQUIRE_CALL(lantern_browse_dnssd_dual(socket4, socket6, &options, on_found_server, NULL, &error),
+        LANTERN_OK, &error);
+    CHECK(net4.asked == asked4);
+    CHECK(found_servers == 1);
+    CHECK(strcmp(found_address, "fd00::5") == 0);
+
+    /* A host without IPv6: IPv4 carries `all`, and `v6` is an error */
+    net6.refuse        = true;
+    options.ip_version = LANTERN_DNSSD_IP_ALL;
+    found_servers      = 0;
+    REQUIRE_CALL(lantern_browse_dnssd_dual(socket4, socket6, &options, on_found_server, NULL, &error),
+        LANTERN_OK, &error);
+    CHECK(found_servers == 1);
+    options.ip_version = LANTERN_DNSSD_IP_V6;
+    CHECK(lantern_browse_dnssd_dual(socket4, socket6, &options, on_found_server, NULL, &error) < 0);
+    CHECK(lantern_browse_dnssd_dual(NULL, socket6, &options, on_found_server, NULL, &error) < 0);
+    CHECK(lantern_browse_dnssd_dual(socket4, NULL, &options, on_found_server, NULL, &error) < 0);
+    lantern_udp_socket_free(socket4);
+    lantern_udp_socket_free(socket6);
 }
 
 static void the_librarys_transports(void)
@@ -363,6 +446,7 @@ const test_case discovery_tests[] = {
     { "discovery: datagrams and origins", datagrams },
     { "discovery: over the app's socket, each server once", discovery_over_the_apps_socket },
     { "discovery: DNS-SD over the app's socket", dnssd_over_the_apps_socket },
+    { "discovery: DNS-SD on an IPv6 socket, and on two", dnssd_on_the_ipv6_socket },
     { "transports: the library's own", the_librarys_transports },
     { "state: a download's, saved and loaded with its schema", download_state_files },
     { "state: an upload's, saved and loaded with its schema", upload_progress_files },

@@ -193,6 +193,15 @@ String ipv4_text(Bytes rdata, const Allocator& allocator)
     return out;
 }
 
+// Whether an IPv6 address is in fe80::/10 (what a zone is for).
+bool is_link_local(std::string_view address) noexcept
+{
+    if (address.size() < 4 || lower(address[0]) != 'f' || lower(address[1]) != 'e')
+        return false;
+    const char c = lower(address[2]);
+    return c == '8' || c == '9' || c == 'a' || c == 'b';
+}
+
 // An IPv6 address, its longest run of zero groups as `::` (RFC 5952).
 String ipv6_text(Bytes rdata, const Allocator& allocator)
 {
@@ -267,11 +276,14 @@ struct Host
     String key;
     String v4;
     String v6;
+    // The zone of the interface an AAAA answer came in by, if its source had one
+    String zone;
 
     explicit Host(const Allocator& allocator)
         : key(allocator)
         , v4(allocator)
         , v6(allocator)
+        , zone(allocator)
     {
     }
 };
@@ -351,20 +363,51 @@ class Gathered
 
     [[nodiscard]] const Vector<Instance>& instances() const noexcept { return instances_; }
 
-    // The address of an instance's host, or the one its answer came from.
-    [[nodiscard]] String address_of(const Instance& instance) const
+    // The address of an instance's host that `version` wants, or the one its
+    // answer came from; empty when there is none to offer.
+    [[nodiscard]] String address_of(const Instance& instance, DnssdIpVersion version) const
     {
+        String v4(allocator_);
+        String v6(allocator_);
         for (const Host& host : hosts_)
         {
-            if (host.key == instance.target)
+            if (host.key != instance.target)
+                continue;
+            v4 = host.v4;
+            v6 = host.v6;
+            // A link-local address means nothing without its interface
+            if (!v6.empty() && is_link_local(v6))
             {
-                if (!host.v4.empty())
-                    return host.v4;
-                if (!host.v6.empty())
-                    return host.v6;
+                if (host.zone.empty())
+                    v6.clear();
+                else
+                {
+                    v6.push_back('%');
+                    v6.append(host.zone);
+                }
             }
         }
-        return instance.from;
+        const bool from_v6  = instance.from.contains(':');
+        const auto fallback = [&](bool want_v6) -> String
+        {
+            if (instance.from.empty() || from_v6 != want_v6)
+                return String(allocator_);
+            if (from_v6 && is_link_local(instance.from) && !instance.from.contains('%'))
+                return String(allocator_);
+            return instance.from;
+        };
+        if (version != DnssdIpVersion::v6 && !v4.empty())
+            return v4;
+        if (version != DnssdIpVersion::v4 && !v6.empty())
+            return v6;
+        if (version != DnssdIpVersion::v6)
+        {
+            if (String from = fallback(false); !from.empty())
+                return from;
+        }
+        if (version != DnssdIpVersion::v4)
+            return fallback(true);
+        return String(allocator_);
     }
 
   private:
@@ -442,7 +485,11 @@ class Gathered
             if (type == type_a)
                 host->v4 = ipv4_text(rdata, allocator_);
             else
+            {
                 host->v6 = ipv6_text(rdata, allocator_);
+                if (const std::size_t percent = from.find('%'); percent != std::string_view::npos)
+                    host->zone.assign(from.substr(percent + 1));
+            }
         }
     }
 
@@ -541,17 +588,35 @@ bool is_uuid(std::string_view text) noexcept
 
 } // namespace
 
-Result<void> browse_dnssd(UdpSocket& socket, const DnssdOptions& options, DiscoveryHandler& handler)
+namespace
 {
-    if (options.address.empty())
+
+// A socket the question goes out of, and where.
+struct Channel
+{
+    UdpSocket* socket;
+    std::string_view address;
+    // An IPv6 socket that may be of a host without IPv6: its failure to send is no error
+    bool optional;
+};
+
+Result<void> browse(std::span<const Channel> channels, const DnssdOptions& options, DiscoveryHandler& handler)
+{
+    if (options.address.empty() || options.address6.empty())
         return fail(Category::usage, "a browse needs an address");
     const Allocator allocator(options.decode.memory);
     const std::string_view service = options.peers ? peer_service : server_service;
     Gathered gathered(service, allocator);
-    const auto send = [&](const String& message)
+    const auto send = [&](const String& message) -> Result<void>
     {
-        return socket.send_to(
-            options.address, options.port, std::as_bytes(std::span(message.data(), message.size())));
+        for (const Channel& channel : channels)
+        {
+            const auto sent = channel.socket->send_to(
+                channel.address, options.port, std::as_bytes(std::span(message.data(), message.size())));
+            if (!sent && !channel.optional)
+                return sent;
+        }
+        return {};
     };
     if (auto sent = send(question({}, service, type_ptr, allocator)); !sent)
         return sent;
@@ -580,14 +645,24 @@ Result<void> browse_dnssd(UdpSocket& socket, const DnssdOptions& options, Discov
         const auto next    = followed ? end : follow;
         const auto timeout = std::max(
             std::chrono::milliseconds(1), std::chrono::duration_cast<std::chrono::milliseconds>(next - now));
-        const auto got = socket.receive(buffer, timeout);
-        if (!got)
-            return std::unexpected(got.error());
-        if (!*got || (*got)->size > max_message)
-            continue;
-        const Datagram& datagram = **got;
-        const Bytes message(reinterpret_cast<const std::uint8_t*>(buffer.data()), datagram.size);
-        gathered.add(message, datagram.address_view());
+        for (std::size_t i = 0; i < channels.size(); ++i)
+        {
+            // Two sockets are listened to in turns, a few milliseconds each
+            const auto slice
+                = channels.size() == 1 ? timeout : std::min(timeout, std::chrono::milliseconds(10));
+            const auto got = channels[i].socket->receive(buffer, slice);
+            if (!got)
+            {
+                if (channels[i].optional)
+                    continue;
+                return std::unexpected(got.error());
+            }
+            if (!*got || (*got)->size > max_message)
+                continue;
+            const Datagram& datagram = **got;
+            const Bytes message(reinterpret_cast<const std::uint8_t*>(buffer.data()), datagram.size);
+            gathered.add(message, datagram.address_view());
+        }
     }
 
     Vector<String> seen(allocator);
@@ -595,8 +670,10 @@ Result<void> browse_dnssd(UdpSocket& socket, const DnssdOptions& options, Discov
     {
         if (!instance.has_port || !instance.has_txt || instance.port == 0)
             continue;
-        const String address = gathered.address_of(instance);
-        const auto origin    = discovered_origin(address, instance.port, allocator);
+        const String address = gathered.address_of(instance, options.ip_version);
+        if (address.empty())
+            continue;
+        const auto origin = discovered_origin(address, instance.port, allocator);
         if (!origin)
             continue;
         const auto path     = txt_value(instance.txt, "path");
@@ -695,6 +772,29 @@ Result<void> browse_dnssd(UdpSocket& socket, const DnssdOptions& options, Discov
             return {};
     }
     return {};
+}
+
+} // namespace
+
+Result<void> browse_dnssd(UdpSocket& socket, const DnssdOptions& options, DiscoveryHandler& handler)
+{
+    // The default group is IPv4's: an IPv6 socket asks the IPv6 one
+    const bool v6                = socket.is_ipv6();
+    const std::string_view where = v6 && options.address == mdns_group ? options.address6 : options.address;
+    const Channel channel { &socket, where, false };
+    return browse(std::span(&channel, 1), options, handler);
+}
+
+Result<void> browse_dnssd(
+    UdpSocket& socket4, UdpSocket& socket6, const DnssdOptions& options, DiscoveryHandler& handler)
+{
+    std::array<Channel, 2> channels {};
+    std::size_t count = 0;
+    if (options.ip_version != DnssdIpVersion::v6)
+        channels[count++] = Channel { &socket4, options.address, false };
+    if (options.ip_version != DnssdIpVersion::v4)
+        channels[count++] = Channel { &socket6, options.address6, options.ip_version == DnssdIpVersion::all };
+    return browse(std::span<const Channel>(channels.data(), count), options, handler);
 }
 
 } // namespace lantern

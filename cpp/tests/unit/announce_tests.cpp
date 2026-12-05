@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -96,10 +97,16 @@ struct Wire final : UdpSocket
     std::deque<std::pair<Raw, std::uint16_t>> inbox;
     std::string from = "192.168.1.20";
     std::function<void(Wire&, const Sent&)> on_send;
+    bool v6          = false;
+    bool refuse_send = false;
+
+    [[nodiscard]] bool is_ipv6() const noexcept override { return v6; }
 
     Result<void> send_to(
         std::string_view address, std::uint16_t port, std::span<const std::byte> bytes) override
     {
+        if (refuse_send)
+            return fail(Category::transport, "no IPv6 on this host");
         Raw copy(bytes.size());
         std::ranges::transform(
             bytes, copy.begin(), [](std::byte b) { return std::to_integer<std::uint8_t>(b); });
@@ -515,8 +522,21 @@ TEST_CASE("dnssd responder: what it refuses to advertise")
     CHECK_FALSE(make([](DnssdAdvertisement& a) { a.addresses = {}; }));
     const std::array<std::string_view, 1> bad { "192.168.1" };
     CHECK_FALSE(make([&](DnssdAdvertisement& a) { a.addresses = bad; }));
-    const std::array<std::string_view, 1> v6 { "fe80::1" };
-    CHECK_FALSE(make([&](DnssdAdvertisement& a) { a.addresses = v6; }));
+    // An IPv6 address is an AAAA record, a zone dropped; what is not one is refused
+    const std::array<std::string_view, 1> v6 { "fe80::1%eth0" };
+    CHECK(make([&](DnssdAdvertisement& a) { a.addresses = v6; }));
+    for (const std::string_view not_an_address : { "fe80::1::2", "12345::1", ":::", "1:2:3:4:5:6:7:8:9",
+             "1:2:3:4:5:6:7", "fe80:", "::1.2.3", "g::1", "" })
+    {
+        const std::array<std::string_view, 1> one { not_an_address };
+        CHECK_FALSE(make([&](DnssdAdvertisement& a) { a.addresses = one; }));
+    }
+    for (const std::string_view an_address : { "::", "::1", "fd00::5", "1:2:3:4:5:6:7:8",
+             "1:2:3:4:5:6:1.2.3.4", "::ffff:192.168.1.1", "2001:db8::" })
+    {
+        const std::array<std::string_view, 1> one { an_address };
+        CHECK_MESSAGE(make([&](DnssdAdvertisement& a) { a.addresses = one; }), an_address);
+    }
     const std::array<std::string_view, 9> many { "10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5",
         "10.0.0.6", "10.0.0.7", "10.0.0.8", "10.0.0.9" };
     CHECK_FALSE(make([&](DnssdAdvertisement& a) { a.addresses = many; }));
@@ -745,4 +765,211 @@ TEST_CASE("dnssd responder: hostile questions and answers are dropped, never cra
             byte = static_cast<std::uint8_t>(next());
         CHECK_FALSE(responder.reply(bytes_of(junk), "192.168.1.30"));
     }
+}
+
+// IPv6 (X1): AAAA records beside the A ones, and the group of the socket's family
+
+namespace
+{
+
+const std::array<std::string_view, 3> dual { "192.168.1.20", "fe80::1%eth0", "fd00::5" };
+const std::array<std::string_view, 1> v6_only { "fd00::5" };
+
+// What the host says for `type`: how many records of that type, and the 16 bytes of the first AAAA
+std::size_t answers_of(const DnssdResponder& responder, std::uint16_t type)
+{
+    const auto answered = responder.answer(bytes_of(question("shelf.local", type)), 5353);
+    return answered ? at16(raw(answered->message), 6) : 0;
+}
+
+} // namespace
+
+TEST_CASE("dnssd responder: AAAA records go beside the A ones, in the announcement and in the answers")
+{
+    auto made = DnssdResponder::for_server(shelf(), dual, "shelf");
+    REQUIRE(made);
+    const Raw announcement = raw(made->announcement(120));
+    CHECK(at16(announcement, 6) == 3 + 3); // PTR, SRV, TXT, one A and two AAAA
+    CHECK(answers_of(*made, 1) == 1);
+    CHECK(answers_of(*made, 28) == 2);
+    CHECK(answers_of(*made, 255) == 3);
+    // The AAAA's 16 bytes, the zone not written
+    const auto aaaa = made->answer(bytes_of(question("shelf.local", 28)), 5353);
+    REQUIRE(aaaa);
+    const Raw m = raw(aaaa->message);
+    // Each record is the name (13 bytes), 10 of header and the 16
+    const Raw first(m.end() - 39 - 16, m.end() - 39);
+    CHECK(first == Raw { 0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 });
+    const Raw second(m.end() - 16, m.end());
+    CHECK(second == Raw { 0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 });
+    // The PTR's additional records have them too
+    const auto ptr = made->answer(bytes_of(question("_lantern._tcp.local", 12)), 5353);
+    REQUIRE(ptr);
+    CHECK(at16(raw(ptr->message), 10) == 2 + 3);
+    // A host with one family says nothing of the other (no NSEC)
+    auto v4_host = DnssdResponder::for_server(shelf(), addresses, "shelf");
+    CHECK(answers_of(*v4_host, 28) == 0);
+    auto v6_host = DnssdResponder::for_server(shelf(), v6_only, "shelf");
+    CHECK(answers_of(*v6_host, 1) == 0);
+    CHECK(answers_of(*v6_host, 28) == 1);
+}
+
+TEST_CASE("dnssd responder: an IPv6 socket is written to ff02::fb, an IPv4 one to 224.0.0.251")
+{
+    auto made = DnssdResponder::for_server(shelf(), dual, "shelf");
+    REQUIRE(made);
+    Wire v4;
+    Wire v6;
+    v6.v6 = true;
+    REQUIRE(made->stop(v4));
+    REQUIRE(made->stop(v6));
+    CHECK(v4.sent[0].address == "224.0.0.251");
+    CHECK(v6.sent[0].address == "ff02::fb");
+    CHECK(v6.sent[0].port == 5353);
+    // The announcement is the same on both
+    CHECK(v4.sent[0].bytes == v6.sent[0].bytes);
+    // A question on the IPv6 group is answered there, and a legacy one is answered to its sender, a zone kept
+    v6.from = "fe80::2%eth0";
+    v6.inbox.emplace_back(question("shelf.local", 28, false), 40000);
+    REQUIRE(made->serve_once(v6, std::chrono::milliseconds(10)).value());
+    CHECK(v6.sent.back().address == "fe80::2%eth0");
+    CHECK(v6.sent.back().port == 40000);
+    v6.from = "2001:db8::2";
+    v6.inbox.emplace_back(question("shelf.local", 28, false), 40000);
+    CHECK_FALSE(made->serve_once(v6, std::chrono::milliseconds(10)).value());
+    v6.from = "fe80::2%eth0";
+    v6.inbox.emplace_back(question("shelf.local", 28, false), 5353);
+    REQUIRE(made->serve_once(v6, std::chrono::milliseconds(10)).value());
+    CHECK(v6.sent.back().address == "ff02::fb");
+    // claim() and announce() use it as well
+    Wire probing;
+    probing.v6 = true;
+    REQUIRE(made->claim(probing, ProbeOptions { std::chrono::milliseconds(1), 2 }));
+    for (const auto& sent : probing.sent)
+        CHECK(sent.address == "ff02::fb");
+}
+
+TEST_CASE("local addresses: a zone is not part of the address")
+{
+    CHECK(is_local_address("fe80::1%eth0"));
+    CHECK(is_local_address("fd00::5%2"));
+    CHECK_FALSE(is_local_address("2001:db8::1%eth0"));
+    CHECK_FALSE(is_local_address("%eth0"));
+}
+
+namespace
+{
+
+// A responder as the network of one family: an IPv6 wire carries the answers of the group `ff02::fb`
+Found browse_on(const DnssdResponder& responder, const DnssdOptions& base, const std::string& from, bool v6)
+{
+    Wire wire;
+    wire.v6      = v6;
+    wire.from    = from;
+    wire.on_send = [&](Wire& self, const Wire::Sent& sent)
+    {
+        const auto answered = responder.answer(bytes_of(sent.bytes), 40000);
+        if (answered)
+            self.inbox.emplace_back(raw(answered->message), 5353);
+    };
+    DnssdOptions options = base;
+    options.wait         = std::chrono::milliseconds(150);
+    Found found;
+    REQUIRE(browse_dnssd(wire, options, found));
+    CHECK(wire.sent.front().address == (v6 ? "ff02::fb" : "224.0.0.251"));
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("dnssd browse: an IPv6 socket asks ff02::fb and a server's AAAA is its address")
+{
+    auto made = DnssdResponder::for_server(shelf(), v6_only, "shelf");
+    REQUIRE(made);
+    DnssdOptions options;
+    options.ip_version = DnssdIpVersion::v6;
+    const Found found  = browse_on(*made, options, "fd00::5", true);
+    REQUIRE(found.servers.size() == 1);
+    CHECK(found.servers[0].address == "fd00::5");
+    CHECK(found.servers[0].origin == "https://[fd00::5]:8443");
+    // With `all`, a host with no IPv4 is found at its IPv6 address too
+    CHECK(browse_on(*made, DnssdOptions {}, "fd00::5", true).servers.size() == 1);
+    // IPv4 only, it is not found
+    options.ip_version = DnssdIpVersion::v4;
+    CHECK(browse_on(*made, options, "fd00::5", true).servers.empty());
+}
+
+TEST_CASE("dnssd browse: a link-local address keeps the zone its answer came by, and has none without one")
+{
+    const std::array<std::string_view, 1> link_local { "fe80::1" };
+    auto made = DnssdResponder::for_server(shelf(), link_local, "shelf");
+    REQUIRE(made);
+    DnssdOptions options;
+    options.ip_version = DnssdIpVersion::v6;
+    const Found zoned  = browse_on(*made, options, "fe80::1%eth0", true);
+    REQUIRE(zoned.servers.size() == 1);
+    CHECK(zoned.servers[0].address == "fe80::1%eth0");
+    CHECK(zoned.servers[0].origin == "https://[fe80::1%25eth0]:8443");
+    // No zone, nowhere to send to: nothing is offered
+    CHECK(browse_on(*made, options, "fe80::1", true).servers.empty());
+}
+
+TEST_CASE("dnssd browse: two sockets, one for each family")
+{
+    auto made = DnssdResponder::for_server(shelf(), dual, "shelf");
+    REQUIRE(made);
+    const auto network = [&](Wire& wire)
+    {
+        wire.on_send = [&](Wire& self, const Wire::Sent& sent)
+        {
+            if (const auto answered = made->answer(bytes_of(sent.bytes), 40000))
+                self.inbox.emplace_back(raw(answered->message), 5353);
+        };
+    };
+    const auto run = [&](DnssdIpVersion version, bool v6_works)
+    {
+        Wire v4;
+        Wire v6;
+        v6.v6          = true;
+        v6.from        = "fe80::1%eth0";
+        v6.refuse_send = !v6_works;
+        network(v4);
+        network(v6);
+        DnssdOptions options;
+        options.ip_version = version;
+        options.wait       = std::chrono::milliseconds(150);
+        Found found;
+        const auto done = browse_dnssd(v4, v6, options, found);
+        return std::tuple { done.has_value(), found, v4.sent.size(), v6.sent.size() };
+    };
+    {
+        // `all`: both asked, IPv4 preferred, one result
+        const auto [ok, found, asked4, asked6] = run(DnssdIpVersion::all, true);
+        CHECK(ok);
+        REQUIRE(found.servers.size() == 1);
+        CHECK(found.servers[0].address == "192.168.1.20");
+        CHECK(asked4 >= 1);
+        CHECK(asked6 >= 1);
+    }
+    {
+        const auto [ok, found, asked4, asked6] = run(DnssdIpVersion::v6, true);
+        CHECK(ok);
+        REQUIRE(found.servers.size() == 1);
+        CHECK(found.servers[0].address == "fd00::5");
+        CHECK(asked4 == 0);
+    }
+    {
+        const auto [ok, found, asked4, asked6] = run(DnssdIpVersion::v4, true);
+        CHECK(ok);
+        REQUIRE(found.servers.size() == 1);
+        CHECK(found.servers[0].address == "192.168.1.20");
+        CHECK(asked6 == 0);
+    }
+    {
+        // A host without IPv6 leaves `all` to IPv4, and is an error for `v6`
+        const auto [ok, found, asked4, asked6] = run(DnssdIpVersion::all, false);
+        CHECK(ok);
+        CHECK(found.servers.size() == 1);
+    }
+    CHECK_FALSE(std::get<0>(run(DnssdIpVersion::v6, false)));
 }

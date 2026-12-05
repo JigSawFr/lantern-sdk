@@ -33,6 +33,9 @@ constant LANTERN_DATA_WRONG_SIZE: 2
 constant LANTERN_DIGEST_FIELD_ABSENT: 1
 constant LANTERN_DIGEST_FIELD_MALFORMED: 2
 constant LANTERN_DIGEST_FIELD_SHA256: 0
+constant LANTERN_DNSSD_IP_ALL: 0
+constant LANTERN_DNSSD_IP_V4: 1
+constant LANTERN_DNSSD_IP_V6: 2
 constant LANTERN_ERROR_INTEGRITY: -5
 constant LANTERN_ERROR_INVALID_RESPONSE: -3
 constant LANTERN_ERROR_LIMIT: -4
@@ -231,6 +234,7 @@ function lantern_apps_page_get_items_count: size_t lantern_apps_page_get_items_c
 function lantern_apps_page_get_next: lantern_str lantern_apps_page_get_next(const lantern_apps_page*value)
 function lantern_apps_page_get_total: bool lantern_apps_page_get_total(const lantern_apps_page*value, uint64_t*out)
 function lantern_browse_dnssd: lantern_status lantern_browse_dnssd(lantern_udp_socket*socket, const lantern_dnssd_options*options, lantern_discovery_handler handler, void*user, lantern_error*error)
+function lantern_browse_dnssd_dual: lantern_status lantern_browse_dnssd_dual(lantern_udp_socket*socket4, lantern_udp_socket*socket6, const lantern_dnssd_options*options, lantern_discovery_handler handler, void*user, lantern_error*error)
 function lantern_canonical_json: lantern_status lantern_canonical_json(const char*json, size_t size, const lantern_allocator*allocator, lantern_string**out, lantern_error*error)
 function lantern_canonical_number: lantern_status lantern_canonical_number(const char*number, const lantern_allocator*allocator, lantern_string**out, lantern_error*error)
 function lantern_changes_free: void lantern_changes_free(lantern_changes*value)
@@ -1254,7 +1258,7 @@ struct lantern_device_info: size_t struct_size; const char*id; const char*user; 
 struct lantern_discovered_peer: size_t struct_size; lantern_str address; const lantern_peer_reply*reply; lantern_peer_endpoint endpoint
 struct lantern_discovered_server: size_t struct_size; lantern_str address; lantern_str origin; const lantern_discovery_reply*reply
 struct lantern_discovery_options: size_t struct_size; const char*address; uint16_t port; uint32_t wait_ms; uint32_t attempts; const lantern_limits*limits; bool peers; lantern_discovery_peer_handler on_peer
-struct lantern_dnssd_options: size_t struct_size; const char*address; uint16_t port; uint32_t wait_ms; const lantern_limits*limits; bool peers; lantern_discovery_peer_handler on_peer
+struct lantern_dnssd_options: size_t struct_size; const char*address; uint16_t port; uint32_t wait_ms; const lantern_limits*limits; bool peers; lantern_discovery_peer_handler on_peer; const char*address6; lantern_dnssd_ip_version ip_version
 struct lantern_download_callbacks: size_t struct_size; void*user; lantern_status(*write)(void*user, const uint8_t*bytes, size_t size); lantern_status(*restart)(void*user); void(*release)(void*user)
 struct lantern_download_target: size_t struct_size; const char*url; uint64_t size; uint8_t sha256[32]
 struct lantern_error: size_t struct_size; lantern_status status; lantern_code code; lantern_code effective_code; uint16_t http_status; uint32_t retry_after; char code_text[33]; char title[97]; char detail[201]
@@ -1334,7 +1338,7 @@ struct lantern_sync_item_input: const char*key; const char*value; bool deleted; 
 struct lantern_sync_merge: size_t struct_size; bool replaced; int64_t updated
 struct lantern_title_entry: size_t struct_size; const char*platform; const char*title_id; const char*language; const char*name; const char*publisher; const char*developer; const char*release; const char*updated; const char*const*genres; size_t genre_count; const char*const*tags; size_t tag_count; bool has_players; bool has_players_min; uint64_t players_min; bool has_players_max; uint64_t players_max; bool has_players_online; bool players_online; bool has_players_online_max; uint64_t players_online_max; const lantern_rating_entry*ratings; size_t rating_count; const char*const*languages; size_t language_count; const char*summary; const char*description; const lantern_image_entry*icon; const lantern_image_entry*banner; const lantern_image_entry*screenshots; size_t screenshot_count; const char*video_url; bool video_external; const char*atlas
 struct lantern_transport_callbacks: size_t struct_size; void*user; lantern_status(*send)(void*user, const lantern_request*request, lantern_response*response, lantern_error*error); void(*release)(void*user)
-struct lantern_udp_callbacks: size_t struct_size; void*user; lantern_status(*send_to)(void*user, const char*address, uint16_t port, const uint8_t*bytes, size_t size); lantern_status(*receive)(void*user, uint8_t*buffer, size_t capacity, uint32_t timeout_ms, lantern_datagram*out, bool*received); void(*release)(void*user)
+struct lantern_udp_callbacks: size_t struct_size; void*user; lantern_status(*send_to)(void*user, const char*address, uint16_t port, const uint8_t*bytes, size_t size); lantern_status(*receive)(void*user, uint8_t*buffer, size_t capacity, uint32_t timeout_ms, lantern_datagram*out, bool*received); void(*release)(void*user); bool(*is_ipv6)(void*user)
 struct lantern_upload_callbacks: size_t struct_size; void*user; lantern_status(*read)(void*user, uint64_t offset, uint8_t*out, size_t size); void(*release)(void*user)
 struct lantern_upload_head: size_t struct_size; uint64_t offset; bool has_length; uint64_t length; bool has_chunk_size; uint64_t chunk_size
 struct lantern_upload_request: size_t struct_size; uint64_t size; uint8_t sha256[32]; const char*kind; const char*slot; bool has_game_version_code; uint64_t game_version_code; const char*profile; const char*note; const char*encryption_scheme; const char*encryption_key_id
@@ -1345,6 +1349,7 @@ typedef lantern_code: int32_t
 typedef lantern_condition_state: int32_t
 typedef lantern_data_issue: int32_t
 typedef lantern_digest_field: int32_t
+typedef lantern_dnssd_ip_version: int32_t
 typedef lantern_event_kind: int32_t
 typedef lantern_family: int32_t
 typedef lantern_install: int32_t
