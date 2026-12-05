@@ -118,6 +118,15 @@ macOS against the library installed (see its `Package.swift`). An app on
 iOS brings its own transport (URLSession) and keeps credentials in the
 keychain through the callbacks below.
 
+`LibraryServer.swift` is the server side of it: a `LibraryServer` over a few
+apps held in memory, whose `handle(method:target:headers:body:)` is
+`lantern_server_handle()` and sends back an `HTTPResponse`. The app's HTTP
+server (`NWListener`, Hummingbird, Vapor) parses a request and hands it over;
+`ServerTests.swift` has the client of the package read it through a transport
+that calls `handle()` in the process. Like the C server, it must not call
+`lantern_library_observer_changed()` from one of the server's own callbacks
+(a library that changes by itself tells the observer after the request).
+
 ### Android: JNI
 
 `bindings/kotlin` is an example: `Lantern.kt` (a client over the app's HTTP
@@ -127,6 +136,13 @@ build too: the CI (`kotlin` in `c.yml`) compiles the file with warnings as
 errors and runs `src/test` on the JVM against the real library (the
 specification's examples answered by a Kotlin `Transport`), and builds the JNI
 library with the NDK for `arm64-v8a` and `x86_64`. Nothing of it is published.
+
+`LibraryServer.kt` is the server side: a `LibraryServer` over a few apps held
+in memory, one native method per C call (`lantern_server_create()`,
+`lantern_server_handle()`), and `HttpServerExample.kt`, the JDK's own HTTP
+server handing each request to it (on Android, Ktor or NanoHTTPD call the same
+`handle()`). `ServerTest.kt` starts it on the loopback and reads it with the
+Kotlin `Client`, a plain download and a `Range`, and an unknown route.
 
 ```sh
 cmake -S c/bindings/kotlin/src/main/c -B build/jni -G Ninja && cmake --build build/jni

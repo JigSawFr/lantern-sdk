@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <lantern/lantern.h>
 
@@ -24,6 +25,15 @@ JNIEXPORT jobjectArray JNICALL Java_dev_boreale_lantern_Native_clientApps(JNIEnv
     jlong handle, jstring platform, jstring type, jstring title_id, jstring q, jstring sort, jint page_size,
     jstring cursor);
 JNIEXPORT void JNICALL Java_dev_boreale_lantern_Native_clientFree(JNIEnv* env, jobject self, jlong handle);
+JNIEXPORT jlong JNICALL Java_dev_boreale_lantern_Native_serverCreate(JNIEnv* env, jobject self, jstring uid,
+    jstring name, jstring base, jstring scheme, jobjectArray fields, jlongArray version_codes,
+    jobjectArray files);
+JNIEXPORT jobject JNICALL Java_dev_boreale_lantern_Native_serverHandle(JNIEnv* env, jobject self,
+    jlong handle, jstring method, jstring target, jobjectArray headers, jbyteArray body, jstring scheme,
+    jstring remote);
+JNIEXPORT void JNICALL Java_dev_boreale_lantern_Native_serverShutdown(
+    JNIEnv* env, jobject self, jlong handle);
+JNIEXPORT void JNICALL Java_dev_boreale_lantern_Native_serverFree(JNIEnv* env, jobject self, jlong handle);
 
 /* A client and what it holds. */
 typedef struct native_client
@@ -298,4 +308,390 @@ JNIEXPORT jobjectArray JNICALL Java_dev_boreale_lantern_Native_clientApps(JNIEnv
     }
     lantern_apps_page_free(page);
     return out;
+}
+
+/* ------------------------------------------------------------ The server */
+
+/*
+ * A library of a few apps held in memory, served anonymously (SPEC.md § 17):
+ * the sketch of what an app does with lantern_server_handle(). The apps come
+ * from the Kotlin side flattened (FIELDS strings each), their bytes beside.
+ */
+#define FIELDS 9 /* id, platform, title_id, app_id, type, version_name, name, format, added */
+
+typedef struct served_app
+{
+    char* fields[FIELDS];
+    uint64_t version_code;
+    uint8_t* bytes;
+    size_t size;
+    uint8_t sha256[32];
+    char file_name[40];
+} served_app;
+
+typedef struct native_server
+{
+    served_app* apps;
+    size_t count;
+    lantern_random* random;
+    lantern_clock* clock;
+    lantern_library* library;
+    lantern_server* server;
+} native_server;
+
+static lantern_status served_platforms(void* user, lantern_platform_sink* sink, lantern_error* error)
+{
+    (void)error;
+    const native_server* native = user;
+    for (size_t i = 0; i < native->count; ++i)
+    {
+        /* a platform twice is the sink's to refuse: add each once */
+        bool seen = false;
+        for (size_t before = 0; before < i && !seen; ++before)
+            seen = strcmp(native->apps[before].fields[1], native->apps[i].fields[1]) == 0;
+        if (seen)
+            continue;
+        const lantern_status status = lantern_platform_sink_add(sink, native->apps[i].fields[1]);
+        if (status != LANTERN_OK)
+            return status;
+    }
+    return LANTERN_OK;
+}
+
+/* The server applies the filter itself: every app is given */
+static lantern_status served_apps(
+    void* user, const lantern_apps_filter* filter, lantern_app_sink* sink, lantern_error* error)
+{
+    (void)filter;
+    (void)error;
+    const native_server* native = user;
+    for (size_t i = 0; i < native->count; ++i)
+    {
+        const served_app* app   = &native->apps[i];
+        lantern_app_entry entry = LANTERN_INIT(lantern_app_entry);
+        entry.id                = app->fields[0];
+        entry.platform          = app->fields[1];
+        entry.title_id          = app->fields[2];
+        entry.app_id            = app->fields[3];
+        entry.type              = app->fields[4];
+        entry.version_code      = app->version_code;
+        entry.version_name      = app->fields[5];
+        entry.name              = app->fields[6];
+        entry.size              = app->size;
+        entry.format            = app->fields[7];
+        memcpy(entry.sha256, app->sha256, sizeof entry.sha256);
+        entry.added                 = app->fields[8];
+        entry.file_name             = app->file_name;
+        const lantern_status status = lantern_app_sink_add(sink, &entry);
+        if (status != LANTERN_OK)
+            return status;
+    }
+    return LANTERN_OK;
+}
+
+/* A package, read from memory */
+static lantern_status served_read(
+    void* user, uint64_t offset, uint8_t* out, size_t size, size_t* read, lantern_error* error)
+{
+    (void)error;
+    const served_app* app = user;
+    *read                 = 0;
+    if (offset < app->size)
+    {
+        *read = size < app->size - offset ? size : (size_t)(app->size - offset);
+        memcpy(out, app->bytes + offset, *read);
+    }
+    return LANTERN_OK;
+}
+
+static lantern_status served_file(void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error)
+{
+    (void)error;
+    const native_server* native = user;
+    for (size_t i = 0; i < native->count; ++i)
+    {
+        const served_app* app = &native->apps[i];
+        if (strlen(app->file_name) != name.size || memcmp(app->file_name, name.data, name.size) != 0)
+            continue;
+        lantern_file_info info = LANTERN_INIT(lantern_file_info);
+        info.size              = app->size;
+        memcpy(info.sha256, app->sha256, sizeof info.sha256);
+        lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
+        reader.user                          = (void*)app;
+        reader.read                          = served_read;
+        return lantern_file_sink_set(sink, &info, &reader);
+    }
+    return LANTERN_OK; /* nothing under that name: a 404 */
+}
+
+static int64_t served_now(void* user)
+{
+    (void)user;
+    return (int64_t)time(NULL);
+}
+
+static void free_server(native_server* native)
+{
+    if (native == NULL)
+        return;
+    /* The server first: it borrows the library, the random and the clock */
+    lantern_server_free(native->server);
+    lantern_library_free(native->library);
+    lantern_clock_free(native->clock);
+    lantern_random_free(native->random);
+    for (size_t i = 0; i < native->count; ++i)
+    {
+        for (size_t f = 0; f < FIELDS; ++f)
+            free(native->apps[i].fields[f]);
+        free(native->apps[i].bytes);
+    }
+    free(native->apps);
+    free(native);
+}
+
+/* A copy of a C string (strdup is POSIX's, not C11's) */
+static char* duplicate(const char* chars)
+{
+    const size_t size = strlen(chars) + 1;
+    char* copy        = malloc(size);
+    if (copy != NULL)
+        memcpy(copy, chars, size);
+    return copy;
+}
+
+/* A copy of a Java string's UTF-8; NULL for null */
+static char* copy_text(JNIEnv* env, jstring text)
+{
+    if (text == NULL)
+        return NULL;
+    const char* chars = (*env)->GetStringUTFChars(env, text, NULL);
+    char* copy        = chars == NULL ? NULL : duplicate(chars);
+    if (chars != NULL)
+        (*env)->ReleaseStringUTFChars(env, text, chars);
+    return copy;
+}
+
+JNIEXPORT jlong JNICALL Java_dev_boreale_lantern_Native_serverCreate(JNIEnv* env, jobject self, jstring uid,
+    jstring name, jstring base, jstring scheme, jobjectArray fields, jlongArray version_codes,
+    jobjectArray files)
+{
+    (void)self;
+    lantern_error error   = LANTERN_INIT(lantern_error);
+    native_server* native = calloc(1, sizeof(native_server));
+    if (native == NULL)
+        return 0;
+    native->count = (size_t)(*env)->GetArrayLength(env, files);
+    native->apps  = calloc(native->count > 0 ? native->count : 1, sizeof(served_app));
+    jlong* codes  = (*env)->GetLongArrayElements(env, version_codes, NULL);
+    bool built    = native->apps != NULL && codes != NULL;
+    for (size_t i = 0; built && i < native->count; ++i)
+    {
+        served_app* app = &native->apps[i];
+        for (size_t f = 0; f < FIELDS; ++f)
+        {
+            jstring text   = (jstring)(*env)->GetObjectArrayElement(env, fields, (jsize)(i * FIELDS + f));
+            app->fields[f] = copy_text(env, text);
+            built          = built && app->fields[f] != NULL;
+        }
+        jbyteArray bytes = (jbyteArray)(*env)->GetObjectArrayElement(env, files, (jsize)i);
+        app->size        = (size_t)(*env)->GetArrayLength(env, bytes);
+        app->bytes       = malloc(app->size > 0 ? app->size : 1);
+        built            = built && app->bytes != NULL;
+        if (!built)
+            break;
+        (*env)->GetByteArrayRegion(env, bytes, 0, (jsize)app->size, (jbyte*)app->bytes);
+        app->version_code = (uint64_t)codes[i];
+        lantern_sha256(app->bytes, app->size, app->sha256);
+        char hex[65];
+        lantern_digest_to_hex(app->sha256, hex);
+        snprintf(app->file_name, sizeof app->file_name, "f_%.24s", hex);
+    }
+    if (codes != NULL)
+        (*env)->ReleaseLongArrayElements(env, version_codes, codes, JNI_ABORT);
+    lantern_status status = built ? LANTERN_OK : LANTERN_ERROR_USAGE;
+    if (!built)
+        lantern_error_set(&error, LANTERN_ERROR_USAGE, "the apps could not be copied");
+    if (status == LANTERN_OK)
+        status = lantern_random_create_system(NULL, &native->random, &error);
+    if (status == LANTERN_OK)
+    {
+        lantern_clock_callbacks clock_callbacks = LANTERN_INIT(lantern_clock_callbacks);
+        clock_callbacks.unix_seconds            = served_now;
+        status = lantern_clock_create(&clock_callbacks, NULL, &native->clock, &error);
+    }
+    if (status == LANTERN_OK)
+    {
+        lantern_library_callbacks callbacks = LANTERN_INIT(lantern_library_callbacks);
+        callbacks.user                      = native;
+        callbacks.platforms                 = served_platforms;
+        callbacks.apps                      = served_apps;
+        callbacks.file                      = served_file;
+        status = lantern_library_create(&callbacks, NULL, &native->library, &error);
+    }
+    if (status == LANTERN_OK)
+    {
+        char* u                        = copy_text(env, uid);
+        char* n                        = copy_text(env, name);
+        char* b                        = copy_text(env, base);
+        char* s                        = copy_text(env, scheme);
+        lantern_server_options options = LANTERN_INIT(lantern_server_options);
+        options.uid                    = u;
+        options.name                   = n;
+        options.base                   = b;
+        options.scheme                 = s;
+        options.software_name          = "lantern-sdk Kotlin example";
+        options.software_version       = "0.1";
+        /* The server copies what it keeps of the options */
+        status = lantern_server_create(
+            &options, native->library, native->random, native->clock, NULL, &native->server, &error);
+        free(u);
+        free(n);
+        free(b);
+        free(s);
+    }
+    if (status != LANTERN_OK)
+    {
+        free_server(native);
+        throw_error(env, &error);
+        return 0;
+    }
+    return (jlong)(intptr_t)native;
+}
+
+/* The Java strings of an array as lantern_headers (names and values, UTF-8, kept in `texts`) */
+static size_t read_headers(JNIEnv* env, jobjectArray lines, lantern_header** headers, char*** texts)
+{
+    const jsize count = lines == NULL ? 0 : (*env)->GetArrayLength(env, lines);
+    const size_t n    = (size_t)count / 2;
+    *headers          = calloc(n > 0 ? n : 1, sizeof(lantern_header));
+    *texts            = calloc(n > 0 ? 2 * n : 1, sizeof(char*));
+    if (*headers == NULL || *texts == NULL)
+        return 0;
+    for (size_t i = 0; i < n; ++i)
+    {
+        for (size_t half = 0; half < 2; ++half)
+        {
+            jstring line = (jstring)(*env)->GetObjectArrayElement(env, lines, (jsize)(2 * i + half));
+            char* copy   = copy_text(env, line);
+            (*texts)[2 * i + half] = copy;
+            const lantern_str text = { copy != NULL ? copy : "", copy != NULL ? strlen(copy) : 0 };
+            if (half == 0)
+                (*headers)[i].name = text;
+            else
+                (*headers)[i].value = text;
+        }
+    }
+    return n;
+}
+
+/*
+ * lantern_server_handle(): the request as the Kotlin HTTP server parsed it,
+ * the answer as an HttpResponse. A file's bytes are read whole into the
+ * body: right for the packages of an example held in memory, not for a
+ * console's (send the head, then read_file() by pieces, as examples/demo_server.c).
+ */
+JNIEXPORT jobject JNICALL Java_dev_boreale_lantern_Native_serverHandle(JNIEnv* env, jobject self,
+    jlong handle, jstring method, jstring target, jobjectArray headers, jbyteArray body, jstring scheme,
+    jstring remote)
+{
+    (void)self;
+    native_server* native   = (native_server*)(intptr_t)handle;
+    lantern_error error     = LANTERN_INIT(lantern_error);
+    char* m                 = copy_text(env, method);
+    char* t                 = copy_text(env, target);
+    char* s                 = copy_text(env, scheme);
+    char* r                 = copy_text(env, remote);
+    lantern_header* lines   = NULL;
+    char** texts            = NULL;
+    const size_t line_count = read_headers(env, headers, &lines, &texts);
+    const jsize body_size   = body == NULL ? 0 : (*env)->GetArrayLength(env, body);
+    uint8_t* body_bytes     = malloc(body_size > 0 ? (size_t)body_size : 1);
+    if (body_size > 0 && body_bytes != NULL)
+        (*env)->GetByteArrayRegion(env, body, 0, body_size, (jbyte*)body_bytes);
+
+    lantern_server_request request    = LANTERN_INIT(lantern_server_request);
+    request.method                    = (lantern_str) { m != NULL ? m : "", m != NULL ? strlen(m) : 0 };
+    request.target                    = (lantern_str) { t != NULL ? t : "", t != NULL ? strlen(t) : 0 };
+    request.headers                   = lines;
+    request.header_count              = line_count;
+    request.body                      = body_bytes;
+    request.body_size                 = (size_t)body_size;
+    request.scheme                    = (lantern_str) { s != NULL ? s : "", s != NULL ? strlen(s) : 0 };
+    request.remote                    = (lantern_str) { r != NULL ? r : "", r != NULL ? strlen(r) : 0 };
+    lantern_server_response* response = NULL;
+    const lantern_status status       = lantern_server_handle(native->server, &request, &response, &error);
+
+    free(m);
+    free(t);
+    free(s);
+    free(r);
+    for (size_t i = 0; texts != NULL && i < 2 * line_count; ++i)
+        free(texts[i]);
+    free(texts);
+    free(lines);
+    free(body_bytes);
+    if (status != LANTERN_OK)
+    {
+        throw_error(env, &error);
+        return NULL;
+    }
+
+    const size_t count = lantern_server_response_header_count(response);
+    jobjectArray out_lines
+        = (*env)->NewObjectArray(env, (jsize)(2 * count), (*env)->FindClass(env, "java/lang/String"), NULL);
+    for (size_t i = 0; i < count; ++i)
+    {
+        const lantern_header header = lantern_server_response_header(response, i);
+        (*env)->SetObjectArrayElement(env, out_lines, (jsize)(2 * i), new_string(env, header.name));
+        (*env)->SetObjectArrayElement(env, out_lines, (jsize)(2 * i + 1), new_string(env, header.value));
+    }
+    uint64_t length     = 0;
+    lantern_str held    = lantern_server_response_body(response);
+    jbyteArray out_body = NULL;
+    if (lantern_server_response_file(response, &length))
+    {
+        uint8_t* bytes    = malloc(length > 0 ? (size_t)length : 1);
+        uint64_t position = 0;
+        while (bytes != NULL && position < length)
+        {
+            size_t read = 0;
+            if (lantern_server_response_read_file(
+                    response, position, bytes + position, (size_t)(length - position), &read, NULL)
+                    != LANTERN_OK
+                || read == 0)
+                break;
+            position += read;
+        }
+        out_body = (*env)->NewByteArray(env, (jsize)position);
+        if (position > 0)
+            (*env)->SetByteArrayRegion(env, out_body, 0, (jsize)position, (const jbyte*)bytes);
+        free(bytes);
+    }
+    else
+    {
+        out_body = (*env)->NewByteArray(env, (jsize)held.size);
+        if (held.size > 0)
+            (*env)->SetByteArrayRegion(env, out_body, 0, (jsize)held.size, (const jbyte*)held.data);
+    }
+    const jint answered = (jint)lantern_server_response_status(response);
+    lantern_server_response_free(response);
+
+    jclass type    = (*env)->FindClass(env, "dev/boreale/lantern/HttpResponse");
+    jmethodID make = (*env)->GetMethodID(env, type, "<init>", "(I[Ljava/lang/String;[B)V");
+    return (*env)->NewObject(env, type, make, answered, out_lines, out_body);
+}
+
+JNIEXPORT void JNICALL Java_dev_boreale_lantern_Native_serverShutdown(JNIEnv* env, jobject self, jlong handle)
+{
+    (void)env;
+    (void)self;
+    if (handle != 0)
+        lantern_server_shutdown(((native_server*)(intptr_t)handle)->server);
+}
+
+JNIEXPORT void JNICALL Java_dev_boreale_lantern_Native_serverFree(JNIEnv* env, jobject self, jlong handle)
+{
+    (void)env;
+    (void)self;
+    free_server((native_server*)(intptr_t)handle);
 }
