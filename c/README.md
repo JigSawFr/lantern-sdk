@@ -354,8 +354,9 @@ br when libzstd and libbrotli are linked) behind your
 library, with no HTTP framework and no socket of its own: an HTTP server of
 yours (a console's, an embedded one, libmicrohttpd, a few lines of sockets)
 hands `lantern_server_handle()` each request as it parsed it, and sends what
-the answer holds. It is built a slice at a time, like the C++ server and the
-Go and Rust ones; for now it serves **Lantern Core**: the
+the answer holds. It serves every family of the specification (the optional
+ones, each offered by a callback set or an option, are described below), starting
+with **Lantern Core**: the
 handshake (`/.well-known/lantern` and `<base>/v1`, which lists only what the
 server serves), the platforms, the apps with their filters, sorts, pages and
 cursors, what a device is missing, and the files with `Range` and
