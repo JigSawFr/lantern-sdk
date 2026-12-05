@@ -136,23 +136,66 @@ LANTERN_API lantern_status lantern_discover(lantern_udp_socket* socket,
         return fail(error, found.error());
     return ok(error);
 }
+}
+
+namespace
+{
+
+// What a browse takes of the app's options (the zero ones are the defaults)
+lantern::DnssdOptions dnssd_settings(const lantern_dnssd_options& o, Resource* resource)
+{
+    lantern::DnssdOptions settings;
+    if (o.address != nullptr)
+        settings.address = text(o.address);
+    if (o.address6 != nullptr)
+        settings.address6 = text(o.address6);
+    settings.port   = o.port == 0 ? lantern::mdns_port : o.port;
+    settings.wait   = std::chrono::milliseconds(o.wait_ms == 0 ? 2000 : o.wait_ms);
+    settings.decode = decode_options(o.limits, resource);
+    settings.peers  = o.peers;
+    switch (o.ip_version)
+    {
+        case LANTERN_DNSSD_IP_V4:
+            settings.ip_version = lantern::DnssdIpVersion::v4;
+            break;
+        case LANTERN_DNSSD_IP_V6:
+            settings.ip_version = lantern::DnssdIpVersion::v6;
+            break;
+        default:
+            break;
+    }
+    return settings;
+}
+
+} // namespace
+
+extern "C" {
 
 LANTERN_API lantern_status lantern_browse_dnssd(lantern_udp_socket* socket,
     const lantern_dnssd_options* options, lantern_discovery_handler handler, void* user, lantern_error* error)
 {
     if (socket == nullptr || options == nullptr || handler == nullptr)
         return usage(error, "a NULL argument");
-    const lantern_dnssd_options o = copy_struct(options);
-    Resource* resource            = socket->resource();
-    lantern::DnssdOptions settings;
-    if (o.address != nullptr)
-        settings.address = text(o.address);
-    settings.port   = o.port == 0 ? lantern::mdns_port : o.port;
-    settings.wait   = std::chrono::milliseconds(o.wait_ms == 0 ? 2000 : o.wait_ms);
-    settings.decode = decode_options(o.limits, resource);
-    settings.peers  = o.peers;
+    const lantern_dnssd_options o        = copy_struct(options);
+    Resource* resource                   = socket->resource();
+    const lantern::DnssdOptions settings = dnssd_settings(o, resource);
     Handler wrapped(handler, o.on_peer, user, resource);
     const auto found = lantern::browse_dnssd(*socket, settings, wrapped);
+    if (!found)
+        return fail(error, found.error());
+    return ok(error);
+}
+
+LANTERN_API lantern_status lantern_browse_dnssd_dual(lantern_udp_socket* socket4, lantern_udp_socket* socket6,
+    const lantern_dnssd_options* options, lantern_discovery_handler handler, void* user, lantern_error* error)
+{
+    if (socket4 == nullptr || socket6 == nullptr || options == nullptr || handler == nullptr)
+        return usage(error, "a NULL argument");
+    const lantern_dnssd_options o        = copy_struct(options);
+    Resource* resource                   = socket4->resource();
+    const lantern::DnssdOptions settings = dnssd_settings(o, resource);
+    Handler wrapped(handler, o.on_peer, user, resource);
+    const auto found = lantern::browse_dnssd(*socket4, *socket6, settings, wrapped);
     if (!found)
         return fail(error, found.error());
     return ok(error);

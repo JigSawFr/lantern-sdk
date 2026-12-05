@@ -137,11 +137,16 @@ for peers and the sync: see
   `UdpSocket` the app gives (`adapters/posix` has one); with `peers`, the
   consoles that share their files too (§ 19.5). **DNS-SD** (`_lantern._tcp`
   and `_lantern-peer._tcp`, `browse_dnssd()`, `lantern/dnssd.hpp`) over the
-  same `UdpSocket`: one question to `224.0.0.251:5353` from a port of the
-  app's own, which responders answer straight back (RFC 6762 § 6.7), so no
-  group is joined; an instance whose answer came without its port or TXT is
-  asked for them once, and a server's advertisement is held to the rules of
-  its datagram reply. IPv4 only.
+  same `UdpSocket`: one question to `224.0.0.251:5353` (`ff02::fb` on an IPv6
+  socket, `UdpSocket::is_ipv6()`; the overload with two sockets asks on both)
+  from a port of the app's own, which responders answer straight back
+  (RFC 6762 § 6.7), so no group is joined; an instance whose answer came
+  without its port or TXT is asked for them once, and a server's advertisement
+  is held to the rules of its datagram reply. `DnssdOptions::ip_version` says
+  which address of a host is offered (`all`: its IPv4 one, else its IPv6 one);
+  a link-local IPv6 address keeps the zone of its answer's source
+  (`fe80::1%eth0`, `%25eth0` in the origin, RFC 6874) and is not offered
+  without one.
 - **The server's announcement** (§ 4.1, L-4.1-1 to L-4.1-4, `lantern/announce.hpp`):
   `DiscoveryResponder` answers the datagram (a request of schema 1 only, from
   a local address only, five answers a second at most for an address, the
@@ -154,7 +159,9 @@ for peers and the sync: see
   says goodbye. Both work over the `UdpSocket` the app gives, one datagram at
   a time (`serve_once()`, called from the app's loop or thread); the POSIX
   adapter's `UdpServerSocket` binds the port and, for mDNS, joins the group on
-  each of the device's addresses (`local_ipv4_addresses()`). IPv4 only.
+  each of the device's addresses (`local_ipv4_addresses()`); an IPv6 socket
+  (`UdpServerOptions::address` `::`, group `ff02::fb`, `local_ipv6_addresses()`)
+  is one more, the responder serving both: its AAAA records go beside the A ones.
 - **Deprecation** (§ 3.4): each `Deprecation` and `Sunset` a server sends
   goes to the app's `DeprecationLog`.
 - **Downloads that are checked**: `Range` and `If-Range` to resume, the
@@ -1061,13 +1068,14 @@ if (done)
 
 ## Not there yet
 
-- **DNS-SD over IPv6** (`ff02::fb`), on the client's side and on the
-  server's: the announcement and the browse are IPv4 only. The browse sends a
-  one-shot question and joins no group. The announcement does not settle two
+- **DNS-SD, what is left**: the browse sends a one-shot question and joins no
+  group, and the datagram of § 4.1 (UDP 47115) stays on IPv4. The
+  IPv6 sockets of `UdpServerSocket` have run on loopback only (CI), never on a
+  LAN with a link-local address. The announcement does not settle two
   hosts that probe for one name at once (RFC 6762 § 8.2), watch for a conflict
   once announced (§ 9), keep the answers a querier knows (§ 7.1) or answer an
-  AAAA question with an NSEC record. The multicast join of `UdpServerSocket`
-  has been run on loopback only, never on a LAN.
+  AAAA (or A) question with an NSEC record. The multicast join of
+  `UdpServerSocket` has been run on loopback only, never on a LAN.
 - **Compression** (§ 2.1) on the client: it asks for `gzip` on its JSON
   calls (never on a file or a stream) and reads it with `gunzip()`
   (`lantern/inflate.hpp`, no dependency, the limits of § 13 applying once

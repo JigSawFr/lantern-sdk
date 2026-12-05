@@ -63,21 +63,39 @@ Read<DiscoveryReply> read_discovery_datagram(
 
 Result<String> discovered_origin(std::string_view address, std::uint16_t port, Allocator allocator)
 {
-    // An IP address, as a socket writes it: nothing but what one holds
-    const bool address_only = std::ranges::all_of(address,
+    // An IP address, as a socket writes it: nothing but what one holds, and for
+    // an IPv6 one a zone after `%` (`fe80::1%eth0`), written `%25eth0` in a URL (RFC 6874)
+    const std::size_t percent   = address.find('%');
+    const std::string_view bare = address.substr(0, percent);
+    const std::string_view zone
+        = percent == std::string_view::npos ? std::string_view {} : address.substr(percent + 1);
+    const bool address_only = std::ranges::all_of(bare,
         [](char c)
         {
             return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '.'
                 || c == ':';
         });
-    if (address.empty() || address.size() > 60 || port == 0 || !address_only)
+    const bool zone_ok      = percent == std::string_view::npos
+        || (bare.contains(':') && !zone.empty() && zone.size() <= 15
+            && std::ranges::all_of(zone,
+                [](char c)
+                {
+                    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                        || c == '.' || c == '_' || c == '-' || c == '~';
+                }));
+    if (bare.empty() || address.size() > 60 || port == 0 || !address_only || !zone_ok)
         return fail(Category::usage, "not an address and a port");
     String out(allocator);
     out.append("https://");
-    const bool ipv6 = address.contains(':');
+    const bool ipv6 = bare.contains(':');
     if (ipv6)
         out.push_back('[');
-    out.append(address);
+    out.append(bare);
+    if (!zone.empty())
+    {
+        out.append("%25");
+        out.append(zone);
+    }
     if (ipv6)
         out.push_back(']');
     out.push_back(':');

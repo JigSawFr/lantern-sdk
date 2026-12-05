@@ -541,6 +541,16 @@ TEST_CASE("discovery: the request, the replies kept and those dropped")
     CHECK(discovered_origin("192.168.1.20", 443).value() == "https://192.168.1.20:443");
     CHECK(discovered_origin("fe80::1", 8443).value() == "https://[fe80::1]:8443");
     CHECK_FALSE(discovered_origin("192.168.1.20/x", 443));
+    // An IPv6 zone is written `%25` (RFC 6874) and is the only place a `%` goes
+    CHECK(discovered_origin("fe80::1%eth0", 8443).value() == "https://[fe80::1%25eth0]:8443");
+    CHECK(split_url("https://[fe80::1%25eth0]:8443/api").value().host == "fe80::1%25eth0");
+    CHECK(split_url("https://[fe80::1%25eth0]:8443/api").value().port == 8443);
+    for (const char* bad : { "fe80::1%", "fe80::1%eth0%1", "192.168.1.20%eth0", "fe80::1%e/th", "fe80::1%a b",
+             "fe80::1%0123456789abcdef", "%eth0" })
+        CHECK_MESSAGE(!discovered_origin(bad, 8443), bad);
+    for (const char* bad : { "https://[fe80::1%eth0]:8443/", "https://[fe80::1%25]:8443/",
+             "https://[fe80::1%25e/th]:8443/", "https://host%25eth0:8443/" })
+        CHECK_MESSAGE(!split_url(bad), bad);
 
     // A socket that hears two servers, one twice, and noise
     struct Socket final : UdpSocket

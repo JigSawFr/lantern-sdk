@@ -143,6 +143,7 @@ struct lantern_data_probe final : lantern::DataProbe, CallbackHolder<lantern_dat
 struct lantern_udp_socket final : lantern::UdpSocket, CallbackHolder<lantern_udp_callbacks>
 {
     using CallbackHolder::CallbackHolder;
+    [[nodiscard]] bool is_ipv6() const noexcept override;
     [[nodiscard]] lantern::Result<void> send_to(
         std::string_view address, std::uint16_t port, std::span<const std::byte> bytes) override;
     [[nodiscard]] lantern::Result<std::optional<lantern::Datagram>> receive(

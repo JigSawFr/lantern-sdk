@@ -1447,7 +1447,8 @@ LANTERN_API lantern_str lantern_discovery_request(void);
  * for one that is not a reply (drop it). */
 LANTERN_API lantern_status lantern_read_discovery_datagram(const uint8_t* bytes, size_t size,
     const lantern_allocator* allocator, lantern_discovery_reply** out, lantern_error* error);
-/* "https://<address>:<port>" (IPv6 in brackets): the origin a client takes. */
+/* "https://<address>:<port>" (IPv6 in brackets, its zone, `fe80::1%eth0`, as
+ * `%25eth0`): the origin a client takes. */
 LANTERN_API lantern_status lantern_discovered_origin(const char* address, uint16_t port,
     const lantern_allocator* allocator, lantern_string** out, lantern_error* error);
 
@@ -1468,6 +1469,9 @@ typedef struct lantern_udp_callbacks
     lantern_status (*receive)(void* user, uint8_t* buffer, size_t capacity, uint32_t timeout_ms,
         lantern_datagram* out, bool* received);
     void (*release)(void* user);
+    /* Since API 20. Whether this is an IPv6 socket (NULL: IPv4): DNS-SD
+     * writes to the group of its family, ff02::fb or 224.0.0.251. */
+    bool (*is_ipv6)(void* user);
 } lantern_udp_callbacks;
 typedef struct lantern_udp_socket lantern_udp_socket;
 LANTERN_API lantern_status lantern_udp_socket_create(const lantern_udp_callbacks* callbacks,
@@ -1526,7 +1530,16 @@ LANTERN_API lantern_status lantern_discover(lantern_udp_socket* socket,
  * responders answer straight back (RFC 6762 § 6.7): no group is joined. The
  * servers come to `handler` as discover()'s do, once each by uid; a peer to
  * `on_peer`, once each by name and address, with an empty `uid` (an
- * advertisement has none) and one slot. IPv4 only. Since API 5. */
+ * advertisement has none) and one slot. The question goes to 224.0.0.251 on an
+ * IPv4 socket and to ff02::fb on an IPv6 one (`is_ipv6` of its callbacks).
+ * Since API 5; IPv6 since API 20. */
+typedef int32_t lantern_dnssd_ip_version;
+enum
+{
+    LANTERN_DNSSD_IP_ALL = 0, /* a host's IPv4 address when it has one, its IPv6 one otherwise */
+    LANTERN_DNSSD_IP_V4  = 1,
+    LANTERN_DNSSD_IP_V6  = 2,
+};
 typedef struct lantern_dnssd_options
 {
     size_t struct_size;
@@ -1537,8 +1550,21 @@ typedef struct lantern_dnssd_options
     /* Browse `_lantern-peer._tcp` instead of `_lantern._tcp`: the peers come to `on_peer` */
     bool peers;
     lantern_discovery_peer_handler on_peer;
+    /* Since API 20. NULL: ff02::fb, or one responder's IPv6 address; for an
+     * IPv6 socket, `address` NULL stands for it too */
+    const char* address6;
+    lantern_dnssd_ip_version ip_version; /* which address of a host is offered */
 } lantern_dnssd_options;
 LANTERN_API lantern_status lantern_browse_dnssd(lantern_udp_socket* socket,
+    const lantern_dnssd_options* options, lantern_discovery_handler handler, void* user,
+    lantern_error* error);
+/* Since API 20. The same on two sockets, one for each family: `address` and
+ * `address6` are asked on the IPv4 and the IPv6 one, and both are read. With
+ * `LANTERN_DNSSD_IP_ALL`, an IPv6 socket that cannot send leaves the browse to
+ * IPv4; with `LANTERN_DNSSD_IP_V6` it is an error. A link-local IPv6 address
+ * (fe80::/10) comes with the zone its answer came by (`fe80::1%eth0`, and
+ * `%25eth0` in the origin, RFC 6874); one that came with none is not offered. */
+LANTERN_API lantern_status lantern_browse_dnssd_dual(lantern_udp_socket* socket4, lantern_udp_socket* socket6,
     const lantern_dnssd_options* options, lantern_discovery_handler handler, void* user,
     lantern_error* error);
 

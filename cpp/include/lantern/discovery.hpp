@@ -67,6 +67,9 @@ class UdpSocket
     [[nodiscard]] virtual Result<std::optional<Datagram>> receive(
         std::span<std::byte> buffer, std::chrono::milliseconds timeout)
         = 0;
+    // Whether this is an IPv6 socket: the DNS-SD responder and browse then use
+    // the group `ff02::fb` instead of 224.0.0.251.
+    [[nodiscard]] virtual bool is_ipv6() const noexcept { return false; }
 };
 
 // A server found: where to reach it, and what it said of itself.
