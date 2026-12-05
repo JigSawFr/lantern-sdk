@@ -2260,7 +2260,7 @@ typedef struct lantern_app_entry
      * network; no token in them. */
     const char* const* mirrors;
     size_t mirror_count;
-    /* Since API 17. Differential updates (§ 22): the package has a chunk
+    /* Since API 17. Differential updates (§ 22): the app's package has a chunk
      * index, the library's `chunk_index` callback gives its bytes; `chunks_size`
      * and `chunks_sha256` are theirs. The server gives the index's address,
      * <base>/v1/chunks/sha256/<the package's SHA-256>, and serves it when the
@@ -2437,12 +2437,6 @@ typedef struct lantern_package_entry
     uint8_t signer_sha256[32];
     bool has_installed_size;
     uint64_t installed_size;
-    /* Since API 17. As the app's (lantern_app_entry): mirrors and chunks. */
-    const char* const* mirrors;
-    size_t mirror_count;
-    bool has_chunks;
-    uint64_t chunks_size;
-    uint8_t chunks_sha256[32];
 } lantern_package_entry;
 /* One member of `requires.min` (§ 8.7): its key and its value as JSON text
  * ("\"1.7.0\"", "512"). */

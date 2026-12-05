@@ -143,10 +143,6 @@ bool copy_package(const lantern_package_entry* from, std::string_view base,
     out.file.append(text(given.file_name));
     out.size   = given.size;
     out.sha256 = digest_of(given.sha256);
-    if (!copy_mirrors(given.mirrors, given.mirror_count, out.mirrors))
-        return false;
-    copy_chunks(
-        given.has_chunks, given.chunks_size, given.chunks_sha256, out.sha256, base, allocator, out.chunks);
     out.path.assign(text(given.path));
     for (std::size_t i = 0; i < given.manifest_count; ++i)
     {
