@@ -257,12 +257,6 @@ struct lantern_title_changes_sink
     lantern::TitleDelta* out = nullptr;
 };
 
-struct lantern_file_sink
-{
-    std::optional<lantern::LibraryFile>* out = nullptr;
-    Resource* resource                       = nullptr;
-};
-
 namespace
 {
 
@@ -1078,6 +1072,23 @@ LANTERN_API lantern_status lantern_server_create(const lantern_server_options* o
         made.requests        = given.requests->impl;
         made.settle_requests = !given.no_settle_requests;
     }
+
+    // Save backups (§ 9): the app's store, borrowed
+    if (given.saves != nullptr && given.accounts == nullptr)
+        return usage(error, "saves need accounts");
+    if (given.saves != nullptr)
+        made.saves = given.saves->impl;
+    if (given.save_body != 0)
+        made.save_limits.body = given.save_body;
+    if (given.save_size != 0)
+        made.save_limits.size = given.save_size;
+    if (given.save_chunk != 0)
+        made.save_limits.chunk = given.save_chunk;
+    if (given.saves_kept != 0)
+        made.save_limits.kept = given.saves_kept;
+    if (given.upload_hours != 0)
+        made.save_limits.upload_hours = given.upload_hours;
+    made.encrypted_saves = !given.no_encrypted_saves;
 
     const lantern::Allocator memory(resource.get());
     library->base.assign(base);

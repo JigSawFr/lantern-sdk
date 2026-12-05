@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 15
+#define LANTERN_C_API_VERSION 16
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2958,6 +2958,131 @@ LANTERN_API lantern_status lantern_request_store_create_memory(
     const lantern_allocator* allocator, lantern_request_store** out, lantern_error* error);
 LANTERN_API void lantern_request_store_free(lantern_request_store* store);
 
+/* ------------------------------------------------ Save backups (§ 9) */
+
+/* A backup as a store keeps it (§ 9.1): the fields of the document the server
+ * lists, `sha256` and `size` those of the archive as kept (an encrypted one
+ * is kept as sent, § 9.4, and never decrypted). `slot`, `kind`, `profile`,
+ * `note`, `device` and `created` are "" (or NULL) when absent;
+ * `encryption_scheme` is "" (or NULL) for a backup that is not encrypted. */
+typedef struct lantern_stored_save
+{
+    size_t struct_size;
+    const char* platform;
+    const char* title_id;
+    const char* save_id;
+    const char* created; /* RFC 3339 */
+    uint64_t size;
+    uint8_t sha256[32];
+    const char* slot;
+    const char* kind;
+    bool has_game_version_code;
+    uint64_t game_version_code;
+    const char* profile;
+    const char* note;
+    const char* device;
+    const char* encryption_scheme;
+    const char* encryption_key_id;
+} lantern_stored_save;
+
+/* An upload under way (§ 9.3): the backup it will make (`save`: its platform,
+ * title and fields, the `size` and `sha256` announced; `save_id` and `created`
+ * are "" until it ends), the account that opened it, when it is gone (Unix
+ * seconds) and how many bytes the store holds (`offset`). */
+typedef struct lantern_stored_upload
+{
+    size_t struct_size;
+    const char* id; /* "u_" and letters, digits, '_' and '-' */
+    const char* user; /* the account's name */
+    const lantern_stored_save* save;
+    int64_t expires;
+    uint64_t offset;
+} lantern_stored_upload;
+
+/* What the bytes of an upload hold now: their SHA-256 and their first 16
+ * (`head_size` fewer for a shorter upload). */
+typedef struct lantern_upload_state
+{
+    size_t struct_size;
+    uint8_t sha256[32];
+    uint8_t head[16];
+    size_t head_size;
+} lantern_upload_state;
+
+/* What the save store's callbacks put into: each backup, or upload, is
+ * copied at once. A call that expects one answer takes one add. */
+typedef struct lantern_save_sink lantern_save_sink;
+typedef struct lantern_upload_sink lantern_upload_sink;
+/* LANTERN_ERROR_USAGE for a backup without its platform, its title id, its
+ * id or its `created`, or a second one where one is expected. */
+LANTERN_API lantern_status lantern_save_sink_add(lantern_save_sink* sink, const lantern_stored_save* save);
+/* LANTERN_ERROR_USAGE for an upload without its id, its account or its
+ * platform and title id, or a second one where one is expected. */
+LANTERN_API lantern_status lantern_upload_sink_add(
+    lantern_upload_sink* sink, const lantern_stored_upload* upload);
+
+/* Where a server keeps the save backups and the resumable uploads under way,
+ * for the accounts with the scope `saves` (§ 9): the library's own, in memory
+ * (lantern_save_store_create_memory()), or the app's callbacks over its disk
+ * or database. The server does the protocol's work (the platform and the
+ * fields, the Content-Digest of a request and the SHA-256 of the whole
+ * archive, the limits, the backups kept per title, the encrypted backups kept
+ * as sent); a store keeps bytes and documents, per account, and never sees a
+ * whole archive at once: a body reaches it piece by piece (`append`), so a
+ * large save is never held in memory by the server. A save sent in one
+ * request goes through the same calls as an upload. Every call is atomic, and
+ * several threads make them (the server never writes one upload from two at
+ * once). A callback that fails (a status other than LANTERN_OK) makes the
+ * request a 500. Every string a callback is given is borrowed for the call. */
+typedef struct lantern_save_callbacks
+{
+    size_t struct_size;
+    void* user;
+    /* The account's backups, the oldest kept first. */
+    lantern_status (*saves)(void* user, lantern_str account, lantern_save_sink* sink, lantern_error* error);
+    /* A backup's bytes, as kept: put with lantern_file_sink_set(), `size` and
+     * `sha256` those of the save, "application/octet-stream" for an encrypted
+     * one and "application/zip" otherwise. Nothing put: the account has none
+     * of that id. */
+    lantern_status (*archive)(
+        void* user, lantern_str account, lantern_str save_id, lantern_file_sink* sink, lantern_error* error);
+    /* Removes a backup; `*found` is false when the account has none of that id. */
+    lantern_status (*drop)(
+        void* user, lantern_str account, lantern_str save_id, bool* found, lantern_error* error);
+    /* Starts an upload with no byte yet (`offset` is ignored). */
+    lantern_status (*open_upload)(void* user, const lantern_stored_upload* upload, lantern_error* error);
+    /* The upload of that id, with the bytes held now as its `offset`; nothing
+     * added: there is none. */
+    lantern_status (*upload)(void* user, lantern_str id, lantern_upload_sink* sink, lantern_error* error);
+    /* Every upload under way, whoever opened it. */
+    lantern_status (*uploads)(void* user, lantern_upload_sink* sink, lantern_error* error);
+    /* Adds bytes at the end of the upload; `*offset` is its new size. */
+    lantern_status (*append)(void* user, lantern_str id, const uint8_t* bytes, size_t size, uint64_t* offset,
+        lantern_error* error);
+    /* Cuts the upload back to `size` bytes (a chunk that did not check out). */
+    lantern_status (*truncate)(void* user, lantern_str id, uint64_t size, lantern_error* error);
+    /* The SHA-256 and the first bytes of what the upload holds. */
+    lantern_status (*upload_state)(
+        void* user, lantern_str id, lantern_upload_state* out, lantern_error* error);
+    /* The upload's bytes become the backup `save` (of the upload's account);
+     * the upload is gone. */
+    lantern_status (*keep_upload)(
+        void* user, lantern_str id, const lantern_stored_save* save, lantern_error* error);
+    /* Drops an upload and its bytes. */
+    lantern_status (*abandon)(void* user, lantern_str id, lantern_error* error);
+    /* Erases an account's backups and uploads (§ 5.7). */
+    lantern_status (*forget)(void* user, lantern_str account, lantern_error* error);
+    /* Called once, when the store is freed; may be NULL. */
+    void (*release)(void* user);
+} lantern_save_callbacks;
+typedef struct lantern_save_store lantern_save_store;
+LANTERN_API lantern_status lantern_save_store_create(const lantern_save_callbacks* callbacks,
+    const lantern_allocator* allocator, lantern_save_store** out, lantern_error* error);
+/* The backups and uploads in memory, behind a mutex: lost with the store. */
+LANTERN_API lantern_status lantern_save_store_create_memory(
+    const lantern_allocator* allocator, lantern_save_store** out, lantern_error* error);
+LANTERN_API void lantern_save_store_free(lantern_save_store* store);
+
 /* What a server is: zero (or NULL) members keep the defaults. */
 typedef struct lantern_server_options
 {
@@ -3048,6 +3173,23 @@ typedef struct lantern_server_options
      * change of the library it learns of; `no_settle_requests`: only
      * lantern_server_settle_requests() does. */
     bool no_settle_requests;
+    /* Since API 16. Save backups (§ 9), for the accounts with the scope
+     * `saves`: where they are kept. NULL: the server offers no `saves`; it
+     * also needs `accounts`. Borrowed: it outlives the server. */
+    lantern_save_store* saves;
+    /* The limits of the saves (handshake `limits`); 0 keeps the default: the
+     * largest save sent in one request (8 MiB), the largest save at all
+     * (1 GiB), an upload's chunk size (1 MiB), the backups kept per title,
+     * platform and account (10, the oldest beyond are dropped) and the hours
+     * an upload may take before it is gone (24). */
+    uint64_t save_body;
+    uint64_t save_size;
+    uint64_t save_chunk;
+    uint32_t saves_kept;
+    uint32_t upload_hours;
+    /* Keep no backup encrypted on the device (§ 9.4, `encrypted_saves`): a
+     * backup sent with an `encryption` is a 400 (L-9.4-5). */
+    bool no_encrypted_saves;
 } lantern_server_options;
 
 typedef struct lantern_server lantern_server;

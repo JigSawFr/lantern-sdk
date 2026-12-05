@@ -30,7 +30,7 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 (below): so far Lantern Core, the library of apps and their files, and, since
 version 10, the accounts of § 5: tokens, pairing, invitations and signed
 requests, and, since version 11, the titles (§ 7) with their images, and the
-sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them. Since version 9, that library can also be written as a static library.
+sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them, and, since version 16, the save backups (§ 9), the encrypted ones too. Since version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -386,6 +386,21 @@ table, the limit of open requests, erasing an account's requests with the accoun
 keeps documents, per account, atomically. The open requests whose title arrives in the library
 are marked done by the server itself, unless `no_settle_requests`
 (`lantern_server_settle_requests()` does it on demand).
+Since version 16, `lantern_server_options.saves` is a save store, which also needs `accounts`
+and gives the accounts with the scope `saves` their backups (§ 9: the listing, a backup's archive
+with its ranges, its removal, a save sent in one request and the resumable upload) and the
+encrypted ones (§ 9.4, the family `encrypted_saves`, kept as sent and never decrypted;
+`no_encrypted_saves` refuses them with a 400). The store is the library's own in memory
+(`lantern_save_store_create_memory()`) or the app's callbacks over its disk or database
+(`lantern_save_store_create()`: `saves`, `archive`, `drop`, `open_upload`, `upload`, `uploads`,
+`append`, `truncate`, `upload_state`, `keep_upload`, `abandon` and `forget`; the backups and the
+uploads go into their sinks as `lantern_stored_save` and `lantern_stored_upload`, an archive is
+put with `lantern_file_sink_set()` so that it is read by pieces). The server does the protocol's
+work (the platform and the fields, the Content-Digest of a request and the SHA-256 of the whole
+archive, the limits `save_body`, `save_size`, `save_chunk`, `saves_kept` and `upload_hours`,
+the backups kept per title, erasing an account's backups with the account); the store keeps
+bytes and documents, per account, and a body reaches it piece by piece (`append`), so that a
+large save is never held in memory by the server.
 The other families come with the next versions of the API.
 
 ```c
@@ -826,8 +841,7 @@ the reference server.
 
 - What the C++ library leaves for later (DNS-SD, compression, Annex B's
   retries).
-- The server's other slices: saves and their encrypted backups; then
-  events, peers, sync and differential updates; a port's `one_of` data groups,
+- The server's other slices: events, peers, sync and differential updates; a port's `one_of` data groups,
   the `chunks` and `mirrors` of a package, and the library's observer. Until they are there, `lantern_server_*` serves the library family
   alone.
 - The Swift and Kotlin bindings are examples, not packages: an app copies
