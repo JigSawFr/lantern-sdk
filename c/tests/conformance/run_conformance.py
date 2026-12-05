@@ -7,18 +7,19 @@ The demo (c/examples/demo_server.c) is the C API's server (lantern_server_*) ove
 few lines of POSIX sockets. It serves Lantern Core: the handshake, the platforms, the apps with their filters,
 sorts, pages and cursors, what a device is missing, and the files with their ranges; and, with accounts
 (`--accounts`, the library's store in memory: mira, noor and the demo console's token, as the C++ demo's), the tokens,
-the pairing, the invitations, the signed requests and the administration API of § 5. The suite runs three times,
+the pairing, the invitations, the signed requests and the administration API of § 5, and the requests for games of § 11
+(the library's store in memory), which the administration API decides. The suite runs three times,
 each against a demo of its own (the pairing and invitation checks leave their address rate limited for a while):
 
 - anonymously, with no account store: the library alone;
 - with the console's token and its device key (--token, --key), against the public demo with accounts: the signed
-  requests, the pairing flow, the invitations and the administration API (--admin-writes: the suite makes an account
-  of its own and deletes it);
+  requests, the pairing flow, the invitations, the requests for games and the administration API (--admin-writes: the
+  suite makes an account of its own and deletes it, and decides the requests of every account);
 - with the same token against the private demo (`--private`), which asks for a token on the library.
 
 This script fails when a check fails, when a check of what the server serves is not a pass, when an unexpected
 warning is raised, or when Lantern Core (and, with accounts, +admin) is not among the levels reached. The families
-a later slice adds to the C server (SPEC.md § 17: saves, cheats... in c/README.md) are not offered, and the
+a later slice adds to the C server (SPEC.md § 17: saves... in c/README.md) are not offered, and the
 suite says so. Every check of what the server serves must pass, the change journal's (`changes`, `titles.changes`),
 the homebrew's and the cheat sets' (written, with the console's token) included.
 
@@ -67,20 +68,15 @@ TITLES_MORE = ["features.titles", "features.sections", "titles.known", "titles.u
 # The checks that must pass, not be skipped, by what the demo serves: the library alone...
 LIBRARY_ONLY = cpp.LIBRARY + CORE_MORE + TITLES_MORE
 # ...and, with accounts: pairing, invitations and signatures (the C++ demo's, but for the cheats), the console's
-# token and the administration API
-# (`features.admin` is not among them: the administration API is served, and all its checks but one pass, but the
-# family is not shown as served until the suite's +admin level is reached, with the requests, C3d)
-ACCOUNTS = LIBRARY_ONLY + [c for c in cpp.PAIRING if c != "features.admin"] + cpp.WITH_TOKEN + [
-    "admin.users", "admin.users-write", "admin.pairings", "admin.refuse", "admin.devices", "admin.invitations",
-    "admin.users-delete", "admin.rating-cap",
-]
+# token, the requests for games and the administration API, which decides them
+ACCOUNTS = LIBRARY_ONLY + cpp.PAIRING + cpp.WITH_TOKEN + cpp.REQUESTS + cpp.ADMIN
 # What no demo can pass yet, and why
 EXPECTED_FAILURES = {}
 # (name, the demo's flags, whether it has a token, the levels it must reach, the checks that must pass)
 RUNS = [
     ("anonymous", [], False, ("Lantern Core", "+homebrew", "+cheats"), LIBRARY_ONLY + cpp.ANONYMOUS),
-    ("accounts, with a token", ["--accounts"], True, ("Lantern Core", "+homebrew", "+cheats"), ACCOUNTS),
-    ("private, with a token", ["--private"], True, ("Lantern Core", "+homebrew", "+cheats"), ACCOUNTS + cpp.PRIVATE),
+    ("accounts, with a token", ["--accounts"], True, ("Lantern Core", "+homebrew", "+cheats", "+requests", "+admin"), ACCOUNTS),
+    ("private, with a token", ["--private"], True, ("Lantern Core", "+homebrew", "+cheats", "+requests", "+admin"), ACCOUNTS + cpp.PRIVATE),
 ]
 
 

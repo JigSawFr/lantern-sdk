@@ -23,6 +23,7 @@
 #include <lantern/homebrew.hpp>
 #include <lantern/http_signature.hpp>
 #include <lantern/pinning.hpp>
+#include <lantern/requests.hpp>
 #include <lantern/static_export.hpp>
 #include <lantern/static_library.hpp>
 #include <lantern/tls.hpp>
@@ -328,6 +329,14 @@ struct lantern_account_store
 {
     lantern::AccountStore* impl;
     lantern::MemoryAccountStore* memory; // set for the library's own
+    void* object;
+    void (*destroy)(void* object) noexcept;
+};
+
+// A request store: the app's, or the library's own in memory. `object` is the box of `impl`, freed with it.
+struct lantern_request_store
+{
+    lantern::RequestStore* impl;
     void* object;
     void (*destroy)(void* object) noexcept;
 };

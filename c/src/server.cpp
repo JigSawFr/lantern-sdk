@@ -1070,6 +1070,15 @@ LANTERN_API lantern_status lantern_server_create(const lantern_server_options* o
             made.invitation_window = given.invitation_window;
     }
 
+    // Requests for games (§ 11): the app's store, borrowed
+    if (given.requests != nullptr && given.accounts == nullptr)
+        return usage(error, "requests need accounts");
+    if (given.requests != nullptr)
+    {
+        made.requests        = given.requests->impl;
+        made.settle_requests = !given.no_settle_requests;
+    }
+
     const lantern::Allocator memory(resource.get());
     library->base.assign(base);
     auto server = lantern::Server::create(*library, made, *random, *clock, memory);
@@ -1091,6 +1100,21 @@ LANTERN_API lantern_str lantern_server_base(const lantern_server* server)
         return empty_str();
     const std::string_view base = server->server.base();
     return { base.data(), base.size() };
+}
+
+LANTERN_API lantern_status lantern_server_settle_requests(
+    const lantern_server* server, size_t* settled, lantern_error* error)
+{
+    if (settled != nullptr)
+        *settled = 0;
+    if (server == nullptr)
+        return usage(error, "server is NULL");
+    auto done = server->server.settle_requests();
+    if (!done)
+        return fail(error, done.error());
+    if (settled != nullptr)
+        *settled = *done;
+    return ok(error);
 }
 
 LANTERN_API lantern_status lantern_server_handle(const lantern_server* server,

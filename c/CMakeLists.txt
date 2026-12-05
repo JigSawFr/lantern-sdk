@@ -107,6 +107,7 @@ set(LANTERN_C_SOURCES
     src/generated/documents.cpp
     src/homebrew.cpp
     src/peers.cpp
+    src/requests.cpp
     src/saves.cpp
     src/server.cpp
     src/state.cpp

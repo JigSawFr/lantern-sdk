@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 14
+#define LANTERN_C_API_VERSION 15
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2886,6 +2886,78 @@ LANTERN_API lantern_status lantern_account_store_add_token(lantern_account_store
     lantern_str account, lantern_str device_name, const char* const* scopes, size_t scope_count,
     const uint8_t* key, int64_t created, const int64_t* expires, lantern_error* error);
 
+/* ------------------------------------------- Requests for games (§ 11) */
+
+/* A request for a game, as kept (§ 11): the account that made it beside what
+ * clients read. `status` is "open", "done" or "declined" (the last two are
+ * final); `name` is the title's name when the library knew it, `reason` the
+ * administrator's words on a declined one (both may be ""). */
+typedef struct lantern_request_info
+{
+    size_t struct_size;
+    const char* id; /* "r_" and letters, digits, '_' and '-' */
+    const char* user; /* the account's name */
+    const char* platform;
+    const char* title_id;
+    const char* name;
+    const char* status;
+    int64_t created; /* Unix seconds */
+    int64_t updated; /* when the status last changed */
+    const char* reason;
+} lantern_request_info;
+
+/* What the request store's callbacks put into: each request is copied at
+ * once. A call that expects one answer takes one add. */
+typedef struct lantern_request_sink lantern_request_sink;
+/* LANTERN_ERROR_USAGE for a request without its id, its account, its
+ * platform, its title id or its status, or a second one where one is
+ * expected. */
+LANTERN_API lantern_status lantern_request_sink_add(
+    lantern_request_sink* sink, const lantern_request_info* request);
+
+/* Where a server keeps the requests for games, for the accounts with the
+ * scope `requests` (§ 11): the library's own, in memory
+ * (lantern_request_store_create_memory()), or the app's callbacks over its
+ * database. The server does the protocol's work (the platform and the title
+ * id, a request per open title, withdrawing, the states of the table, the
+ * limit of open requests per account); a store keeps the documents, per
+ * account. Every call is atomic, and several threads make them. A callback
+ * that fails (a status other than LANTERN_OK) makes the request a 500. Every
+ * string a callback is given is borrowed for the call. */
+typedef struct lantern_request_callbacks
+{
+    size_t struct_size;
+    void* user;
+    /* An account's requests, or everyone's when `account` is empty, in the
+     * order they were made. */
+    lantern_status (*requests)(
+        void* user, lantern_str account, lantern_request_sink* sink, lantern_error* error);
+    /* The request of that id, whoever made it; a request that is not there:
+     * LANTERN_OK and nothing added. */
+    lantern_status (*request)(void* user, lantern_str id, lantern_request_sink* sink, lantern_error* error);
+    /* Keeps a new request. */
+    lantern_status (*add)(void* user, const lantern_request_info* request, lantern_error* error);
+    /* Sets the status, the reason and the time of the request of that id;
+     * `*found` is false when there is none. */
+    lantern_status (*set_status)(void* user, lantern_str id, lantern_str status, lantern_str reason,
+        int64_t updated, bool* found, lantern_error* error);
+    /* Removes the account's own request, and puts it in the sink as it was;
+     * nothing when the account has none of that id. */
+    lantern_status (*remove)(
+        void* user, lantern_str account, lantern_str id, lantern_request_sink* sink, lantern_error* error);
+    /* Erases an account's requests (§ 5.7). */
+    lantern_status (*forget)(void* user, lantern_str account, lantern_error* error);
+    /* Called once, when the store is freed; may be NULL. */
+    void (*release)(void* user);
+} lantern_request_callbacks;
+typedef struct lantern_request_store lantern_request_store;
+LANTERN_API lantern_status lantern_request_store_create(const lantern_request_callbacks* callbacks,
+    const lantern_allocator* allocator, lantern_request_store** out, lantern_error* error);
+/* The requests in memory, behind a mutex: lost with the store. */
+LANTERN_API lantern_status lantern_request_store_create_memory(
+    const lantern_allocator* allocator, lantern_request_store** out, lantern_error* error);
+LANTERN_API void lantern_request_store_free(lantern_request_store* store);
+
 /* What a server is: zero (or NULL) members keep the defaults. */
 typedef struct lantern_server_options
 {
@@ -2965,6 +3037,17 @@ typedef struct lantern_server_options
     uint32_t pairing_window;
     uint32_t invitation_attempts;
     uint32_t invitation_window;
+    /* Since API 15. Requests for games (§ 11), for the accounts with the scope
+     * `requests`: where they are kept. NULL: the server offers no `requests`;
+     * it also needs `accounts`. With them, an administrator reads and decides
+     * every account's requests (§ 5.7), and deleting an account erases its
+     * own. Borrowed: it outlives the server. */
+    lantern_request_store* requests;
+    /* Mark `done` by itself the open requests whose title has an app in the
+     * library, at the first request after the server is made and after each
+     * change of the library it learns of; `no_settle_requests`: only
+     * lantern_server_settle_requests() does. */
+    bool no_settle_requests;
 } lantern_server_options;
 
 typedef struct lantern_server lantern_server;
@@ -2976,6 +3059,11 @@ LANTERN_API lantern_status lantern_server_create(const lantern_server_options* o
 LANTERN_API void lantern_server_free(lantern_server* server);
 /* The routes' prefix, without a trailing "/". Borrowed. */
 LANTERN_API lantern_str lantern_server_base(const lantern_server* server);
+/* Since API 15. Marks `done` the open requests (§ 11) whose title has an app
+ * in the library, and says how many (`*settled` may be NULL). USAGE without
+ * `requests`. */
+LANTERN_API lantern_status lantern_server_settle_requests(
+    const lantern_server* server, size_t* settled, lantern_error* error);
 
 /* A request, as the HTTP server parsed it: borrowed for the call. */
 typedef struct lantern_server_request

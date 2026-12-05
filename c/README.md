@@ -30,7 +30,7 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 (below): so far Lantern Core, the library of apps and their files, and, since
 version 10, the accounts of § 5: tokens, pairing, invitations and signed
 requests, and, since version 11, the titles (§ 7) with their images, and the
-sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10). Since version 9, that library can also be written as a static library.
+sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them. Since version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -341,8 +341,9 @@ cursors, what a device is missing, and the files with `Range` and
 `Repr-Digest`; anonymously, or, with an account store (below), with the tokens,
 the pairing, the invitations and the signed requests of § 5 (`pairing` and
 `signatures`). The administration API (§ 5.7) is there too, as the C++ core
-offers it with a store that administers, but the family is not claimed until its
-checks all pass (with the requests of a next slice). Since version 11 the library
+offers it with a store that administers. Since version 15 the server also keeps
+the requests for games (§ 11, the family `requests`) in a request store, and the
+administrators list and decide them (the family `admin` is then whole). Since version 11 the library
 may also give `titles` (with `media` for their images) and `sections`: a callback
 set is a family offered, none is a family left out (404). Since version 12 it may
 give the change journal too, which is the family `changes` and the titles' changes
@@ -375,6 +376,16 @@ platform, title and build, and by the caller's rating cap. A library that also s
 puts the set it kept (its id, size, SHA-256 and time) in its sink; `delete_cheat` says
 whether there was a set. The server calls the four one at a time, but a text it has begun
 to send is read after the call that gave it: keep it, or a copy, until the library is freed.
+Since version 15, `lantern_server_options.requests` is a request store, which also needs
+`accounts`: the library's own in memory (`lantern_request_store_create_memory()`) or the
+app's callbacks over its database (`lantern_request_store_create()`: `requests`, `request`,
+`add`, `set_status`, `remove` and `forget`, each putting what it finds with
+`lantern_request_sink_add()` as a `lantern_request_info`). The server does the protocol's
+work (the platform and title id, one open request per title, withdrawing, the states of § 11's
+table, the limit of open requests, erasing an account's requests with the account); the store
+keeps documents, per account, atomically. The open requests whose title arrives in the library
+are marked done by the server itself, unless `no_settle_requests`
+(`lantern_server_settle_requests()` does it on demand).
 The other families come with the next versions of the API.
 
 ```c
@@ -815,7 +826,7 @@ the reference server.
 
 - What the C++ library leaves for later (DNS-SD, compression, Annex B's
   retries).
-- The server's other slices: cheats; saves, requests and administration; then
+- The server's other slices: saves and their encrypted backups; then
   events, peers, sync and differential updates; a port's `one_of` data groups,
   the `chunks` and `mirrors` of a package, and the library's observer. Until they are there, `lantern_server_*` serves the library family
   alone.
