@@ -100,6 +100,7 @@
   "sdk_origin": "lantern-sdk 데이터, 커밋 {c}.",
   "sdk_show_all": "{n}줄 모두 보기",
   "sdk_show_less": "접기",
+  "sdk_excerpt": "전체 {n}줄 중 처음 {shown}줄입니다. 나머지는 GitHub의 파일에 있습니다.",
   "nav_bridge": "브리지",
   "lost_title": "밤 속에서 길을 잃었습니다",
   "lost_text": "이 페이지는 없거나 더 이상 없습니다.",

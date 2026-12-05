@@ -100,6 +100,7 @@
   "sdk_origin": "Данные из lantern-sdk, коммит {c}.",
   "sdk_show_all": "Показать все {n} строк",
   "sdk_show_less": "Свернуть",
+  "sdk_excerpt": "Первые {shown} строк из {n}; остальное в файле на GitHub.",
   "nav_bridge": "Мост",
   "lost_title": "Потерялись в ночи",
   "lost_text": "Такой страницы нет или уже нет.",

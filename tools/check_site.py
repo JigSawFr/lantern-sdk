@@ -57,8 +57,8 @@ def main() -> None:
     site = Path(sys.argv[1])
     errors = boreale.check_catalogs(ROOT / "site" / "i18n")
     sdk = boreale.Site("sdk", os.environ.get("SITE_URL"))
-    # What a visitor downloads at once (the page and what it loads): the heaviest page (ru) is now ~400 KB (the C demo server it shows grows with each slice), the budget leaves room for the other languages.
-    found, pages = check.pages(site, sdk, chrome=True, budget=450 * 1024)
+    # What a visitor downloads at once (the page and what it loads): the heaviest page (ru) is ~305 KB, the C demo server it shows being cut to its start (tools/build_site.py, SDK_EXCERPT_ABOVE).
+    found, pages = check.pages(site, sdk, chrome=True, budget=350 * 1024)
     errors += found
     errors += check.llms(site, sdk)
     errors += playground_errors(ROOT)

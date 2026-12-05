@@ -334,18 +334,32 @@ def sdk_highlight(source: str, lang: str) -> str:
 
 
 SDK_FOLD = 30  # lines above which an example is shown cut, with "show all"
+SDK_EXCERPT_ABOVE = 300  # lines above which only the start of an example is in the page (the file is a link away)
+SDK_EXCERPT = 100  # lines an excerpt has at least: it ends on the next blank line, so that it stops between two blocks
+
+
+def sdk_excerpt(source: str) -> tuple[str, int]:
+    """The source as the page carries it, and how many lines of it there are. A long example (the C demo server is
+    over a thousand lines, a page's weight in itself) is cut to its start, at a blank line, and the page links the file."""
+    lines = source.split("\n")
+    if len(lines) <= SDK_EXCERPT_ABOVE:
+        return source, len(lines)
+    end = next((i for i in range(SDK_EXCERPT, len(lines)) if not lines[i].strip()), SDK_EXCERPT)
+    return "\n".join(lines[:end]), end
 
 
 def sdk_code(catalog: dict, ident: str, lang: str, source: str) -> str:
     """An example's source, coloured; a long one is cut with a toggle (a checkbox, so that it works without script)."""
+    total = source.count("\n") + 1
+    source, lines = sdk_excerpt(source)
     pre = f'<pre tabindex="0"><code class="language-{html.escape(lang, quote=True)}">{sdk_highlight(source, lang)}</code></pre>'
-    lines = source.count("\n") + 1
+    cut = f'<p class="note">{catalog["sdk_excerpt"].replace("{shown}", str(lines)).replace("{n}", str(total))}</p>' if lines < total else ""
     if lines <= SDK_FOLD:
-        return pre
+        return pre + cut
     more = catalog["sdk_show_all"].replace("{n}", str(lines))
     return (f'<div class="fold"><input type="checkbox" id="{ident}-fold" class="fold-toggle">'
             f'<div class="fold-body">{pre}</div>'
-            f'<label for="{ident}-fold"><span class="fold-more">{more}</span><span class="fold-less">{catalog["sdk_show_less"]}</span></label></div>')
+            f'<label for="{ident}-fold"><span class="fold-more">{more}</span><span class="fold-less">{catalog["sdk_show_less"]}</span></label></div>{cut}')
 
 
 def sdk_examples(catalog: dict, data: dict) -> str:

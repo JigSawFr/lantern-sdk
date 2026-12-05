@@ -100,6 +100,7 @@
   "sdk_origin": "数据来自 lantern-sdk，提交 {c}。",
   "sdk_show_all": "显示全部 {n} 行",
   "sdk_show_less": "收起",
+  "sdk_excerpt": "共 {n} 行，这里是前 {shown} 行；其余在 GitHub 的文件里。",
   "nav_bridge": "桥接",
   "lost_title": "迷失在夜色中",
   "lost_text": "此页面不存在，或已不存在。",
