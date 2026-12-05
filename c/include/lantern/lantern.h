@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 13
+#define LANTERN_C_API_VERSION 14
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2516,6 +2516,28 @@ typedef struct lantern_homebrew_sink lantern_homebrew_sink;
 LANTERN_API lantern_status lantern_homebrew_sink_add(
     lantern_homebrew_sink* sink, const lantern_homebrew_entry* entry);
 
+/* A cheat set (§ 10) the library keeps: which game and build it is for, whose
+ * it is, and what its text weighs. `id`, `platform`, `title_id`, `source` and
+ * `updated` are required (`build_id` and `note` may be NULL or empty); `size`
+ * and `sha256` are those of the text, the file `cheat_file` gives. */
+typedef struct lantern_cheat_entry
+{
+    size_t struct_size;
+    const char* id; /* "cs_" and letters or digits: what <base>/v1/cheats/<id> names */
+    const char* platform;
+    const char* title_id;
+    const char* build_id; /* NULL or "": a platform whose sets have none (Annex A) */
+    const char* source;
+    const char* note;
+    const char* updated; /* a UTC time */
+    uint64_t size;
+    uint8_t sha256[32];
+} lantern_cheat_entry;
+typedef struct lantern_cheat_sink lantern_cheat_sink;
+/* One set, copied at once. USAGE (a missing required member) leaves the sink
+ * as it was. */
+LANTERN_API lantern_status lantern_cheat_sink_add(lantern_cheat_sink* sink, const lantern_cheat_entry* set);
+
 /* Where the library's change journal stands (§ 6.4): the epoch changes when
  * the journal starts over (a token of another epoch is too old), positions
  * grow with each change, and `oldest` is the oldest one it still answers from.
@@ -2588,6 +2610,26 @@ typedef struct lantern_library_callbacks
      * kind, genre and name itself. */
     lantern_status (*homebrew)(
         void* user, lantern_str languages, lantern_homebrew_sink* sink, lantern_error* error);
+    /* Since API 14. Cheat sets (§ 10), the family `cheats`, offered when
+     * `cheats` is set: every set, whatever its platform and title (the server
+     * narrows them by platform, title and build, and by the caller's rating
+     * cap). `cheat_file` gives the text of the set of that id (as `file`;
+     * not called, no text: a 404). Required with `cheats`. The server calls
+     * these (and the two below) one at a time. */
+    lantern_status (*cheats)(void* user, lantern_cheat_sink* sink, lantern_error* error);
+    lantern_status (*cheat_file)(void* user, lantern_str id, lantern_file_sink* sink, lantern_error* error);
+    /* Writes (scope `cheats.write`), taken when both are set; a library
+     * without them answers 405. `write_cheat` keeps a set the server has
+     * checked (§ 10, Annex A: `source` is never empty, `build_id` and `note`
+     * may be empty, `text` has no control characters but tab, CR and LF): a
+     * new one when `replacing` is empty, or, as the text and note of the set
+     * of that id, a replacement. It puts the set kept in `sink` once, with the
+     * id, the size, the SHA-256 and the time of what it keeps (the server
+     * checked that no set has the same platform, title, build and source). */
+    lantern_status (*write_cheat)(void* user, const lantern_cheat_write* set, lantern_str replacing,
+        lantern_cheat_sink* sink, lantern_error* error);
+    /* Forgets the set of that id: `*found` tells whether there was one. */
+    lantern_status (*delete_cheat)(void* user, lantern_str id, bool* found, lantern_error* error);
 } lantern_library_callbacks;
 typedef struct lantern_library lantern_library;
 LANTERN_API lantern_status lantern_library_create(const lantern_library_callbacks* callbacks,

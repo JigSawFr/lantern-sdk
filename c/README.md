@@ -30,7 +30,7 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 (below): so far Lantern Core, the library of apps and their files, and, since
 version 10, the accounts of § 5: tokens, pairing, invitations and signed
 requests, and, since version 11, the titles (§ 7) with their images, and the
-sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8). Since version 9, that library can also be written as a static library.
+sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10). Since version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -362,8 +362,20 @@ architectures, the signature; its requirements, its port's data, its ratings). T
 package files are served by the library's `file` callback like an app's; the server
 names them under its own base, works out `manifest_sha256` when it is not given (a
 single file's manifest is itself), reads a kind left out as `app`, and narrows the
-entries by platform, kind, genre and name itself. The other families come with the
-next versions of the API.
+entries by platform, kind, genre and name itself. Since version 14 it may give the
+cheat sets (§ 10, the family `cheats`) with `cheats` and `cheat_file`, offered together:
+`cheats` puts every set with `lantern_cheat_sink_add` as a `lantern_cheat_entry` (its
+platform, title, build and source, the size and SHA-256 of its text), `cheat_file` gives
+the text of the set of an id as `file` does a package. The server narrows the sets by
+platform, title and build, and by the caller's rating cap. A library that also sets
+`write_cheat` and `delete_cheat` takes the writes of a client with the scope
+`cheats.write` (POST, PUT and DELETE; without them: 405): the server has checked the set
+(§ 10, Annex A) and that no other has the same platform, title, build and source, and
+`write_cheat` keeps it, new or as the text and note of the set it is told to replace, and
+puts the set it kept (its id, size, SHA-256 and time) in its sink; `delete_cheat` says
+whether there was a set. The server calls the four one at a time, but a text it has begun
+to send is read after the call that gave it: keep it, or a copy, until the library is freed.
+The other families come with the next versions of the API.
 
 ```c
 lantern_library_callbacks callbacks = LANTERN_INIT(lantern_library_callbacks);
