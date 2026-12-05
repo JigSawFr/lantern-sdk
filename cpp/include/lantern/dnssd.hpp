@@ -33,7 +33,7 @@ inline constexpr std::string_view mdns_group_v6 = "ff02::fb";
 inline constexpr std::uint16_t mdns_port        = 5353;
 
 // Which address of a host a browse offers.
-enum class DnssdIpVersion
+enum class DnssdIpVersion : std::uint8_t
 {
     all, // IPv4 when the host has one, IPv6 otherwise
     v4,

@@ -193,7 +193,7 @@ Result<std::optional<Datagram>> receive_datagram6(
     if (IN6_IS_ADDR_LINKLOCAL(&from.sin6_addr) && from.sin6_scope_id != 0)
     {
         std::array<char, IF_NAMESIZE> name {};
-        std::string zone = ::if_indextoname(from.sin6_scope_id, name.data()) != nullptr
+        const std::string zone = ::if_indextoname(from.sin6_scope_id, name.data()) != nullptr
             ? std::string(name.data())
             : std::to_string(from.sin6_scope_id);
         if (datagram.address_size + 1 + zone.size() < datagram.address.size())
