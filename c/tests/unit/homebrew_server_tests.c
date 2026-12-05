@@ -155,12 +155,13 @@ static lantern_status homebrew(
     lantern_lamp.package                = &lamp;
     lantern_lamp.packages               = &lamp_intel;
     lantern_lamp.package_count          = 1;
-    /* Mirrors and an index for the first package, a mirror for the second (an array's entries have their own) */
-    const char* const mirror[]       = { "https://mirror.example.org/h_lamp_arm" };
-    const char* const nine[]         = { "https://m.example.org/1", "https://m.example.org/2",
-                "https://m.example.org/3", "https://m.example.org/4", "https://m.example.org/5",
-                "https://m.example.org/6", "https://m.example.org/7", "https://m.example.org/8",
-                "https://m.example.org/9" };
+    /* Mirrors and an index for the first package, a mirror for the second (an array's entries have their own)
+     */
+    const char* const mirror[] = { "https://mirror.example.org/h_lamp_arm" };
+    const char* const nine[]
+        = { "https://m.example.org/1", "https://m.example.org/2", "https://m.example.org/3",
+              "https://m.example.org/4", "https://m.example.org/5", "https://m.example.org/6",
+              "https://m.example.org/7", "https://m.example.org/8", "https://m.example.org/9" };
     const char* const other_mirror[] = { "https://mirror.example.org/h_lamp_intel" };
     lantern_package_extra first      = { mirror, 1, true, 2048, { 0 } };
     made_up_digest(0x66, first.chunks_sha256);
@@ -393,7 +394,7 @@ static void a_bad_entry_or_a_failing_callback_is_told(void)
     CHECK(lantern_server_response_status(response) == 500);
     lantern_server_response_free(response);
     r.state.nine_mirrors = false;
-    r.state.failing   = LANTERN_ERROR_STORAGE;
+    r.state.failing      = LANTERN_ERROR_STORAGE;
     REQUIRE_STATUS(ask(&r, BASE "/v1/homebrew", NULL, &response), LANTERN_OK);
     CHECK(lantern_server_response_status(response) == 500);
     lantern_server_response_free(response);

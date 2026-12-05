@@ -395,11 +395,13 @@ typedef struct demo_brew
 
 static demo_brew brews[] = {
     { "org.example.mothclock", "switch", "game", "Moth Clock", "Oren", "0.4.0", 400, "nro",
-        "/switch/org.example.mothclock/org.example.mothclock.nro", 400, true, { 0 }, { 0 }, "", NULL, { 0 }, "", { NULL } },
+        "/switch/org.example.mothclock/org.example.mothclock.nro", 400, true, { 0 }, { 0 }, "", NULL, { 0 },
+        "", { NULL } },
     { "org.example.glowmeter", "switch", "overlay", "Glow Meter", "Oren", "1.0.0", 100, "ovl",
         "/switch/.overlays/glowmeter.ovl", 256, false, { 0 }, { 0 }, "", NULL, { 0 }, "", { NULL } },
     { "org.example.tidewalk-port", "switch", "port", "Tidewalk Port", "Oren", "0.3.0", 300, "nro",
-        "/switch/org.example.tidewalk-port/tidewalk.nro", 500, false, { 0 }, { 0 }, "", NULL, { 0 }, "", { NULL } },
+        "/switch/org.example.tidewalk-port/tidewalk.nro", 500, false, { 0 }, { 0 }, "", NULL, { 0 }, "",
+        { NULL } },
 };
 #define BREW_COUNT (sizeof(brews) / sizeof(brews[0]))
 

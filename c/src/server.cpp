@@ -130,8 +130,8 @@ bool copy_signature(
 }
 
 // A package of a homebrew, or nothing when § 8.2 refuses what it is given
-bool copy_package(const lantern_package_entry* from, const lantern_package_extra* extra, std::string_view base,
-    const lantern::Allocator& allocator, lantern::Package& out)
+bool copy_package(const lantern_package_entry* from, const lantern_package_extra* extra,
+    std::string_view base, const lantern::Allocator& allocator, lantern::Package& out)
 {
     const lantern_package_entry given = copy_struct(from);
     if (!is_file_name(text(given.file_name)) || text(given.format).empty()
@@ -920,8 +920,9 @@ LANTERN_API lantern_status lantern_homebrew_sink_add(
     for (std::size_t i = 0; i < given.package_count; ++i)
     {
         lantern::Package other(allocator);
-        if (!copy_package(&given.packages[i], given.packages_extra != nullptr ? &given.packages_extra[i] : nullptr,
-                sink->base, allocator, other))
+        if (!copy_package(&given.packages[i],
+                given.packages_extra != nullptr ? &given.packages_extra[i] : nullptr, sink->base, allocator,
+                other))
             return LANTERN_ERROR_USAGE;
         out.packages.push_back(std::move(other));
     }
