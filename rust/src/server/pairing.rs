@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 use super::auth::{Auth, TokenRecord, known_scope, token_hash};
 use super::respond::{json_reply, problem_reply, query};
 use super::{Body, Problem, Reply, Request, Server, document};
-use crate::bytes::from_base64;
+use crate::bytes::{from_base64, to_hex};
 use crate::client::Entropy;
 use crate::documents::SCHEMA;
 use crate::generated::models::{PairingCode, PairingToken, RatingCap, SCOPES};
@@ -391,7 +391,7 @@ impl Server {
             .token_lifetime
             .map(|d| now.saturating_add(i64::try_from(d.as_secs()).unwrap_or(i64::MAX)));
         let record = TokenRecord {
-            id: format!("d_{}", to_base64url(&random(gate.auth.entropy.as_ref(), 9))),
+            id: format!("d_{}", to_hex(&random(gate.auth.entropy.as_ref(), 8))),
             account: account.to_owned(),
             device: device.to_owned(),
             scopes: granted.to_vec(),

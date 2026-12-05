@@ -67,6 +67,8 @@ pub(super) fn scope_of(family: &str) -> &str {
         "cheats.write" => "cheats.write",
         "saves" | "encrypted_saves" => "saves",
         "requests" => "requests",
+        "sync" => "sync.read",
+        "sync.write" => "sync.write",
         "admin" | "admin.requests" => "admin",
         _ => "library",
     }
@@ -104,6 +106,8 @@ impl Server {
                 .is_some_and(|gate| gate.auth.admin.is_some()),
             "admin.requests" => self.offers("admin") && self.requests.is_some(),
             "events" => self.events.is_some(),
+            "peers" => self.peers.is_some(),
+            "sync" | "sync.write" => self.gate.is_some() && self.sync.is_some(),
             other => self.lib.offers(other),
         }
     }
@@ -194,6 +198,30 @@ impl Server {
                     s.handle_request_delete(r, c, arg(a, 1))
                 })]
             }
+            ["grants", "sha256", sha256] if !sha256.is_empty() => {
+                vec![route("peers", READ, |s, r, c, a| {
+                    s.handle_grant(r, c, arg(a, 2))
+                })]
+            }
+            ["chunks", "sha256", sha256] if !sha256.is_empty() => {
+                vec![route("deltas", READ, |s, r, c, a| {
+                    s.handle_chunks(r, c, arg(a, 2))
+                })]
+            }
+            ["sync"] => vec![
+                route("sync", READ, |s, r, c, _| s.handle_sync_overview(r, c)),
+                route("sync.write", &["DELETE"], |s, r, c, _| {
+                    s.handle_sync_erase(r, c)
+                }),
+            ],
+            ["sync", name] if !name.is_empty() => vec![
+                route("sync", READ, |s, r, c, a| {
+                    s.handle_sync_read(r, c, arg(a, 1))
+                }),
+                route("sync.write", &["PATCH", "DELETE"], |s, r, c, a| {
+                    s.handle_sync_write(r, c, arg(a, 1))
+                }),
+            ],
             ["admin", rest @ ..] => Self::admin_routes(rest),
             _ => Vec::new(),
         }

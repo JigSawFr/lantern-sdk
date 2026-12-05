@@ -24,11 +24,12 @@ use std::net::{SocketAddr, UdpSocket};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use lantern_protocol::client::OsEntropy;
+use lantern_protocol::client::{Entropy, OsEntropy};
 use lantern_protocol::server::axum_adapter::router;
 use lantern_protocol::server::{
-    AccountInfo, Auth, Discovery, MemoryAccounts, MemoryTokens, Options, Server,
+    AccountInfo, Auth, Discovery, MemoryAccounts, MemoryTokens, Options, PeersOptions, Server,
 };
+use lantern_protocol::signatures::DeviceKey;
 
 fn argument(name: &str) -> Option<String> {
     let mut args = std::env::args().skip(1);
@@ -62,13 +63,17 @@ async fn run() -> Result<(), String> {
         ));
     }
     let entropy = Arc::new(OsEntropy);
-    let library = demo::library(entropy.clone())?;
+    let library = demo::library_with(entropy.clone(), true)?;
     let mut options = Options::new(demo::UID, "Demo shelf", entropy.as_ref());
     options.base = demo::BASE.to_owned();
     options.software_name = "lantern-demo-rust".to_owned();
     options.software_version = env!("CARGO_PKG_VERSION").to_owned();
     options.motd = "A fictional library, for tests.".to_owned();
     options.cors_origins = vec![demo::ORIGIN.to_owned()];
+    // Grants are signed by a key of their own, drawn at each start (SPEC.md § 19.3).
+    let mut seed = [0u8; 32];
+    entropy.fill(&mut seed);
+    options.peers = Some(PeersOptions::new(DeviceKey::from_seed(seed)));
     if let Some(mode) = argument("--pairing") {
         let accounts = Arc::new(MemoryAccounts::new());
         accounts.insert(AccountInfo::new("demo", &["library"]));
