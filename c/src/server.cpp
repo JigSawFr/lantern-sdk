@@ -322,6 +322,13 @@ class CallbackFileReader final : public lantern::FileReader,
 
 } // namespace
 
+// Whom the library tells its changes to: the server's observer, set while the server lives.
+struct lantern_library_observer
+{
+    lantern::LibraryObserver* target = nullptr;
+    Resource* memory                 = nullptr; // the library's, which the observer's changes are copied in
+};
+
 // What a server serves: the app's callbacks.
 // The library's interface is not a pure one (the families it offers default to none), and the holder is the
 // callbacks' own: as the other objects of callbacks.hpp, it is both
@@ -337,6 +344,17 @@ struct lantern_library final : lantern::Library, lantern::Journal, CallbackHolde
     // The server's routes' prefix, set when a server is made of the library
     lantern::String base;
     bool attached = false;
+    lantern_library_observer observer;
+
+    // The server asks to be told of the changes (§ 18.2), or, with null, no more: the app's callback gets
+    // the observer to call back, or null.
+    void observe(lantern::LibraryObserver* target) override
+    {
+        observer.target = target;
+        observer.memory = resource();
+        if (callbacks().observe != nullptr)
+            callbacks().observe(callbacks().user, target == nullptr ? nullptr : &observer);
+    }
 
     [[nodiscard]] lantern::Result<lantern::Vector<lantern::String>> platforms(
         const lantern::Allocator& allocator) override
@@ -643,10 +661,13 @@ struct lantern_server_response
 {
     ResourceRef resource;
     lantern::ServerResponse response;
+    // What a stream's last step said
+    lantern::String chunk;
 
     lantern_server_response(Resource* memory, lantern::ServerResponse&& made)
         : resource(memory)
         , response(std::move(made))
+        , chunk(lantern::Allocator(memory))
     {
     }
 };
@@ -1155,6 +1176,19 @@ LANTERN_API lantern_status lantern_server_create(const lantern_server_options* o
     if (given.grant_lifetime != 0)
         made.grant_lifetime = given.grant_lifetime;
 
+    // Events (§ 18): the app's HTTP server steps the streams and holds the long polls
+    made.events = given.events;
+    if (given.heartbeat != 0)
+        made.heartbeat = given.heartbeat;
+    if (given.event_streams != 0)
+        made.event_streams = given.event_streams;
+    if (given.wait_limit != 0)
+        made.wait_limit = given.wait_limit;
+    if (given.events_kept != 0)
+        made.events_kept = given.events_kept;
+    if (given.stream_lifetime != 0)
+        made.stream_lifetime = given.stream_lifetime;
+
     const lantern::Allocator memory(resource.get());
     library->base.assign(base);
     auto server = lantern::Server::create(*library, made, *random, *clock, memory);
@@ -1191,6 +1225,79 @@ LANTERN_API lantern_status lantern_server_settle_requests(
     if (settled != nullptr)
         *settled = *done;
     return ok(error);
+}
+
+namespace
+{
+
+// The changes the app tells, as the server core reads them (the ratings of each kept in `ratings`, which
+// must not move: it is reserved), handed to `deliver`.
+template <class Deliver>
+void deliver_changes(
+    Resource* memory, const lantern_library_change* changes, std::size_t count, Deliver deliver)
+{
+    if (changes == nullptr || count == 0)
+        return;
+    const lantern::Allocator allocator(memory);
+    const auto view_of = [](lantern_str value) {
+        return value.data == nullptr ? std::string_view() : std::string_view(value.data, value.size);
+    };
+    lantern::Vector<lantern::Vector<lantern::Rating>> ratings(allocator);
+    ratings.reserve(count);
+    lantern::Vector<lantern::LibraryChange> out(allocator);
+    out.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const lantern_library_change given = copy_struct(&changes[i]);
+        lantern::LibraryChange change;
+        change.family   = view_of(given.family);
+        change.platform = view_of(given.platform);
+        change.title_id = view_of(given.title_id);
+        if (given.rating_count > 0 && given.ratings != nullptr)
+        {
+            ratings.emplace_back();
+            for (std::size_t r = 0; r < given.rating_count; ++r)
+            {
+                ratings.back().emplace_back();
+                ratings.back().back().system.assign(text(given.ratings[r].system));
+                ratings.back().back().rating.assign(text(given.ratings[r].rating));
+            }
+            change.ratings = &ratings.back();
+        }
+        out.push_back(change);
+    }
+    deliver(std::span<const lantern::LibraryChange>(out.data(), out.size()));
+}
+
+} // namespace
+
+LANTERN_API void lantern_library_observer_changed(
+    lantern_library_observer* observer, const lantern_library_change* changes, size_t count)
+{
+    if (observer == nullptr || observer->target == nullptr)
+        return;
+    deliver_changes(observer->memory, changes, count,
+        [&](std::span<const lantern::LibraryChange> list) { observer->target->library_changed(list); });
+}
+
+LANTERN_API void lantern_server_library_changed(
+    const lantern_server* server, const lantern_library_change* changes, size_t count)
+{
+    if (server == nullptr)
+        return;
+    deliver_changes(server->resource.get(), changes, count,
+        [&](std::span<const lantern::LibraryChange> list) { server->server.library_changed(list); });
+}
+
+LANTERN_API void lantern_server_shutdown(const lantern_server* server)
+{
+    if (server != nullptr)
+        server->server.shutdown();
+}
+
+LANTERN_API uint64_t lantern_server_event_mark(const lantern_server* server)
+{
+    return server == nullptr ? 0 : server->server.event_mark();
 }
 
 LANTERN_API lantern_status lantern_server_handle(const lantern_server* server,
@@ -1242,10 +1349,12 @@ LANTERN_API lantern_status lantern_server_handle(const lantern_server* server,
         handed.headers = headers;
         handed.body
             = std::span<const std::byte>(reinterpret_cast<const std::byte*>(given.body), given.body_size);
-        handed.scheme = view_of(given.scheme);
-        handed.target = target;
-        handed.remote = view_of(given.remote);
-        response      = server->server.handle(handed);
+        handed.scheme    = view_of(given.scheme);
+        handed.target    = target;
+        handed.remote    = view_of(given.remote);
+        handed.resumed   = given.resumed;
+        handed.waited_ms = given.waited_ms;
+        response         = server->server.handle(handed);
     }
     *out = box_new<lantern_server_response>(memory, memory, std::move(response));
     return ok(error);
@@ -1310,6 +1419,41 @@ LANTERN_API lantern_status lantern_server_response_read_file(lantern_server_resp
         return fail(error, got.error());
     *read = *got;
     return ok(error);
+}
+
+LANTERN_API bool lantern_server_response_hold(
+    const lantern_server_response* response, uint32_t* ms, uint64_t* mark)
+{
+    if (response == nullptr || response->response.hold_ms == 0)
+        return false;
+    if (ms != nullptr)
+        *ms = response->response.hold_ms;
+    if (mark != nullptr)
+        *mark = response->response.hold_mark;
+    return true;
+}
+
+LANTERN_API bool lantern_server_response_is_stream(const lantern_server_response* response)
+{
+    return response != nullptr && response->response.stream != nullptr;
+}
+
+LANTERN_API bool lantern_server_response_step(
+    lantern_server_response* response, uint64_t now_ms, lantern_str* out, lantern_error* error)
+{
+    if (out != nullptr)
+        *out = empty_str();
+    if (response == nullptr || response->response.stream == nullptr)
+    {
+        usage(error, "the response is no stream");
+        return false;
+    }
+    response->chunk.clear();
+    const bool more = response->response.stream->step(now_ms, response->chunk);
+    if (out != nullptr)
+        *out = str(response->chunk);
+    ok(error);
+    return more;
 }
 
 LANTERN_API const char* lantern_server_status_text(uint16_t status)
