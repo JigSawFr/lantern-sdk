@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 19
+#define LANTERN_C_API_VERSION 20
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2438,6 +2438,22 @@ typedef struct lantern_package_entry
     bool has_installed_size;
     uint64_t installed_size;
 } lantern_package_entry;
+/* Since API 20. What a package has besides `lantern_package_entry`, whose
+ * struct is frozen (the others of an entry are an array, which a larger
+ * struct would break): other addresses of its bytes (§ 19.2) and its chunk
+ * index (§ 22.1), as `lantern_app_entry` has them. Frozen too: a new member
+ * makes a new struct. */
+typedef struct lantern_package_extra
+{
+    const char* const* mirrors; /* 8 at most, no token in them */
+    size_t mirror_count;
+    /* The library's `chunk_index` callback gives the index of the package's
+     * SHA-256; `chunks_size` and `chunks_sha256` are the index's. The server
+     * gives its address, <base>/v1/chunks/sha256/<the package's SHA-256>. */
+    bool has_chunks;
+    uint64_t chunks_size;
+    uint8_t chunks_sha256[32];
+} lantern_package_extra;
 /* One member of `requires.min` (§ 8.7): its key and its value as JSON text
  * ("\"1.7.0\"", "512"). */
 typedef struct lantern_requires_pair
@@ -2535,6 +2551,11 @@ typedef struct lantern_homebrew_entry
     const char* atlas;
     const lantern_rating_entry* ratings;
     size_t rating_count;
+    /* Since API 20. The mirrors and the chunk index of `package` (NULL:
+     * none) and of `packages`, one per package of it and in its order (NULL:
+     * none for any; `package_count` of them otherwise). */
+    const lantern_package_extra* package_extra;
+    const lantern_package_extra* packages_extra;
 } lantern_homebrew_entry;
 typedef struct lantern_homebrew_sink lantern_homebrew_sink;
 /* One entry, copied at once, with its manifests. USAGE (a missing required

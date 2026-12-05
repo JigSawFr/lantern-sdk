@@ -18,6 +18,7 @@ typedef struct brew_state
     char last_languages[64];
     lantern_status entry_status;
     bool bad_entry;
+    bool nine_mirrors;
     lantern_status failing;
     int released;
 } brew_state;
@@ -154,6 +155,24 @@ static lantern_status homebrew(
     lantern_lamp.package                = &lamp;
     lantern_lamp.packages               = &lamp_intel;
     lantern_lamp.package_count          = 1;
+    /* Mirrors and an index for the first package, a mirror for the second (an array's entries have their own)
+     */
+    const char* const mirror[] = { "https://mirror.example.org/h_lamp_arm" };
+    const char* const nine[]
+        = { "https://m.example.org/1", "https://m.example.org/2", "https://m.example.org/3",
+              "https://m.example.org/4", "https://m.example.org/5", "https://m.example.org/6",
+              "https://m.example.org/7", "https://m.example.org/8", "https://m.example.org/9" };
+    const char* const other_mirror[] = { "https://mirror.example.org/h_lamp_intel" };
+    lantern_package_extra first      = { mirror, 1, true, 2048, { 0 } };
+    made_up_digest(0x66, first.chunks_sha256);
+    lantern_package_extra second = { other_mirror, 1, false, 0, { 0 } };
+    if (state->nine_mirrors)
+    {
+        first.mirrors      = nine;
+        first.mirror_count = 9;
+    }
+    lantern_lamp.package_extra  = &first;
+    lantern_lamp.packages_extra = &second;
     return lantern_homebrew_sink_add(sink, &lantern_lamp);
 }
 
@@ -308,6 +327,27 @@ static void homebrew_is_listed_and_read(void)
     CHECK(body_has(response, needle));
     CHECK(body_has(response, "\"arch\":[\"x86_64\"]"));
     CHECK(body_has(response, "h_lamp_intel"));
+    /* The second package's own mirror (§ 19.2) */
+    CHECK(body_has(response, "\"https://mirror.example.org/h_lamp_intel\""));
+    lantern_server_response_free(response);
+    /* The first one: its mirror, and its index at the address of its SHA-256 */
+    uint8_t arm_digest[32];
+    made_up_digest(0x44, arm_digest);
+    char arm_hex[65];
+    hex_digest(arm_digest, arm_hex);
+    char index_url[160];
+    snprintf(index_url, sizeof(index_url), "\"url\":\"" BASE "/v1/chunks/sha256/%s\"", arm_hex);
+    uint8_t index_digest[32];
+    made_up_digest(0x66, index_digest);
+    char index_hex[65];
+    hex_digest(index_digest, index_hex);
+    char index_sum[96];
+    snprintf(index_sum, sizeof(index_sum), "\"sha256\":\"%s\"", index_hex);
+    REQUIRE_STATUS(ask(&r, BASE "/v1/homebrew/org.example.frostline-lamp", NULL, &response), LANTERN_OK);
+    CHECK(body_has(response, "\"https://mirror.example.org/h_lamp_arm\""));
+    CHECK(body_has(response, index_url));
+    CHECK(body_has(response, "\"size\":2048"));
+    CHECK(body_has(response, index_sum));
     lantern_server_response_free(response);
 
     /* The server filters: the kind, and an id it has not got */
@@ -348,7 +388,13 @@ static void a_bad_entry_or_a_failing_callback_is_told(void)
     CHECK(r.state.entry_status == LANTERN_ERROR_USAGE);
     lantern_server_response_free(response);
     r.state.bad_entry = false;
-    r.state.failing   = LANTERN_ERROR_STORAGE;
+    /* Nine mirrors of a package are one too many (§ 19.2) */
+    r.state.nine_mirrors = true;
+    REQUIRE_STATUS(ask(&r, BASE "/v1/homebrew", NULL, &response), LANTERN_OK);
+    CHECK(lantern_server_response_status(response) == 500);
+    lantern_server_response_free(response);
+    r.state.nine_mirrors = false;
+    r.state.failing      = LANTERN_ERROR_STORAGE;
     REQUIRE_STATUS(ask(&r, BASE "/v1/homebrew", NULL, &response), LANTERN_OK);
     CHECK(lantern_server_response_status(response) == 500);
     lantern_server_response_free(response);

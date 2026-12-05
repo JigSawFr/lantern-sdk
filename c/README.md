@@ -30,7 +30,7 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 (below): so far Lantern Core, the library of apps and their files, and, since
 version 10, the accounts of § 5: tokens, pairing, invitations and signed
 requests, and, since version 11, the titles (§ 7) with their images, and the
-sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them, and, since version 16, the save backups (§ 9), the encrypted ones too, and, since version 17, the differential updates (§ 22) and the peers' grants (§ 19.3), with the mirrors of an app (§ 19.2), and, since version 18, the events (§ 18), and, since version 19, the sync data (§ 20). Since version 9, that library can also be written as a static library.
+sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them, and, since version 16, the save backups (§ 9), the encrypted ones too, and, since version 17, the differential updates (§ 22) and the peers' grants (§ 19.3), with the mirrors of an app (§ 19.2), and, since version 18, the events (§ 18), and, since version 19, the sync data (§ 20), and, since version 20, the mirrors and chunk indexes of a homebrew's packages. Since version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -408,8 +408,8 @@ its bytes (put with `lantern_file_sink_set()`, read by pieces). `lantern_chunk_i
 read by pieces (lantern-cdc-1, the chunker chosen or given): cut it once per file and keep it, as the demo does at
 start. `grant_seed` (32 bytes of an Ed25519 key) offers `peers`: the grant key in the handshake and the grants
 for the files of the library (`grant_lifetime`, 1 to 900 seconds); `mirrors` (8 at most) of an app
-are the other addresses of its bytes (§ 19.2). The `chunks` and `mirrors` of a homebrew package wait for a slice of their own. The demo serves both, and a second server of the same files as the
-mirror of its android app.
+are the other addresses of its bytes (§ 19.2). Since version 20 a homebrew package has them too: `lantern_homebrew_entry.package_extra` and `packages_extra` (one `lantern_package_extra` per package, in order) carry its `mirrors` and its index, because `lantern_package_entry` is passed in an array and stays frozen. The demo serves all of them, and a second server of the same files as the
+mirror of its android app and of one homebrew.
 Since version 18, `lantern_server_options.events` offers the events of § 18: the stream at `<base>/v1/events`
 and the long poll of `changes?since=&wait=`, with `features.events` and the limits `heartbeat`, `event_streams`,
 `wait_limit`, `events_kept` and `stream_lifetime` in the handshake. The events of the server's own families
