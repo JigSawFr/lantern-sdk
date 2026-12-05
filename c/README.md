@@ -30,7 +30,7 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 (below): so far Lantern Core, the library of apps and their files, and, since
 version 10, the accounts of § 5: tokens, pairing, invitations and signed
 requests, and, since version 11, the titles (§ 7) with their images, and the
-sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them, and, since version 16, the save backups (§ 9), the encrypted ones too, and, since version 17, the differential updates (§ 22) and the peers' grants (§ 19.3), with the mirrors of an app (§ 19.2). Since version 9, that library can also be written as a static library.
+sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8), and, since version 14, the cheat sets (§ 10), and, since version 15, the requests for games (§ 11) with the administration API's decisions on them, and, since version 16, the save backups (§ 9), the encrypted ones too, and, since version 17, the differential updates (§ 22) and the peers' grants (§ 19.3), with the mirrors of an app (§ 19.2), and, since version 18, the events (§ 18). Since version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -410,6 +410,23 @@ start. `grant_seed` (32 bytes of an Ed25519 key) offers `peers`: the grant key i
 for the files of the library (`grant_lifetime`, 1 to 900 seconds); `mirrors` (8 at most) of an app
 are the other addresses of its bytes (§ 19.2). The `chunks` and `mirrors` of a homebrew package wait for a slice of their own. The demo serves both, and a second server of the same files as the
 mirror of its android app.
+Since version 18, `lantern_server_options.events` offers the events of § 18: the stream at `<base>/v1/events`
+and the long poll of `changes?since=&wait=`, with `features.events` and the limits `heartbeat`, `event_streams`,
+`wait_limit`, `events_kept` and `stream_lifetime` in the handshake. The events of the server's own families
+(`request`, `pairing`, `save`, `shutdown`) are recorded by the server; the event `library` is the library's to
+tell. A library that changes by itself gives its `observe` callback: the server hands it a
+`lantern_library_observer` (and `NULL` when it is freed), and the app calls
+`lantern_library_observer_changed()` with what changed (`lantern_library_change`: the family, the platform and the
+title, or a homebrew's own ratings), from any thread but never from one of the server's own callbacks; an
+app that has no observer to keep calls `lantern_server_library_changed()`. The server does not own a socket, so
+the app's HTTP server does two things for events, as the C++ POSIX adapter does: a response that
+`lantern_server_response_is_stream()` is stepped (`lantern_server_response_step()`, every few tens of
+milliseconds, writing what it says until it gives false or the client leaves), and one that
+`lantern_server_response_hold()` is a long poll to hold until `lantern_server_event_mark()` changes or its time is
+up, then handed to `lantern_server_handle()` again with `resumed` and `waited_ms` set.
+`lantern_server_shutdown()` ends the streams (`shutdown`) and frees the held requests before the server stops. The
+events are kept in memory: an id of a previous run is a 410. The demo does all of this (a cheat set written
+or deleted is a `library` event).
 The other families come with the next versions of the API.
 
 ```c
@@ -850,7 +867,7 @@ the reference server.
 
 - What the C++ library leaves for later (DNS-SD, compression, Annex B's
   retries).
-- The server's other slices: events (with the library's observer) and sync; a port's `one_of` data groups.
+- The server's other slices: sync, a durable event log (the events are in memory), gzip of the answers; a port's `one_of` data groups.
   Until they are there, `lantern_server_*` offers the families listed above, not these.
 - The Swift and Kotlin bindings are examples, not packages: an app copies
   the pattern, or a later binding builds on it.

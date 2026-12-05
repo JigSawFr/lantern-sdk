@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 17
+#define LANTERN_C_API_VERSION 18
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2591,6 +2591,31 @@ LANTERN_API lantern_status lantern_title_changes_sink_more(
 
 /* What a server serves. Every callback is called per request, from whichever
  * thread calls lantern_server_handle(): answer with what is there now. */
+/* Since API 18. What changed in a library, for the event `library` (§ 18.2):
+ * the `family` (`apps`, `titles`, `homebrew` or `cheats`), the platform, and
+ * what a caller's rating cap reads it by: the `title_id` (apps, titles and
+ * cheat sets; empty: none), or, for a homebrew entry that has no title, its own
+ * `ratings`. A caller gets the event only for the changes it may see. Borrowed
+ * for the call. */
+typedef struct lantern_library_change
+{
+    size_t struct_size;
+    lantern_str family;
+    lantern_str platform;
+    lantern_str title_id;
+    const lantern_rating_entry* ratings;
+    size_t rating_count;
+} lantern_library_change;
+/* Since API 18. Whom a library tells its changes to: the server, which hands
+ * it to the library's `observe` callback while it offers events. */
+typedef struct lantern_library_observer lantern_library_observer;
+/* Tells the server that the library changed (§ 18.2): the event `library` goes
+ * to the callers who may see a change. From any thread the library changes on,
+ * but never from one of the server's own callbacks, and never once `observe`
+ * has been called with NULL. */
+LANTERN_API void lantern_library_observer_changed(
+    lantern_library_observer* observer, const lantern_library_change* changes, size_t count);
+
 typedef struct lantern_library_callbacks
 {
     size_t struct_size;
@@ -2664,6 +2689,14 @@ typedef struct lantern_library_callbacks
      * may read. */
     lantern_status (*chunk_index)(
         void* user, const uint8_t sha256[32], lantern_file_sink* sink, lantern_error* error);
+    /* Since API 18. Events (§ 18.2): who the library tells its changes to, when
+     * it changes by itself. Called with the observer when a server that offers
+     * `events` (or settles requests by itself) is made of the library, and with
+     * NULL when that server is freed: the app keeps the observer and calls
+     * lantern_library_observer_changed() until then, and stops before it
+     * returns NULL's call. Not called: a library that never changes by itself,
+     * or whose app calls lantern_server_library_changed(). */
+    void (*observe)(void* user, lantern_library_observer* observer);
 } lantern_library_callbacks;
 typedef struct lantern_library lantern_library;
 LANTERN_API lantern_status lantern_library_create(const lantern_library_callbacks* callbacks,
@@ -3236,6 +3269,28 @@ typedef struct lantern_server_options
      * grant lives, 1 to 900 (0: 600). */
     const uint8_t* grant_seed;
     uint32_t grant_lifetime;
+    /* Since API 18. Events (§ 18): the stream at <base>/v1/events and the long
+     * poll of `changes?since=&wait=`, for a caller with a scope that reads one
+     * kind of them; the handshake's `features.events` and `limits`. The app's
+     * HTTP server steps the streams and holds the long polls (see
+     * lantern_server_response_hold() and lantern_server_response_step()).
+     * Streams and held requests use the library and the account store while
+     * they last: drop them before either. The journal is kept in memory (an
+     * event id of a previous run is a 410). */
+    bool events;
+    /* The most seconds between two lines of a stream, 5 to 60 (0: 15). */
+    uint32_t heartbeat;
+    /* The streams a token may hold at once (an anonymous caller: an address),
+     * 1 or more (0: 2). */
+    uint32_t event_streams;
+    /* The longest wait of a long poll, in seconds, 30 to 300 (0: 60). */
+    uint32_t wait_limit;
+    /* The events kept for resuming, 1 to 1000000 (0: 10000); an id older than
+     * the last of them is a 410. */
+    uint32_t events_kept;
+    /* How long a stream lives before the server ends it (the client resumes
+     * with the last id it read), in seconds, 60 or more (0: 3600). */
+    uint32_t stream_lifetime;
 } lantern_server_options;
 
 typedef struct lantern_server lantern_server;
@@ -3268,6 +3323,12 @@ typedef struct lantern_server_request
     size_t body_size;
     lantern_str scheme; /* "https" or "http", the one the request came by; empty: the options' */
     lantern_str remote; /* the caller's address, as text */
+    /* Since API 18. A request the server held (lantern_server_response_hold())
+     * and that is handed to it again, unchanged: `resumed` is true and
+     * `waited_ms` the milliseconds it was held so far. Never set for a new
+     * request. */
+    bool resumed;
+    uint64_t waited_ms;
 } lantern_server_request;
 
 typedef struct lantern_server_response lantern_server_response;
@@ -3295,6 +3356,39 @@ LANTERN_API bool lantern_server_response_file(const lantern_server_response* res
  * 0 at its end). A reader's failure is its status (STORAGE by default). */
 LANTERN_API lantern_status lantern_server_response_read_file(lantern_server_response* response,
     uint64_t position, uint8_t* out, size_t size, size_t* read, lantern_error* error);
+/* Since API 18. Events (§ 18), for a server made with the option `events`.
+ * The server stops on purpose (L-18.2-2): every stream gives `shutdown` and
+ * ends, and the held long polls answer at once; later streams begin with
+ * `shutdown`. Call it before closing the connections. */
+LANTERN_API void lantern_server_shutdown(const lantern_server* server);
+/* The library changed, for a library whose app does not give its callback
+ * `observe`: the event `library` goes to the callers who may see a change.
+ * Nothing without `events`. Same rules as lantern_library_observer_changed(). */
+LANTERN_API void lantern_server_library_changed(
+    const lantern_server* server, const lantern_library_change* changes, size_t count);
+/* A number that changes whenever an event is recorded or the server shuts
+ * down: a held request waits until it is not the response's mark any more. */
+LANTERN_API uint64_t lantern_server_event_mark(const lantern_server* server);
+/* A long poll with nothing to say yet is not an answer (§ 18.3): hold the
+ * request until lantern_server_event_mark() is not `*mark` any more, or `*ms`
+ * milliseconds have passed (the server closing ends it too), then hand the same
+ * request to lantern_server_handle() again with `resumed` and `waited_ms` set;
+ * the new response may hold again. False: an answer. */
+LANTERN_API bool lantern_server_response_hold(
+    const lantern_server_response* response, uint32_t* ms, uint64_t* mark);
+/* A stream (§ 18.1) is an answer of status 200 with no `Content-Length` and no
+ * body: after the head, step it as often as the HTTP server's clock lets it
+ * (every few tens of milliseconds gives events in good time, and at the least
+ * once within the heartbeat) and write what it says, until it gives false or
+ * the client leaves, then close the connection. */
+LANTERN_API bool lantern_server_response_is_stream(const lantern_server_response* response);
+/* Steps a stream at `now_ms`, milliseconds of a steady clock of the app's (any
+ * origin, never going back). `*out` is what it says now (borrowed until the
+ * next step or the response is freed; empty: nothing). The result is false
+ * once the stream is over: `*out` then holds its last bytes. USAGE for a
+ * response that is no stream. */
+LANTERN_API bool lantern_server_response_step(
+    lantern_server_response* response, uint64_t now_ms, lantern_str* out, lantern_error* error);
 /* "OK", "Not Found"…: the reason phrase of a status. */
 LANTERN_API const char* lantern_server_status_text(uint16_t status);
 

@@ -74,8 +74,8 @@ LIBRARY_ONLY = cpp.LIBRARY + CORE_MORE + TITLES_MORE + cpp.DELTAS
 # ...and, with accounts: pairing, invitations and signatures (the C++ demo's, but for the cheats), the console's
 # token, the save backups (the encrypted ones too), the requests for games and the administration API, which
 # decides them
-ACCOUNTS = LIBRARY_ONLY + cpp.PAIRING + cpp.WITH_TOKEN + cpp.SAVES + cpp.REQUESTS + cpp.ADMIN + cpp.PEERS
-LEVELS = ("Lantern Core", "+homebrew", "+saves", "+cheats", "+requests", "+admin", "+peers", "+deltas")
+ACCOUNTS = LIBRARY_ONLY + cpp.PAIRING + cpp.WITH_TOKEN + cpp.SAVES + cpp.REQUESTS + cpp.ADMIN + cpp.PEERS + cpp.EVENTS
+LEVELS = ("Lantern Core", "+homebrew", "+saves", "+cheats", "+requests", "+admin", "+events", "+peers", "+deltas")
 # What no demo can pass yet, and why
 EXPECTED_FAILURES = {}
 # (name, the demo's flags, whether it has a token, the levels it must reach, the checks that must pass)

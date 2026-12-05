@@ -851,6 +851,62 @@ static lantern_status library_cheat_file(
 }
 
 /* A set written: new, or, with `replacing`, the text and note of that set (the server has checked it) */
+/* Events (§ 18.2): the library tells the server of what it changed by itself. The server hands over its
+ * observer (and takes it back with NULL when it is freed); a change made inside a callback of the server (a
+ * cheat set written during a request) is noted, and told once the request is answered: the observer is never
+ * called from the server's own callbacks. */
+#define PENDING_MAX 16
+typedef struct pending_change
+{
+    char family[16];
+    char platform[32];
+    char title_id[40];
+} pending_change;
+
+static pthread_mutex_t observer_lock = PTHREAD_MUTEX_INITIALIZER;
+static lantern_library_observer* observer;
+static pending_change pending[PENDING_MAX];
+static size_t pending_count;
+
+static void library_observe(void* user, lantern_library_observer* given)
+{
+    (void)user;
+    pthread_mutex_lock(&observer_lock);
+    observer = given;
+    pthread_mutex_unlock(&observer_lock);
+}
+
+static void note_change(const char* family, const char* platform, const char* title_id)
+{
+    pthread_mutex_lock(&observer_lock);
+    if (pending_count < PENDING_MAX)
+    {
+        pending_change* change = &pending[pending_count++];
+        copy_text(change->family, sizeof(change->family), family);
+        copy_text(change->platform, sizeof(change->platform), platform);
+        copy_text(change->title_id, sizeof(change->title_id), title_id);
+    }
+    pthread_mutex_unlock(&observer_lock);
+}
+
+static void tell_changes(void)
+{
+    lantern_library_change changes[PENDING_MAX];
+    pthread_mutex_lock(&observer_lock);
+    const size_t count = pending_count;
+    for (size_t i = 0; i < count; ++i)
+    {
+        changes[i]          = LANTERN_INIT(lantern_library_change);
+        changes[i].family   = (lantern_str) { pending[i].family, strlen(pending[i].family) };
+        changes[i].platform = (lantern_str) { pending[i].platform, strlen(pending[i].platform) };
+        changes[i].title_id = (lantern_str) { pending[i].title_id, strlen(pending[i].title_id) };
+    }
+    if (observer != NULL && count > 0)
+        lantern_library_observer_changed(observer, changes, count);
+    pending_count = 0;
+    pthread_mutex_unlock(&observer_lock);
+}
+
 static lantern_status library_write_cheat(void* user, const lantern_cheat_write* write, lantern_str replacing,
     lantern_cheat_sink* sink, lantern_error* error)
 {
@@ -881,6 +937,7 @@ static lantern_status library_write_cheat(void* user, const lantern_cheat_write*
     if (!keep_text(set, write->text))
         return LANTERN_ERROR_LIMIT;
     set->used = true;
+    note_change("cheats", set->platform, set->title_id);
     return put_cheat_entry(sink, set);
 }
 
@@ -891,7 +948,10 @@ static lantern_status library_delete_cheat(void* user, lantern_str id, bool* fou
     demo_cheat* set = find_cheat_set(id);
     *found          = set != NULL;
     if (set != NULL)
+    {
         set->used = false; /* its text stays for a reader that has begun */
+        note_change("cheats", set->platform, set->title_id);
+    }
     return LANTERN_OK;
 }
 
@@ -1184,6 +1244,51 @@ static bool text_puts(text* out, const char* data)
 }
 
 /* The answer: the head, then the body or the file's bytes (nothing for HEAD) */
+/* Milliseconds of a clock that never goes back: what a stream is stepped by */
+static uint64_t steady_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
+
+/* Waits up to `step` milliseconds for the client to say something: false once it has left. What it sends
+ * meanwhile (a request has been read already) is not read; it only keeps the wait from sleeping. */
+static bool client_stays(int fd, int step)
+{
+    struct pollfd watched = { fd, POLLIN, 0 };
+    const int ready       = poll(&watched, 1, step);
+    if (ready < 0)
+        return errno == EINTR;
+    if (ready == 0)
+        return true;
+    if ((watched.revents & (POLLERR | POLLNVAL)) != 0)
+        return false;
+    char byte;
+    const ssize_t peeked = recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+    if (peeked == 0 || (peeked < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
+        return false;
+    struct timespec pause = { 0, (long)step * 1000 * 1000 };
+    nanosleep(&pause, NULL);
+    return true;
+}
+
+/* A stream (§ 18.1), after its head: stepped every few tens of milliseconds until it ends or the client
+ * leaves */
+static void send_stream(int fd, lantern_server_response* response)
+{
+    const uint64_t began = steady_ms();
+    for (;;)
+    {
+        lantern_str chunk = { NULL, 0 };
+        const bool more   = lantern_server_response_step(response, steady_ms() - began, &chunk, NULL);
+        if (chunk.size > 0 && !write_all(fd, chunk.data, chunk.size))
+            return;
+        if (!more || !client_stays(fd, 20))
+            return;
+    }
+}
+
 static void send_response(int fd, lantern_server_response* response, bool head_only)
 {
     text head = { NULL, 0, 0 };
@@ -1207,7 +1312,11 @@ static void send_response(int fd, lantern_server_response* response, bool head_o
     {
         const lantern_str body = lantern_server_response_body(response);
         uint64_t length        = 0;
-        if (lantern_server_response_file(response, &length))
+        if (lantern_server_response_is_stream(response))
+        {
+            send_stream(fd, response);
+        }
+        else if (lantern_server_response_file(response, &length))
         {
             uint8_t chunk[65536];
             for (uint64_t position = 0; position < length;)
@@ -1382,7 +1491,28 @@ static void* serve_connection(void* argument)
     lantern_server_response* response = NULL;
     lantern_error error;
     lantern_error_init(&error);
-    if (lantern_server_handle(conn->served, &request, &response, &error) == LANTERN_OK)
+    const uint64_t first  = steady_ms();
+    lantern_status status = lantern_server_handle(conn->served, &request, &response, &error);
+    /* A long poll with nothing to say yet (§ 18.3) is held until an event comes or its time is up, then the
+     * same request is handed to the server again */
+    uint32_t hold_ms = 0;
+    uint64_t mark    = 0;
+    while (status == LANTERN_OK && lantern_server_response_hold(response, &hold_ms, &mark))
+    {
+        lantern_server_response_free(response);
+        response                 = NULL;
+        const uint64_t held_from = steady_ms();
+        bool stays               = true;
+        for (uint64_t held = 0; stays && held < hold_ms && lantern_server_event_mark(conn->served) == mark;
+             held          = steady_ms() - held_from)
+            stays = client_stays(fd, (int)(hold_ms - held < 20 ? hold_ms - held : 20));
+        if (!stays)
+            goto left;
+        request.resumed   = true;
+        request.waited_ms = steady_ms() - first;
+        status            = lantern_server_handle(conn->served, &request, &response, &error);
+    }
+    if (status == LANTERN_OK)
     {
         send_response(fd, response, strcmp(method, "HEAD") == 0);
         lantern_server_response_free(response);
@@ -1392,6 +1522,9 @@ static void* serve_connection(void* argument)
         fprintf(stderr, "demo server: %s\n", error.detail);
         send_plain(fd, 500, "Internal Server Error");
     }
+left:
+    /* What the request changed in the library (a cheat set written) is told now: not from the callback */
+    tell_changes();
     free(body);
 
 done:
@@ -1650,6 +1783,7 @@ int main(int argc, char** argv)
     callbacks.write_cheat               = library_write_cheat;
     callbacks.delete_cheat              = library_delete_cheat;
     callbacks.chunk_index               = library_chunk_index;
+    callbacks.observe                   = library_observe;
     if (lantern_library_create(&callbacks, NULL, &library, &error) != LANTERN_OK)
         return fail_with("library", &error);
     if (export_to != NULL)
@@ -1692,6 +1826,9 @@ int main(int argc, char** argv)
     options.require_auth           = is_private;
     options.deltas                 = true;
     options.grant_seed             = grant_seed;
+    options.events                 = true;
+    options.heartbeat              = 5;
+    options.wait_limit             = 30;
     lantern_server* server         = NULL;
     if (lantern_server_create(&options, library, random, clock, NULL, &server, &error) != LANTERN_OK)
         return fail_with("server", &error);
@@ -1729,6 +1866,8 @@ int main(int argc, char** argv)
         return fail_with("mirror", &error);
     serve(listener, server);
     pthread_join(mirror_thread, NULL);
+    /* The streams say `shutdown` and end, the held long polls answer (L-18.2-2) */
+    lantern_server_shutdown(server);
     close(listener);
     close(other.listener);
     /* The connections being served finish first: they use the server */
