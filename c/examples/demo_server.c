@@ -203,8 +203,10 @@ static bool make_indexes(unsigned mirror_port)
     {
         if (mirror_port != 0 && strcmp(apps[i].platform, "android") == 0)
         {
-            snprintf(packages[i].mirror, sizeof(packages[i].mirror), "http://127.0.0.1:%u%s/v1/files/%s",
-                mirror_port, DEMO_BASE, packages[i].file_name);
+            char url[sizeof(packages[i].mirror)];
+            snprintf(url, sizeof(url), "http://127.0.0.1:%u%s/v1/files/%s", mirror_port, DEMO_BASE,
+                packages[i].file_name);
+            memcpy(packages[i].mirror, url, sizeof(url));
             packages[i].mirrors[0] = packages[i].mirror;
         }
         if (apps[i].size < CHUNKED_FROM)
