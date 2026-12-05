@@ -198,7 +198,8 @@ static lantern_status one_app(
               "https://b.example.org/p", "https://c.example.org/p", "https://d.example.org/p",
               "https://e.example.org/p", "https://f.example.org/p", "https://g.example.org/p", NULL };
     const char* mirrors[9];
-    memcpy(mirrors, set, sizeof(mirrors));
+    for (size_t i = 0; i < 9; ++i)
+        mirrors[i] = set[i];
     if (s->null_mirror)
         mirrors[0] = NULL;
     lantern_app_entry app = LANTERN_INIT(lantern_app_entry);
