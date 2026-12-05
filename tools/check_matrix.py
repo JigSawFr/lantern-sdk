@@ -145,7 +145,7 @@ def cpp_conformed() -> set[str]:
 
 
 def c_conformed() -> set[str]:
-    """The families whose check the C API's conformance run must pass, once ctest has the run."""
+    """The families whose check the C API's conformance must pass in some run, once ctest has the run."""
     cmake = (ROOT / "c/tests/CMakeLists.txt").read_text(encoding="utf-8")
     if "add_test(NAME c_conformance" not in cmake:
         sys.exit("c/tests/CMakeLists.txt no longer adds ctest's `c_conformance`: the C server has no run to show")
@@ -154,7 +154,9 @@ def c_conformed() -> set[str]:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return {family for family, check in CPP_CONFORMANCE.items() if check in set(module.REQUIRED)}
+    must_pass = [set(required) for (_name, _flags, _token, _levels, required) in module.RUNS]
+    everywhere = set.union(*must_pass)
+    return {family for family, check in CPP_CONFORMANCE.items() if check in everywhere}
 
 
 def table() -> list[tuple[str, dict[str, str]]]:

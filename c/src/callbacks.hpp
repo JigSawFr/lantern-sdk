@@ -13,6 +13,7 @@
 #include <span>
 #include <string_view>
 
+#include <lantern/accounts.hpp>
 #include <lantern/client.hpp>
 #include <lantern/credentials.hpp>
 #include <lantern/device_key.hpp>
@@ -320,6 +321,26 @@ struct lantern_static_library
 {
     lantern_c::Resource* memory {}; // the box's, which holds its reference
     lantern::StaticLibrary library;
+};
+
+// An account store: the app's, or the library's own in memory. `object` is the box of `impl`, freed with it.
+struct lantern_account_store
+{
+    lantern::AccountStore* impl;
+    lantern::MemoryAccountStore* memory; // set for the library's own
+    void* object;
+    void (*destroy)(void* object) noexcept;
+};
+
+// What a pairing waiting for its user shows the app's approval page.
+struct lantern_waiting_pairing
+{
+    lantern::PendingPairing pairing;
+
+    explicit lantern_waiting_pairing(lantern::PendingPairing&& made)
+        : pairing(std::move(made))
+    {
+    }
 };
 
 // Where a static library is written: the app's callbacks.

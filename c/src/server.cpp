@@ -13,6 +13,7 @@
 #include <string_view>
 #include <utility>
 
+#include <lantern/accounts.hpp>
 #include <lantern/server.hpp>
 
 using namespace lantern_c;
@@ -342,6 +343,38 @@ LANTERN_API lantern_status lantern_server_create(const lantern_server_options* o
     made.software_version = text(given.software_version);
     made.motd             = text(given.motd);
 
+    // Tokens, pairing and signatures: the app's store, borrowed
+    if (given.accounts == nullptr && (given.require_auth || given.bound_only))
+        return usage(error, "require_auth and bound_only need accounts");
+    if (given.accounts != nullptr)
+    {
+        made.accounts     = given.accounts->impl;
+        made.require_auth = given.require_auth;
+        made.bound_only   = given.bound_only;
+        made.admin        = !given.no_admin;
+        if (given.skew != 0)
+            made.skew = given.skew;
+        if (given.nonce_limit != 0)
+            made.nonce_limit = given.nonce_limit;
+        if (given.verify != nullptr && given.verify[0] != '\0')
+            made.verify = text(given.verify);
+        if (given.spki != nullptr)
+            made.spki = digest_of(given.spki);
+        made.token_lifetime = given.token_lifetime;
+        if (given.pairing_interval != 0)
+            made.pairing_interval = given.pairing_interval;
+        if (given.pairing_expires != 0)
+            made.pairing_expires = given.pairing_expires;
+        if (given.pairing_requests != 0)
+            made.pairing_requests = given.pairing_requests;
+        if (given.pairing_window != 0)
+            made.pairing_window = given.pairing_window;
+        if (given.invitation_attempts != 0)
+            made.invitation_attempts = given.invitation_attempts;
+        if (given.invitation_window != 0)
+            made.invitation_window = given.invitation_window;
+    }
+
     const lantern::Allocator memory(resource.get());
     library->base.assign(base);
     auto server = lantern::Server::create(*library, made, *random, *clock, memory);
@@ -488,5 +521,110 @@ LANTERN_API const char* lantern_server_status_text(uint16_t status)
 {
     // The core's phrases are static text, NUL-terminated
     return lantern::status_text(status).data();
+}
+LANTERN_API lantern_status lantern_server_waiting_pairing(
+    const lantern_server* server, lantern_str code, lantern_waiting_pairing** out, lantern_error* error)
+{
+    if (out == nullptr)
+        return usage(error, "out is NULL");
+    *out = nullptr;
+    if (server == nullptr || (code.size > 0 && code.data == nullptr))
+        return usage(error, "server and code are required");
+    Resource* memory = server->resource.get();
+    auto found       = server->server.waiting_pairing(
+        std::string_view(code.data == nullptr ? "" : code.data, code.size), lantern::Allocator(memory));
+    if (!found)
+        return fail(error, found.error());
+    if (!*found)
+    {
+        ok(error);
+        return LANTERN_ABSENT;
+    }
+    *out = box_new<lantern_waiting_pairing>(memory, std::move(**found));
+    return ok(error);
+}
+
+LANTERN_API void lantern_waiting_pairing_free(lantern_waiting_pairing* pairing)
+{
+    unbox(pairing);
+}
+
+LANTERN_API lantern_str lantern_waiting_pairing_get_code(const lantern_waiting_pairing* pairing)
+{
+    return pairing == nullptr ? empty_str() : view(pairing->pairing.code);
+}
+
+LANTERN_API lantern_str lantern_waiting_pairing_get_device(const lantern_waiting_pairing* pairing)
+{
+    return pairing == nullptr ? empty_str() : view(pairing->pairing.device);
+}
+
+LANTERN_API size_t lantern_waiting_pairing_get_scope_count(const lantern_waiting_pairing* pairing)
+{
+    return pairing == nullptr ? 0 : pairing->pairing.scopes.size();
+}
+
+LANTERN_API lantern_str lantern_waiting_pairing_get_scope_at(
+    const lantern_waiting_pairing* pairing, size_t index)
+{
+    if (pairing == nullptr || index >= pairing->pairing.scopes.size())
+        return empty_str();
+    return view(pairing->pairing.scopes[index]);
+}
+
+LANTERN_API bool lantern_waiting_pairing_get_bound(const lantern_waiting_pairing* pairing)
+{
+    return pairing != nullptr && pairing->pairing.key.has_value();
+}
+
+LANTERN_API lantern_status lantern_server_approve_pairing(const lantern_server* server, lantern_str code,
+    lantern_str account, const char* const* scopes, size_t scope_count, const lantern_allocator* allocator,
+    lantern_strings** granted, lantern_error* error)
+{
+    if (granted != nullptr)
+        *granted = nullptr;
+    if (server == nullptr || (code.size > 0 && code.data == nullptr)
+        || (account.size > 0 && account.data == nullptr) || (scope_count > 0 && scopes == nullptr))
+        return usage(error, "server, code and account are required");
+    const ScopedResource resource(allocator);
+    if (!resource)
+        return usage(error, "an allocator without its functions");
+    lantern::Vector<std::string_view> wanted { lantern::Allocator(resource.get()) };
+    wanted.reserve(scope_count);
+    for (std::size_t i = 0; i < scope_count; ++i)
+    {
+        if (scopes[i] == nullptr)
+            return usage(error, "a scope is NULL");
+        wanted.emplace_back(scopes[i]);
+    }
+    const auto as_view = [](lantern_str value) {
+        return value.data == nullptr ? std::string_view() : std::string_view(value.data, value.size);
+    };
+    auto done = server->server.approve_pairing(
+        as_view(code), as_view(account), wanted, lantern::Allocator(resource.get()));
+    if (!done)
+        return fail(error, done.error());
+    if (!*done)
+    {
+        ok(error);
+        return LANTERN_ABSENT;
+    }
+    if (granted != nullptr)
+        *granted = reinterpret_cast<lantern_strings*>(
+            box_new<lantern::Vector<lantern::String>>(resource.get(), std::move(**done)));
+    return ok(error);
+}
+
+LANTERN_API lantern_status lantern_server_refuse_pairing(
+    const lantern_server* server, lantern_str code, lantern_error* error)
+{
+    if (server == nullptr || (code.size > 0 && code.data == nullptr))
+        return usage(error, "server and code are required");
+    auto done
+        = server->server.refuse_pairing(std::string_view(code.data == nullptr ? "" : code.data, code.size));
+    if (!done)
+        return fail(error, done.error());
+    ok(error);
+    return *done ? LANTERN_OK : LANTERN_ABSENT;
 }
 // NOLINTEND(readability-identifier-naming,misc-use-internal-linkage)
