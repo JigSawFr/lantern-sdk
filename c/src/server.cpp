@@ -72,7 +72,6 @@ bool copy_image(const lantern_image_entry* from, const lantern::Allocator& alloc
     return true;
 }
 
-
 // A list of texts, each copied; false when the array is missing
 bool copy_texts(const char* const* from, std::size_t count, lantern::Vector<lantern::String>& out)
 {
@@ -97,8 +96,8 @@ bool copy_signature(
 }
 
 // A package of a homebrew, or nothing when § 8.2 refuses what it is given
-bool copy_package(const lantern_package_entry* from, std::string_view base, const lantern::Allocator& allocator,
-    lantern::Package& out)
+bool copy_package(const lantern_package_entry* from, std::string_view base,
+    const lantern::Allocator& allocator, lantern::Package& out)
 {
     const lantern_package_entry given = copy_struct(from);
     if (!is_file_name(text(given.file_name)) || text(given.format).empty()
@@ -131,9 +130,9 @@ bool copy_package(const lantern_package_entry* from, std::string_view base, cons
     {
         // A single file: its manifest is itself (§ 8.2)
         lantern::ManifestEntry single(allocator);
-        single.path   = out.path;
-        single.size   = out.size;
-        single.sha256 = out.sha256;
+        single.path         = out.path;
+        single.size         = out.size;
+        single.sha256       = out.sha256;
         out.manifest_sha256 = lantern::manifest_digest(std::span(&single, 1));
     }
     if (given.signature != nullptr)
@@ -668,7 +667,8 @@ LANTERN_API lantern_status lantern_homebrew_sink_add(
     out.kind.assign(text(given.kind).empty() ? std::string_view("app") : text(given.kind));
     out.name.assign(text(given.name));
     out.author.assign(text(given.author));
-    if (!copy_texts(given.genres, given.genre_count, out.genres) || !copy_texts(given.tags, given.tag_count, out.tags))
+    if (!copy_texts(given.genres, given.genre_count, out.genres)
+        || !copy_texts(given.tags, given.tag_count, out.tags))
         return LANTERN_ERROR_USAGE;
     out.version.assign(text(given.version));
     out.build = given.build;

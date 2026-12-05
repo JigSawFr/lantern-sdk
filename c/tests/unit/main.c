@@ -8,6 +8,7 @@ int main(int argc, char** argv)
         catalog_tests, homebrew_server_tests, static_export_tests };
     const size_t counts[] = { basics_test_count, documents_test_count, client_test_count, crypto_test_count,
         homebrew_test_count, discovery_test_count, v05_test_count, v07_test_count, v09_test_count,
-        server_test_count, accounts_test_count, catalog_test_count, homebrew_server_test_count, static_export_test_count };
+        server_test_count, accounts_test_count, catalog_test_count, homebrew_server_test_count,
+        static_export_test_count };
     return test_main(argc, argv, lists, counts, sizeof(lists) / sizeof(lists[0]));
 }

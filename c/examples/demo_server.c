@@ -365,8 +365,8 @@ static void base64_of(const uint8_t* bytes, size_t size, char* out)
     size_t o                     = 0;
     for (size_t i = 0; i < size; i += 3)
     {
-        const uint32_t chunk = ((uint32_t)bytes[i] << 16U) | (i + 1 < size ? (uint32_t)bytes[i + 1] << 8U : 0U)
-            | (i + 2 < size ? bytes[i + 2] : 0U);
+        const uint32_t chunk = ((uint32_t)bytes[i] << 16U)
+            | (i + 1 < size ? (uint32_t)bytes[i + 1] << 8U : 0U) | (i + 2 < size ? bytes[i + 2] : 0U);
         out[o++] = alphabet[(chunk >> 18U) & 63U];
         out[o++] = alphabet[(chunk >> 12U) & 63U];
         out[o++] = i + 1 < size ? alphabet[(chunk >> 6U) & 63U] : '=';
@@ -376,7 +376,8 @@ static void base64_of(const uint8_t* bytes, size_t size, char* out)
 }
 
 /* The author's key, for the demo only: the SHA-256 of a phrase (the C++ demo's). Signs what § 8.4 defines. */
-static bool sign_brew(const demo_brew* brew, const uint8_t manifest_sha256[32], char public_key[48], char value[96])
+static bool sign_brew(
+    const demo_brew* brew, const uint8_t manifest_sha256[32], char public_key[48], char value[96])
 {
     static const char phrase[] = "Mira's fictional signing key";
     uint8_t seed[32];
@@ -473,7 +474,7 @@ static lantern_status library_homebrew(
         }
         lantern_port_entry port = { 0 };
         uint8_t pak[512];
-        lantern_accepted_entry accepted = { 0 };
+        lantern_accepted_entry accepted  = { 0 };
         lantern_required_data_entry data = { 0 };
         if (i == 2)
         {
@@ -481,25 +482,25 @@ static lantern_status library_homebrew(
                 return LANTERN_ERROR_STORAGE;
             accepted.has_sha256 = true;
             lantern_sha256(pak, sizeof(pak), accepted.sha256);
-            accepted.label    = "1.0";
-            data.path         = "data/tide.pak";
-            data.has_size     = true;
-            data.size         = sizeof(pak);
-            data.accept       = &accepted;
-            data.accept_count = 1;
-            data.hint         = "tide.pak, in the folder where Tidewalk is installed.";
-            port.original_name      = "Tidewalk";
-            port.has_original_year  = true;
-            port.original_year      = 1999;
-            port.original_developer = "Northwind Toys";
-            port.engine_name        = "Shoreline";
-            port.engine_version     = "0.3.0";
-            port.data_root          = "/switch/tidewalk/";
-            port.assets             = "user_owned";
-            port.requires_data      = &data;
+            accepted.label           = "1.0";
+            data.path                = "data/tide.pak";
+            data.has_size            = true;
+            data.size                = sizeof(pak);
+            data.accept              = &accepted;
+            data.accept_count        = 1;
+            data.hint                = "tide.pak, in the folder where Tidewalk is installed.";
+            port.original_name       = "Tidewalk";
+            port.has_original_year   = true;
+            port.original_year       = 1999;
+            port.original_developer  = "Northwind Toys";
+            port.engine_name         = "Shoreline";
+            port.engine_version      = "0.3.0";
+            port.data_root           = "/switch/tidewalk/";
+            port.assets              = "user_owned";
+            port.requires_data       = &data;
             port.requires_data_count = 1;
-            entry.port              = &port;
-            entry.license           = "GPL-2.0-or-later";
+            entry.port               = &port;
+            entry.license            = "GPL-2.0-or-later";
         }
         const lantern_status status = lantern_homebrew_sink_add(sink, &entry);
         if (status != LANTERN_OK)

@@ -70,9 +70,10 @@ static void hex_digest(const uint8_t digest[32], char out[65])
     out[64] = '\0';
 }
 
-/* Two entries: Frostline Tools, an archive with two files and a signature, a requirement and a loader it needs;
- * and Frostline Lamp, a single file (its manifest digest left to the server) for two architectures */
-static lantern_status homebrew(void* user, lantern_str languages, lantern_homebrew_sink* sink, lantern_error* error)
+/* Two entries: Frostline Tools, an archive with two files and a signature, a requirement and a loader it
+ * needs; and Frostline Lamp, a single file (its manifest digest left to the server) for two architectures */
+static lantern_status homebrew(
+    void* user, lantern_str languages, lantern_homebrew_sink* sink, lantern_error* error)
 {
     brew_state* state = user;
     ++state->calls;
@@ -86,8 +87,8 @@ static lantern_status homebrew(void* user, lantern_str languages, lantern_homebr
         return state->failing;
     }
 
-    lantern_manifest_item files[2] = { { "/config/frostline/tools.ini", 15, { 0 } },
-        { "/switch/frostline/tools.nro", 700, { 0 } } };
+    lantern_manifest_item files[2]
+        = { { "/config/frostline/tools.ini", 15, { 0 } }, { "/switch/frostline/tools.nro", 700, { 0 } } };
     made_up_digest(0x11, files[0].sha256);
     made_up_digest(0x22, files[1].sha256);
     lantern_signature_entry signature = { NULL, "AAAA", "BBBB" };
@@ -96,11 +97,11 @@ static lantern_status homebrew(void* user, lantern_str languages, lantern_homebr
     archive.file_name                 = "h_tools";
     archive.size                      = 900;
     made_up_digest(0x33, archive.sha256);
-    archive.manifest       = files;
-    archive.manifest_count = 2;
-    archive.signature      = &signature;
+    archive.manifest           = files;
+    archive.manifest_count     = 2;
+    archive.signature          = &signature;
     archive.has_installed_size = true;
-    archive.installed_size = 715;
+    archive.installed_size     = 715;
 
     const char* const genres[]           = { "education" };
     const lantern_requires_pair min[]    = { { "atmosphere", "\"1.7.0\"" } };
@@ -136,13 +137,13 @@ static lantern_status homebrew(void* user, lantern_str languages, lantern_homebr
     lamp.file_name             = "h_lamp_arm";
     lamp.size                  = 300;
     made_up_digest(0x44, lamp.sha256);
-    lamp.path      = "/frostline/lamp";
-    lamp.arch      = arm;
-    lamp.arch_count = 1;
+    lamp.path                        = "/frostline/lamp";
+    lamp.arch                        = arm;
+    lamp.arch_count                  = 1;
     lantern_package_entry lamp_intel = lamp;
     lamp_intel.file_name             = "h_lamp_intel";
     made_up_digest(0x55, lamp_intel.sha256);
-    lamp_intel.arch = intel;
+    lamp_intel.arch                     = intel;
     lantern_homebrew_entry lantern_lamp = LANTERN_INIT(lantern_homebrew_entry);
     lantern_lamp.id                     = "org.example.frostline-lamp";
     lantern_lamp.platform               = "switch";
@@ -294,7 +295,8 @@ static void homebrew_is_listed_and_read(void)
     char hex[65];
     hex_digest(digest, hex);
     char manifest[256];
-    snprintf(manifest, sizeof(manifest), "[{\"path\":\"/frostline/lamp\",\"sha256\":\"%s\",\"size\":300}]", hex);
+    snprintf(
+        manifest, sizeof(manifest), "[{\"path\":\"/frostline/lamp\",\"sha256\":\"%s\",\"size\":300}]", hex);
     uint8_t expected[32];
     lantern_sha256((const uint8_t*)manifest, strlen(manifest), expected);
     char expected_hex[65];
