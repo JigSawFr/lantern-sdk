@@ -1,7 +1,7 @@
-/* Differential updates (§ 22), mirrors (§ 19.2) and peers (§ 19.3) of a library of callbacks, served through the
- * C API (lantern_server_*): a chunk index is cut from a file read by pieces, its route is served for a file
- * that carries `chunks`, a mirror is listed, and what breaks the rules is told. Every name here is made up
- * (Frostline). */
+/* Differential updates (§ 22), mirrors (§ 19.2) and peers (§ 19.3) of a library of callbacks, served through
+ * the C API (lantern_server_*): a chunk index is cut from a file read by pieces, its route is served for a
+ * file that carries `chunks`, a mirror is listed, and what breaks the rules is told. Every name here is made
+ * up (Frostline). */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,8 +65,8 @@ static lantern_status failing_read(
     return LANTERN_ERROR_STORAGE;
 }
 
-static lantern_file_reader_callbacks reader_of(blob* b, lantern_status (*read)(void*, uint64_t, uint8_t*, size_t,
-                                                           size_t*, lantern_error*))
+static lantern_file_reader_callbacks reader_of(
+    blob* b, lantern_status (*read)(void*, uint64_t, uint8_t*, size_t, size_t*, lantern_error*))
 {
     lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
     reader.user                          = b;
@@ -88,16 +88,18 @@ static void a_chunk_index_is_cut_by_pieces(void)
     lantern_error error                  = LANTERN_INIT(lantern_error);
     lantern_file_reader_callbacks reader = reader_of(&whole, blob_read);
     lantern_string* made                 = NULL;
-    REQUIRE_CALL(lantern_chunk_index_cut(&reader, whole.size, 65536, NULL, &made, &error), LANTERN_OK, &error);
+    REQUIRE_CALL(
+        lantern_chunk_index_cut(&reader, whole.size, 65536, NULL, &made, &error), LANTERN_OK, &error);
     const lantern_str index = lantern_string_view(made);
     CHECK(index.size > 0);
 
     /* The reader's pieces change nothing: the same bytes whatever it gives at a time */
-    blob small  = whole;
-    small.piece = 1000;
-    reader      = reader_of(&small, blob_read);
+    blob small            = whole;
+    small.piece           = 1000;
+    reader                = reader_of(&small, blob_read);
     lantern_string* again = NULL;
-    REQUIRE_CALL(lantern_chunk_index_cut(&reader, small.size, 65536, NULL, &again, &error), LANTERN_OK, &error);
+    REQUIRE_CALL(
+        lantern_chunk_index_cut(&reader, small.size, 65536, NULL, &again, &error), LANTERN_OK, &error);
     const lantern_str second = lantern_string_view(again);
     CHECK(second.size == index.size && memcmp(second.data, index.data, index.size) == 0);
     CHECK(small.reads > whole.reads);
@@ -106,7 +108,8 @@ static void a_chunk_index_is_cut_by_pieces(void)
     uint8_t file_sha[32];
     lantern_sha256(whole.bytes, whole.size, file_sha);
     lantern_chunk_index* read = NULL;
-    REQUIRE_CALL(lantern_read_chunk_index(index.data, index.size, NULL, file_sha, whole.size, NULL, &read, &error),
+    REQUIRE_CALL(
+        lantern_read_chunk_index(index.data, index.size, NULL, file_sha, whole.size, NULL, &read, &error),
         LANTERN_OK, &error);
     CHECK(lantern_chunk_index_size(read) == whole.size);
     CHECK(lantern_chunk_index_chunker_size(read) == 65536);
@@ -189,11 +192,11 @@ static lantern_status one_app(
 {
     (void)filter;
     (void)error;
-    shelf* s                       = user;
-    static const char* const set[] = { "https://mirror.example.org/pack", "http://192.168.1.20/pack",
-        "https://a.example.org/p", "https://b.example.org/p", "https://c.example.org/p",
-        "https://d.example.org/p", "https://e.example.org/p", "https://f.example.org/p",
-        "https://g.example.org/p", NULL };
+    shelf* s = user;
+    static const char* const set[]
+        = { "https://mirror.example.org/pack", "http://192.168.1.20/pack", "https://a.example.org/p",
+              "https://b.example.org/p", "https://c.example.org/p", "https://d.example.org/p",
+              "https://e.example.org/p", "https://f.example.org/p", "https://g.example.org/p", NULL };
     const char* mirrors[9];
     memcpy(mirrors, set, sizeof(mirrors));
     if (s->null_mirror)
@@ -210,17 +213,18 @@ static lantern_status one_app(
     app.size              = s->package.size;
     app.format            = "nsp";
     memcpy(app.sha256, s->sha256, 32);
-    app.added           = "2026-10-11T12:00:00Z";
-    app.file_name       = "f_frostline";
-    app.mirrors         = mirrors;
-    app.mirror_count    = s->mirrors;
-    app.has_chunks      = true;
-    app.chunks_size     = lantern_string_view(s->index).size;
+    app.added        = "2026-10-11T12:00:00Z";
+    app.file_name    = "f_frostline";
+    app.mirrors      = mirrors;
+    app.mirror_count = s->mirrors;
+    app.has_chunks   = true;
+    app.chunks_size  = lantern_string_view(s->index).size;
     memcpy(app.chunks_sha256, s->index_sha256, 32);
     return lantern_app_sink_add(sink, &app);
 }
 
-static lantern_status package_file(void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error)
+static lantern_status package_file(
+    void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error)
 {
     (void)error;
     shelf* s = user;
@@ -303,8 +307,8 @@ static bool rig_open(rig* r, bool deltas, bool peers, bool indexed)
     lantern_sha256(r->shelf.package.bytes, PACKAGE_SIZE, r->shelf.sha256);
     lantern_error error                  = LANTERN_INIT(lantern_error);
     lantern_file_reader_callbacks reader = reader_of(&r->shelf.package, blob_read);
-    if (!CHECK_CALL(
-            lantern_chunk_index_cut(&reader, PACKAGE_SIZE, 0, NULL, &r->shelf.index, &error), LANTERN_OK, &error))
+    if (!CHECK_CALL(lantern_chunk_index_cut(&reader, PACKAGE_SIZE, 0, NULL, &r->shelf.index, &error),
+            LANTERN_OK, &error))
         return false;
     const lantern_str index = lantern_string_view(r->shelf.index);
     lantern_sha256((const uint8_t*)index.data, index.size, r->shelf.index_sha256);
@@ -358,7 +362,7 @@ static lantern_status ask(const rig* r, const char* target, lantern_server_respo
     request.method.data            = "GET";
     request.method.size            = 3;
     request.target.data            = target;
-    request.target.size           = strlen(target);
+    request.target.size            = strlen(target);
     request.scheme.data            = "https";
     request.scheme.size            = 5;
     request.remote.data            = "127.0.0.1";
@@ -426,8 +430,9 @@ static void chunks_and_mirrors_are_listed_and_the_index_is_served(void)
     lantern_server_response_free(response);
 
     /* A file the server has no index for is not found, and upper case is no hex of ours (§ 2.3) */
-    REQUIRE_STATUS(ask(&r, BASE "/v1/chunks/sha256/00000000000000000000000000000000000000000000000000000000"
-                                "00000000",
+    REQUIRE_STATUS(ask(&r,
+                       BASE "/v1/chunks/sha256/00000000000000000000000000000000000000000000000000000000"
+                            "00000000",
                        &response),
         LANTERN_OK);
     CHECK(lantern_server_response_status(response) == 404);
@@ -516,7 +521,8 @@ const test_case deltas_server_tests[] = {
     { "deltas: chunks and mirrors are listed, the index and peers are served",
         chunks_and_mirrors_are_listed_and_the_index_is_served },
     { "deltas: without the options neither is offered", without_the_options_neither_is_offered },
-    { "deltas: a library without an index has none to serve", a_library_without_a_chunk_index_has_none_to_serve },
+    { "deltas: a library without an index has none to serve",
+        a_library_without_a_chunk_index_has_none_to_serve },
     { "deltas: too many or empty mirrors are refused", too_many_or_empty_mirrors_are_refused },
 };
 const size_t deltas_server_test_count = sizeof(deltas_server_tests) / sizeof(deltas_server_tests[0]);

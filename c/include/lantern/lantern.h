@@ -2319,9 +2319,8 @@ LANTERN_API lantern_status lantern_file_sink_set(
  * file and keep it. LANTERN_ERROR_USAGE for a chunker's size that is not
  * one, or a file too large for any chunker; the reader's own failure is
  * returned. */
-LANTERN_API lantern_status lantern_chunk_index_cut(const lantern_file_reader_callbacks* reader,
-    uint64_t size, uint64_t chunker_size, const lantern_allocator* allocator, lantern_string** out,
-    lantern_error* error);
+LANTERN_API lantern_status lantern_chunk_index_cut(const lantern_file_reader_callbacks* reader, uint64_t size,
+    uint64_t chunker_size, const lantern_allocator* allocator, lantern_string** out, lantern_error* error);
 
 /* An image of a title (§ 7.1): where it is, and what is known of it. */
 typedef struct lantern_image_entry

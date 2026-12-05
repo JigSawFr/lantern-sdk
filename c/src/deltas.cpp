@@ -432,11 +432,11 @@ LANTERN_API lantern_status lantern_chunk_index_cut(const lantern_file_reader_cal
         {
             const std::size_t wanted
                 = static_cast<std::size_t>(std::min<std::uint64_t>(window.size() - end, size - read_upto));
-            std::size_t got     = 0;
-            lantern_error fault = {};
-            fault.struct_size   = sizeof(fault);
-            const lantern_status status = given.read(
-                given.user, read_upto, reinterpret_cast<std::uint8_t*>(window.data() + end), wanted, &got, &fault);
+            std::size_t got             = 0;
+            lantern_error fault         = {};
+            fault.struct_size           = sizeof(fault);
+            const lantern_status status = given.read(given.user, read_upto,
+                reinterpret_cast<std::uint8_t*>(window.data() + end), wanted, &got, &fault);
             if (status != LANTERN_OK)
                 return fail(error,
                     from_callback(status, &fault, lantern::Category::storage, "the file could not be read"));

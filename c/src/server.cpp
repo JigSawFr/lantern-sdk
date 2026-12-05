@@ -72,8 +72,9 @@ bool copy_mirrors(const char* const* from, std::size_t count, lantern::Vector<la
 }
 
 // The `chunks` of a file (§ 22.1): its index is at <base>/v1/chunks/sha256/<the file's SHA-256>
-void copy_chunks(bool has, std::uint64_t size, const std::uint8_t index_sha256[32], const lantern::Digest& file,
-    std::string_view base, const lantern::Allocator& allocator, std::optional<lantern::AppChunks>& out)
+void copy_chunks(bool has, std::uint64_t size, const std::uint8_t index_sha256[32],
+    const lantern::Digest& file, std::string_view base, const lantern::Allocator& allocator,
+    std::optional<lantern::AppChunks>& out)
 {
     if (!has)
         return;
@@ -145,7 +146,8 @@ bool copy_package(const lantern_package_entry* from, std::string_view base,
     out.sha256 = digest_of(given.sha256);
     if (!copy_mirrors(given.mirrors, given.mirror_count, out.mirrors))
         return false;
-    copy_chunks(given.has_chunks, given.chunks_size, given.chunks_sha256, out.sha256, base, allocator, out.chunks);
+    copy_chunks(
+        given.has_chunks, given.chunks_size, given.chunks_sha256, out.sha256, base, allocator, out.chunks);
     out.path.assign(text(given.path));
     for (std::size_t i = 0; i < given.manifest_count; ++i)
     {
@@ -560,8 +562,9 @@ struct lantern_library final : lantern::Library, lantern::Journal, CallbackHolde
         if (callbacks().chunk_index == nullptr)
             return out;
         lantern_file_sink sink { &out, resource() };
-        lantern_error error         = fresh_error();
-        const lantern_status status = callbacks().chunk_index(callbacks().user, file_sha256.data(), &sink, &error);
+        lantern_error error = fresh_error();
+        const lantern_status status
+            = callbacks().chunk_index(callbacks().user, file_sha256.data(), &sink, &error);
         if (status != LANTERN_OK)
             return std::unexpected(from_callback(
                 status, &error, lantern::Category::storage, "the library's chunk index failed"));

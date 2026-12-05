@@ -252,8 +252,8 @@ static void fill_app_entry(size_t i, lantern_app_entry* entry)
     entry->includes       = app->has_include ? &app->include : NULL;
     entry->include_count  = app->has_include ? 1 : 0;
     memcpy(entry->sha256, packages[i].sha256, sizeof(entry->sha256));
-    entry->added     = app->added;
-    entry->file_name = packages[i].file_name;
+    entry->added        = app->added;
+    entry->file_name    = packages[i].file_name;
     entry->mirrors      = packages[i].mirrors[0] != NULL ? packages[i].mirrors : NULL;
     entry->mirror_count = packages[i].mirrors[0] != NULL ? 1 : 0;
     if (packages[i].index != NULL)
@@ -1458,7 +1458,8 @@ static void serve(int listener, lantern_server* served)
     }
 }
 
-/* The mirror of § 19.2: a second server of the same files, with no account and no token, on a port of its own */
+/* The mirror of § 19.2: a second server of the same files, with no account and no token, on a port of its own
+ */
 typedef struct mirror
 {
     int listener;
