@@ -88,6 +88,12 @@ typedef struct demo_package
     char id[24]; /* a_ and 18 hex digits */
     char file_name[32]; /* f_ and 24 hex digits */
     uint8_t sha256[32];
+    /* The chunk index of a large file (SPEC.md § 22.1), cut at start */
+    lantern_string* index;
+    uint8_t index_sha256[32];
+    /* Where a second server of the same files serves it too (§ 19.2) */
+    char mirror[128];
+    const char* mirrors[1];
 } demo_package;
 
 static const char* const compression[]           = { "fs-compression" };
@@ -185,6 +191,39 @@ static bool make_packages(void)
     return true;
 }
 
+static lantern_status package_read(
+    void* user, uint64_t offset, uint8_t* out, size_t size, size_t* read, lantern_error* error);
+
+/* The files from 100000 bytes on get a chunk index, for differential updates; the first of the apps with a
+ * mirror (the android one) is also served by a second server, whose port `mirror_port` says (0: none) */
+#define CHUNKED_FROM 100000u
+static bool make_indexes(unsigned mirror_port)
+{
+    for (size_t i = 0; i < APP_COUNT; ++i)
+    {
+        if (mirror_port != 0 && strcmp(apps[i].platform, "android") == 0)
+        {
+            char url[sizeof(packages[i].mirror)];
+            snprintf(url, sizeof(url), "http://127.0.0.1:%u%s/v1/files/%s", mirror_port, DEMO_BASE,
+                packages[i].file_name);
+            memcpy(packages[i].mirror, url, sizeof(url));
+            packages[i].mirrors[0] = packages[i].mirror;
+        }
+        if (apps[i].size < CHUNKED_FROM)
+            continue;
+        lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
+        reader.user                          = (void*)(uintptr_t)i;
+        reader.read                          = package_read;
+        lantern_error error;
+        lantern_error_init(&error);
+        if (lantern_chunk_index_cut(&reader, apps[i].size, 0, NULL, &packages[i].index, &error) != LANTERN_OK)
+            return false;
+        const lantern_str index = lantern_string_view(packages[i].index);
+        lantern_sha256((const uint8_t*)index.data, index.size, packages[i].index_sha256);
+    }
+    return true;
+}
+
 static lantern_status library_platforms(void* user, lantern_platform_sink* sink, lantern_error* error)
 {
     (void)user;
@@ -215,8 +254,16 @@ static void fill_app_entry(size_t i, lantern_app_entry* entry)
     entry->includes       = app->has_include ? &app->include : NULL;
     entry->include_count  = app->has_include ? 1 : 0;
     memcpy(entry->sha256, packages[i].sha256, sizeof(entry->sha256));
-    entry->added     = app->added;
-    entry->file_name = packages[i].file_name;
+    entry->added        = app->added;
+    entry->file_name    = packages[i].file_name;
+    entry->mirrors      = packages[i].mirrors[0] != NULL ? packages[i].mirrors : NULL;
+    entry->mirror_count = packages[i].mirrors[0] != NULL ? 1 : 0;
+    if (packages[i].index != NULL)
+    {
+        entry->has_chunks  = true;
+        entry->chunks_size = lantern_string_view(packages[i].index).size;
+        memcpy(entry->chunks_sha256, packages[i].index_sha256, sizeof(entry->chunks_sha256));
+    }
 }
 
 /* The server applies the filter itself: every app is given */
@@ -278,6 +325,43 @@ static lantern_status library_file(
         return lantern_file_sink_set(sink, &info, &reader);
     }
     return homebrew_file(sink, name); /* nothing under that name: a 404 */
+}
+
+/* A chunk index, read from memory */
+static lantern_status index_read(
+    void* user, uint64_t offset, uint8_t* out, size_t size, size_t* read, lantern_error* error)
+{
+    (void)error;
+    const lantern_str index = lantern_string_view(((const demo_package*)user)->index);
+    *read                   = 0;
+    if (offset < index.size)
+    {
+        *read = size < index.size - offset ? size : (size_t)(index.size - offset);
+        memcpy(out, index.data + offset, *read);
+    }
+    return LANTERN_OK;
+}
+
+/* The index of the file whose SHA-256 is `sha256`: nothing for a file without one */
+static lantern_status library_chunk_index(
+    void* user, const uint8_t sha256[32], lantern_file_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)error;
+    for (size_t i = 0; i < APP_COUNT; ++i)
+    {
+        if (packages[i].index == NULL || memcmp(packages[i].sha256, sha256, 32) != 0)
+            continue;
+        lantern_file_info info = LANTERN_INIT(lantern_file_info);
+        info.size              = lantern_string_view(packages[i].index).size;
+        memcpy(info.sha256, packages[i].index_sha256, sizeof(info.sha256));
+        info.content_type                    = "application/json";
+        lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
+        reader.user                          = &packages[i];
+        reader.read                          = index_read;
+        return lantern_file_sink_set(sink, &info, &reader);
+    }
+    return LANTERN_OK;
 }
 
 /* ------------------------------------------- Homebrew */
@@ -994,6 +1078,8 @@ static int64_t clock_now(void* user)
  * never a real device's. */
 #define DEMO_TOKEN "et_demo-0123456789abcdef0123456789abcdef"
 #define DEMO_KEY_PHRASE "Mira's fictional console key"
+/* The seed of the server's grant key (§ 19.3), from a phrase: made at start */
+static uint8_t grant_seed[32];
 
 static const char* const all_scopes[]
     = { "library", "saves", "cheats", "cheats.write", "requests", "admin", "sync.read", "sync.write" };
@@ -1042,7 +1128,6 @@ static lantern_status make_accounts(lantern_account_store** out, lantern_error* 
 
 static volatile sig_atomic_t stopping;
 static atomic_int active; /* the connections being served */
-static lantern_server* server;
 
 static void on_signal(int signal_number)
 {
@@ -1154,6 +1239,7 @@ static void send_plain(int fd, unsigned status, const char* reason)
 
 typedef struct connection
 {
+    lantern_server* served;
     int fd;
     char remote[INET_ADDRSTRLEN];
 } connection;
@@ -1296,7 +1382,7 @@ static void* serve_connection(void* argument)
     lantern_server_response* response = NULL;
     lantern_error error;
     lantern_error_init(&error);
-    if (lantern_server_handle(server, &request, &response, &error) == LANTERN_OK)
+    if (lantern_server_handle(conn->served, &request, &response, &error) == LANTERN_OK)
     {
         send_response(fd, response, strcmp(method, "HEAD") == 0);
         lantern_server_response_free(response);
@@ -1340,7 +1426,7 @@ static int listen_on(unsigned port, unsigned* bound)
     return fd;
 }
 
-static void serve(int listener)
+static void serve(int listener, lantern_server* served)
 {
     while (!stopping)
     {
@@ -1359,7 +1445,8 @@ static void serve(int listener)
             close(fd);
             continue;
         }
-        conn->fd = fd;
+        conn->fd     = fd;
+        conn->served = served;
         inet_ntop(AF_INET, &peer.sin_addr, conn->remote, sizeof(conn->remote));
         atomic_fetch_add(&active, 1);
         if (pthread_create(&thread, NULL, serve_connection, conn) != 0)
@@ -1371,6 +1458,21 @@ static void serve(int listener)
         }
         pthread_detach(thread);
     }
+}
+
+/* The mirror of § 19.2: a second server of the same files, with no account and no token, on a port of its own
+ */
+typedef struct mirror
+{
+    int listener;
+    lantern_server* served;
+} mirror;
+
+static void* serve_mirror(void* argument)
+{
+    const mirror* other = argument;
+    serve(other->listener, other->served);
+    return NULL;
 }
 
 static int fail_with(const char* what, const lantern_error* error)
@@ -1505,7 +1607,17 @@ int main(int argc, char** argv)
         }
         port = (unsigned)given;
     }
-    if (!make_packages() || !make_brews() || !make_cheats())
+    /* The mirror's port is known before the apps are listed: they name it */
+    unsigned mirror_port = 0;
+    mirror other         = { -1, NULL };
+    if (export_to == NULL && (other.listener = listen_on(0, &mirror_port)) < 0)
+    {
+        fprintf(stderr, "demo server: cannot listen for the mirror\n");
+        return 1;
+    }
+    static const char grant_phrase[] = "The demo shelf's fictional grant key";
+    lantern_sha256((const uint8_t*)grant_phrase, sizeof(grant_phrase) - 1, grant_seed);
+    if (!make_packages() || !make_indexes(mirror_port) || !make_brews() || !make_cheats())
     {
         fprintf(stderr, "demo server: out of memory\n");
         return 1;
@@ -1537,6 +1649,7 @@ int main(int argc, char** argv)
     callbacks.cheat_file                = library_cheat_file;
     callbacks.write_cheat               = library_write_cheat;
     callbacks.delete_cheat              = library_delete_cheat;
+    callbacks.chunk_index               = library_chunk_index;
     if (lantern_library_create(&callbacks, NULL, &library, &error) != LANTERN_OK)
         return fail_with("library", &error);
     if (export_to != NULL)
@@ -1577,8 +1690,23 @@ int main(int argc, char** argv)
     options.saves                  = saves;
     options.no_encrypted_saves     = no_encrypted;
     options.require_auth           = is_private;
+    options.deltas                 = true;
+    options.grant_seed             = grant_seed;
+    lantern_server* server         = NULL;
     if (lantern_server_create(&options, library, random, clock, NULL, &server, &error) != LANTERN_OK)
         return fail_with("server", &error);
+
+    /* The mirror: the same files through a library of its own */
+    lantern_library* mirror_library = NULL;
+    lantern_server_options mirrored = LANTERN_INIT(lantern_server_options);
+    mirrored.uid                    = DEMO_UID;
+    mirrored.name                   = "Demo mirror (C)";
+    mirrored.base                   = DEMO_BASE;
+    mirrored.scheme                 = "http";
+    if (lantern_library_create(&callbacks, NULL, &mirror_library, &error) != LANTERN_OK
+        || lantern_server_create(&mirrored, mirror_library, random, clock, NULL, &other.served, &error)
+            != LANTERN_OK)
+        return fail_with("mirror", &error);
 
     unsigned bound     = 0;
     const int listener = listen_on(port, &bound);
@@ -1596,14 +1724,21 @@ int main(int argc, char** argv)
     signal(SIGPIPE, SIG_IGN);
     printf("http://127.0.0.1:%u/\n", bound);
     fflush(stdout);
-    serve(listener);
+    pthread_t mirror_thread;
+    if (pthread_create(&mirror_thread, NULL, serve_mirror, &other) != 0)
+        return fail_with("mirror", &error);
+    serve(listener, server);
+    pthread_join(mirror_thread, NULL);
     close(listener);
+    close(other.listener);
     /* The connections being served finish first: they use the server */
     for (int waited = 0; atomic_load(&active) > 0 && waited < 100; ++waited)
     {
         struct timespec pause = { 0, 50 * 1000 * 1000 };
         nanosleep(&pause, NULL);
     }
+    lantern_server_free(other.served);
+    lantern_library_free(mirror_library);
     lantern_server_free(server);
     lantern_save_store_free(saves);
     lantern_request_store_free(requests);

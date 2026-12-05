@@ -37,6 +37,8 @@ extern const test_case requests_server_tests[];
 extern const size_t requests_server_test_count;
 extern const test_case saves_server_tests[];
 extern const size_t saves_server_test_count;
+extern const test_case deltas_server_tests[];
+extern const size_t deltas_server_test_count;
 extern const test_case homebrew_server_tests[];
 extern const size_t homebrew_server_test_count;
 

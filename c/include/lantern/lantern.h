@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 16
+#define LANTERN_C_API_VERSION 17
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2255,6 +2255,19 @@ typedef struct lantern_app_entry
     const char* file_name;
     bool has_installed_size;
     uint64_t installed_size;
+    /* Since API 17. Other addresses of the package's bytes (§ 19.2), 8 at
+     * most: "https://mirror.example.org/pack.nsp", or HTTP on a private
+     * network; no token in them. */
+    const char* const* mirrors;
+    size_t mirror_count;
+    /* Since API 17. Differential updates (§ 22): the app's package has a chunk
+     * index, the library's `chunk_index` callback gives its bytes; `chunks_size`
+     * and `chunks_sha256` are theirs. The server gives the index's address,
+     * <base>/v1/chunks/sha256/<the package's SHA-256>, and serves it when the
+     * server's option `deltas` is set (lantern_chunk_index_cut() makes one). */
+    bool has_chunks;
+    uint64_t chunks_size;
+    uint8_t chunks_sha256[32];
 } lantern_app_entry;
 
 /* Where a library's callbacks put what they answer (copied at once). */
@@ -2295,6 +2308,19 @@ typedef struct lantern_file_sink lantern_file_sink;
 /* The file asked for; not called, nothing is there under that name (404). */
 LANTERN_API lantern_status lantern_file_sink_set(
     lantern_file_sink* sink, const lantern_file_info* info, const lantern_file_reader_callbacks* reader);
+
+/* Since API 17. § 22.1, § 22.2: the chunk index of the file `reader` gives
+ * (`size` bytes, read by pieces: the file is never held whole), cut by
+ * lantern-cdc-1 with a chunker of `chunker_size` (a power of two from 65536
+ * to 4194304; 0 chooses the smallest that keeps its chunks about 16384 at
+ * most), in canonical JSON, the document a library's `chunk_index` callback
+ * gives: its SHA-256 (lantern_sha256()) is the `chunks_sha256` of the apps
+ * and packages of that file, its size their `chunks_size`. Make it once per
+ * file and keep it. LANTERN_ERROR_USAGE for a chunker's size that is not
+ * one, or a file too large for any chunker; the reader's own failure is
+ * returned. */
+LANTERN_API lantern_status lantern_chunk_index_cut(const lantern_file_reader_callbacks* reader, uint64_t size,
+    uint64_t chunker_size, const lantern_allocator* allocator, lantern_string** out, lantern_error* error);
 
 /* An image of a title (§ 7.1): where it is, and what is known of it. */
 typedef struct lantern_image_entry
@@ -2630,6 +2656,14 @@ typedef struct lantern_library_callbacks
         lantern_cheat_sink* sink, lantern_error* error);
     /* Forgets the set of that id: `*found` tells whether there was one. */
     lantern_status (*delete_cheat)(void* user, lantern_str id, bool* found, lantern_error* error);
+    /* Since API 17. Differential updates (§ 22): the chunk index, in canonical
+     * JSON, of the file whose SHA-256 is `sha256` (an app's or a package's
+     * that has `chunks`), put with lantern_file_sink_set() (its size and
+     * SHA-256 are those of the index); not called, no index (404). Only
+     * asked when the server's option `deltas` is set, for a file the caller
+     * may read. */
+    lantern_status (*chunk_index)(
+        void* user, const uint8_t sha256[32], lantern_file_sink* sink, lantern_error* error);
 } lantern_library_callbacks;
 typedef struct lantern_library lantern_library;
 LANTERN_API lantern_status lantern_library_create(const lantern_library_callbacks* callbacks,
@@ -3190,6 +3224,18 @@ typedef struct lantern_server_options
     /* Keep no backup encrypted on the device (§ 9.4, `encrypted_saves`): a
      * backup sent with an `encryption` is a 400 (L-9.4-5). */
     bool no_encrypted_saves;
+    /* Since API 17. Differential updates (§ 22): the route
+     * <base>/v1/chunks/sha256/<hex>, for the scope `library`, and
+     * `features.deltas` in the handshake. The library gives its files their
+     * `chunks` and its `chunk_index` callback their indexes; without the
+     * option, a file that carries `chunks` names an index that is a 404. */
+    bool deltas;
+    /* Peers (§ 19.3): the seed of the server's grant key, 32 bytes of an
+     * Ed25519 key (NULL: no `peers`). Keep it, for grants alone: peers learn
+     * the public key from the handshake. `grant_lifetime`: the seconds a
+     * grant lives, 1 to 900 (0: 600). */
+    const uint8_t* grant_seed;
+    uint32_t grant_lifetime;
 } lantern_server_options;
 
 typedef struct lantern_server lantern_server;
