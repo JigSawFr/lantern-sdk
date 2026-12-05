@@ -332,8 +332,15 @@ func (d *DNSSD) announcement(goodbye bool) []byte {
 
 // Serve answers on conn (a socket joined to the multicast group, or any UDP socket for unicast
 // queries) until it is closed. It announces itself on start through announce, when not nil (the
-// groups to announce to), and says goodbye the same way when conn closes.
+// groups to announce to), and says goodbye the same way when conn closes. An IPv6 group in announce
+// needs its zone (the interface) to be sent on a host with several: ListenAndServe does that.
 func (d *DNSSD) Serve(conn net.PacketConn, announce []net.Addr) error {
+	return d.serve(conn, announce, "")
+}
+
+// serve is Serve for a socket of the interface zone ("" for any): the multicast replies to an IPv6
+// query go to ff02::fb on that interface.
+func (d *DNSSD) serve(conn net.PacketConn, announce []net.Addr, zone string) error {
 	for _, to := range announce {
 		_, _ = conn.WriteTo(d.announcement(false), to)
 	}
@@ -362,45 +369,60 @@ func (d *DNSSD) Serve(conn net.PacketConn, announce []net.Addr) error {
 		} else if udp.IP.To4() != nil {
 			_, _ = conn.WriteTo(reply, mdnsV4)
 		} else {
-			_, _ = conn.WriteTo(reply, mdnsV6)
+			_, _ = conn.WriteTo(reply, groupV6(zone))
 		}
 	}
 }
 
-// ListenAndServe joins the multicast group on the interfaces that have one and advertises until
-// stop is closed. It needs the host's addresses: those of its interfaces, when none were given.
+// groupV6 is ff02::fb on the interface named zone (any, when empty).
+func groupV6(zone string) *net.UDPAddr {
+	return &net.UDPAddr{IP: mdnsV6.IP, Port: mdnsPort, Zone: zone}
+}
+
+// ListenAndServe joins the multicast groups (224.0.0.251 and ff02::fb) on the interfaces that have
+// them and advertises until stop is closed. Each interface advertises its own addresses (IPv4 and
+// IPv6, a link-local one included: it is only good on that link); NewDNSSD's addrs, when given,
+// are advertised on all of them. A host without IPv6 is advertised on IPv4 alone.
 func (d *DNSSD) ListenAndServe(stop <-chan struct{}) error {
-	if len(d.addrs) == 0 {
-		d.addrs = hostAddresses()
-	}
-	if len(d.addrs) == 0 {
-		return ErrNoAddress
-	}
 	ifaces, _ := net.Interfaces()
 	var conns []*net.UDPConn
+	var wg sync.WaitGroup
 	for _, ifi := range ifaces {
 		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagMulticast == 0 {
 			continue
 		}
 		ifi := ifi
-		if c, err := net.ListenMulticastUDP("udp4", &ifi, mdnsV4); err == nil {
-			conns = append(conns, c)
+		per := *d
+		if len(d.addrs) == 0 {
+			per.addrs = interfaceAddresses(&ifi)
 		}
+		if len(per.addrs) == 0 {
+			continue
+		}
+		join := func(network string, group *net.UDPAddr, to net.Addr, zone string) {
+			c, err := net.ListenMulticastUDP(network, &ifi, group)
+			if err != nil {
+				return
+			}
+			conns = append(conns, c)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = per.serve(c, []net.Addr{to}, zone)
+			}()
+		}
+		join("udp4", mdnsV4, mdnsV4, "")
+		join("udp6", mdnsV6, groupV6(ifi.Name), ifi.Name)
 	}
 	if len(conns) == 0 {
+		if len(d.addrs) == 0 && len(hostAddresses()) == 0 {
+			return ErrNoAddress
+		}
 		return errors.New("lantern: no interface to advertise on")
-	}
-	var wg sync.WaitGroup
-	for _, c := range conns {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_ = d.Serve(c, []net.Addr{mdnsV4})
-		}()
 	}
 	<-stop
 	for _, c := range conns {
-		// goodbye first (Serve sends it as it returns), then close
+		// goodbye first (serve sends it as it returns), then close
 		_ = c.SetReadDeadline(time.Now())
 	}
 	wg.Wait()
@@ -410,12 +432,37 @@ func (d *DNSSD) ListenAndServe(stop <-chan struct{}) error {
 	return nil
 }
 
+// advertisable reports whether a is an address to advertise: not a loopback, not a multicast or
+// unspecified one. A link-local IPv6 address is (an IPv4 one, 169.254/16, is not: it is a failed
+// DHCP).
+func advertisable(a netip.Addr) bool {
+	a = a.Unmap()
+	if !a.IsValid() || a.IsLoopback() || a.IsMulticast() || a.IsUnspecified() {
+		return false
+	}
+	return !a.Is4() || !a.IsLinkLocalUnicast()
+}
+
+// interfaceAddresses are the addresses to advertise on ifi.
+func interfaceAddresses(ifi *net.Interface) []netip.Addr {
+	var out []netip.Addr
+	addrs, _ := ifi.Addrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip, ok := netip.AddrFromSlice(n.IP); ok && advertisable(ip) {
+				out = append(out, ip.Unmap())
+			}
+		}
+	}
+	return out
+}
+
 func hostAddresses() []netip.Addr {
 	var out []netip.Addr
 	addrs, _ := net.InterfaceAddrs()
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok {
-			if ip, ok := netip.AddrFromSlice(n.IP); ok && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && ip.Unmap().Is4() {
+			if ip, ok := netip.AddrFromSlice(n.IP); ok && advertisable(ip) {
 				out = append(out, ip.Unmap())
 			}
 		}

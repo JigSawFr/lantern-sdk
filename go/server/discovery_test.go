@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -294,6 +295,74 @@ func TestDNSSDOverUDP(t *testing.T) {
 	}
 	if id, _, answers, _ := records(t, buf[:n]); id != 7 || len(answers) != 1 {
 		t.Fatalf("%d %+v", id, answers)
+	}
+	conn.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDNSSDIPv6(t *testing.T) {
+	f := newFixture(t, server.Options{Name: "Shelf"})
+	d := server.NewDNSSD(f.s, 8443, "nas-box",
+		netip.MustParseAddr("192.168.1.20"),
+		netip.MustParseAddr("2001:db8::20"),
+		netip.MustParseAddr("fe80::20%eth0"))
+	// the addresses of the host, by type: an A question gets the A, an AAAA question both AAAA
+	_, _, got, _ := records(t, d.Answer(dnsQuery(1, "nas-box.local", 28), true))
+	if len(got) != 2 || got[0].typ != 28 || net.IP(got[0].rdata).String() != "2001:db8::20" || net.IP(got[1].rdata).String() != "fe80::20" {
+		t.Fatalf("AAAA by name: %+v", got)
+	}
+	if _, _, got, _ := records(t, d.Answer(dnsQuery(1, "nas-box.local", 1), true)); len(got) != 1 || got[0].typ != 1 {
+		t.Fatalf("A by name: %+v", got)
+	}
+	// the browse answer and the announcement carry the A and the AAAA records, and the goodbye zeroes them
+	_, _, _, extra := records(t, d.Answer(dnsQuery(1, "_lantern._tcp.local", 12), false))
+	if kinds(extra) != "33,16,1,28,28" {
+		t.Fatalf("additional records: %s", kinds(extra))
+	}
+	for _, goodbye := range []bool{false, true} {
+		_, _, answers, extra := records(t, d.Announcement(goodbye))
+		if len(answers) != 1 || kinds(extra) != "33,16,1,28,28" || (goodbye && extra[4].ttl != 0) || (!goodbye && extra[4].ttl != 120) {
+			t.Fatalf("announcement (goodbye %v): %+v", goodbye, extra)
+		}
+	}
+}
+
+func kinds(rs []rr) string {
+	var out []string
+	for _, r := range rs {
+		out = append(out, strconv.Itoa(int(r.typ)))
+	}
+	return strings.Join(out, ",")
+}
+
+func TestDNSSDOverUDPIPv6(t *testing.T) {
+	f := newFixture(t, server.Options{})
+	conn, err := net.ListenPacket("udp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 on loopback:", err)
+	}
+	d := server.NewDNSSD(f.s, 443, "", netip.MustParseAddr("::1"))
+	done := make(chan error, 1)
+	go func() { done <- d.Serve(conn, nil) }()
+	client, err := net.Dial("udp6", conn.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := client.Write(dnsQuery(9, "_lantern._tcp.local", 12)); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 9000)
+	n, err := client.Read(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _, answers, extra := records(t, buf[:n])
+	if id != 9 || len(answers) != 1 || kinds(extra) != "33,16,28" || net.IP(extra[2].rdata).String() != "::1" {
+		t.Fatalf("%d %+v %+v", id, answers, extra)
 	}
 	conn.Close()
 	if err := <-done; err != nil {

@@ -130,3 +130,26 @@ func FuzzQuery(f *testing.F) {
 		}
 	})
 }
+
+func TestAdvertisable(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"192.168.1.20": true, "10.0.0.1": true, "2001:db8::1": true, "fd00::1": true,
+		"fe80::1": true, "::ffff:192.168.1.2": true,
+		"127.0.0.1": false, "::1": false, "169.254.3.4": false, "0.0.0.0": false, "::": false,
+		"224.0.0.251": false, "ff02::fb": false,
+	} {
+		if got := advertisable(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("%s: %v", addr, got)
+		}
+	}
+}
+
+func TestGroupV6(t *testing.T) {
+	g := groupV6("eth0")
+	if g.IP.String() != "ff02::fb" || g.Port != 5353 || g.Zone != "eth0" {
+		t.Fatalf("%+v", g)
+	}
+	if mdnsV6.Zone != "" {
+		t.Fatal("the shared group must stay without a zone")
+	}
+}
