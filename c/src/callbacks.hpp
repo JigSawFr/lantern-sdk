@@ -28,6 +28,7 @@
 #include <lantern/server.hpp>
 #include <lantern/static_export.hpp>
 #include <lantern/static_library.hpp>
+#include <lantern/sync_store.hpp>
 #include <lantern/tls.hpp>
 #include <lantern/transport.hpp>
 
@@ -347,6 +348,14 @@ struct lantern_request_store
 struct lantern_save_store
 {
     lantern::SaveStore* impl;
+    void* object;
+    void (*destroy)(void* object) noexcept;
+};
+
+// A sync store: the app's, or the library's own in memory. `object` is the box of `impl`, freed with it.
+struct lantern_sync_store
+{
+    lantern::SyncStore* impl;
     void* object;
     void (*destroy)(void* object) noexcept;
 };

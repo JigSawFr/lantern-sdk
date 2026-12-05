@@ -8,7 +8,8 @@ few lines of POSIX sockets. It serves Lantern Core: the handshake, the platforms
 sorts, pages and cursors, what a device is missing, and the files with their ranges; and, with accounts
 (`--accounts`, the library's store in memory: mira, noor and the demo console's token, as the C++ demo's), the tokens,
 the pairing, the invitations, the signed requests and the administration API of § 5, and the requests for games of § 11
-(the library's store in memory), which the administration API decides. The library also gives the differential updates (§ 22: the chunk
+(the library's store in memory), which the administration API decides, and the sync data of § 20 (the
+library's store in memory). The library also gives the differential updates (§ 22: the chunk
 indexes of the two updates of a game, cut at start) and the peers' grants (§ 19.3), and a second server of the same files, with no
 token, is the mirror of its android app (§ 19.2): `--fetch-mirrors` reads it. The suite runs four times,
 each against a demo of its own (the pairing and invitation checks leave their address rate limited for a while):
@@ -23,8 +24,7 @@ each against a demo of its own (the pairing and invitation checks leave their ad
 
 This script fails when a check fails, when a check of what the server serves is not a pass, when an unexpected
 warning is raised, or when Lantern Core (and, with accounts, +admin) is not among the levels reached. The families
-a later slice adds to the C server (SPEC.md § 17: events, sync... in c/README.md) are not offered, and the
-suite says so. Every check of what the server serves must pass, the change journal's (`changes`, `titles.changes`),
+a later slice adds to the C server (see c/README.md) are not offered, and the suite says so. Every check of what the server serves must pass, the change journal's (`changes`, `titles.changes`),
 the homebrew's and the cheat sets' (written, with the console's token) included.
 
 The checks that must pass are the C++ demo's for the library (cpp/tests/integration/run_conformance.py, which this
@@ -74,8 +74,9 @@ LIBRARY_ONLY = cpp.LIBRARY + CORE_MORE + TITLES_MORE + cpp.DELTAS
 # ...and, with accounts: pairing, invitations and signatures (the C++ demo's, but for the cheats), the console's
 # token, the save backups (the encrypted ones too), the requests for games and the administration API, which
 # decides them
-ACCOUNTS = LIBRARY_ONLY + cpp.PAIRING + cpp.WITH_TOKEN + cpp.SAVES + cpp.REQUESTS + cpp.ADMIN + cpp.PEERS + cpp.EVENTS
-LEVELS = ("Lantern Core", "+homebrew", "+saves", "+cheats", "+requests", "+admin", "+events", "+peers", "+deltas")
+ACCOUNTS = LIBRARY_ONLY + cpp.PAIRING + cpp.WITH_TOKEN + cpp.SAVES + cpp.REQUESTS + cpp.ADMIN + cpp.PEERS + cpp.EVENTS + cpp.SYNC
+LEVELS = ("Lantern Core", "+homebrew", "+saves", "+cheats", "+requests", "+admin", "+events", "+peers", "+sync",
+          "+deltas")
 # What no demo can pass yet, and why
 EXPECTED_FAILURES = {}
 # (name, the demo's flags, whether it has a token, the levels it must reach, the checks that must pass)
