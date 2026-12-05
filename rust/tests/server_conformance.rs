@@ -464,7 +464,7 @@ fn the_suite_passes_with_a_token_and_its_key_on_a_server_that_pairs() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let dns = socket.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        let _ = responder.serve(&socket, Some("127.0.0.1".parse().unwrap()));
+        let _ = responder.serve(&socket, Some(&["127.0.0.1".parse().unwrap()]));
     });
 
     let args: Vec<String> = [

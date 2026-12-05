@@ -23,7 +23,7 @@ use serde_json::Value;
 use crate::documents::SCHEMA;
 use crate::error::{Error, Result};
 use crate::limits::{DATAGRAM, NAME, printable};
-use crate::peers::{Peer, peer_url};
+use crate::peers::{Peer, peer_url_zone, scoped_host};
 
 /// The UDP port.
 pub const PORT: u16 = 47115;
@@ -49,7 +49,11 @@ pub struct Found {
     pub base: String,
     /// Its `versions`.
     pub versions: Vec<i64>,
-    /// The server's address, for the handshake over TLS.
+    /// The zone (interface) of an IPv6 link-local address, when DNS-SD gave
+    /// one.
+    pub zone: Option<String>,
+    /// The server's address, for the handshake over TLS; a link-local address
+    /// keeps its zone as `%25eth0` (RFC 6874).
     pub url: String,
 }
 
@@ -125,6 +129,7 @@ pub fn read_reply(data: &[u8], address: IpAddr) -> Option<Found> {
         name,
         base.to_owned(),
         versions,
+        None,
     ))
 }
 
@@ -135,10 +140,12 @@ fn found_of(
     name: &str,
     base: String,
     versions: Vec<i64>,
+    zone: Option<&str>,
 ) -> Found {
-    let host = match address {
-        IpAddr::V4(a) => a.to_string(),
-        IpAddr::V6(a) => format!("[{a}]"),
+    let host = scoped_host(address, zone);
+    let zone = match address {
+        IpAddr::V6(a) if a.is_unicast_link_local() => zone.filter(|z| !z.is_empty()),
+        _ => None,
     };
     let url = if port == 443 {
         format!("https://{host}/")
@@ -152,6 +159,7 @@ fn found_of(
         name: printable(name, NAME).replace('\n', " "),
         base,
         versions,
+        zone: zone.map(str::to_owned),
         url,
     }
 }
@@ -162,6 +170,21 @@ fn found_of(
 #[must_use]
 pub fn from_txt<S: std::hash::BuildHasher>(
     address: IpAddr,
+    port: u16,
+    txt: &HashMap<String, String, S>,
+    name: &str,
+) -> Option<Found> {
+    from_txt_zone(address, None, port, txt, name)
+}
+
+/// [`from_txt`] for an address with a `zone`: the interface an IPv6
+/// link-local address (an AAAA record in `fe80::/10`) was found on, which the
+/// URL keeps as `%25eth0` (RFC 6874). The zone is ignored for any other
+/// address.
+#[must_use]
+pub fn from_txt_zone<S: std::hash::BuildHasher>(
+    address: IpAddr,
+    zone: Option<&str>,
     port: u16,
     txt: &HashMap<String, String, S>,
     name: &str,
@@ -183,6 +206,7 @@ pub fn from_txt<S: std::hash::BuildHasher>(
         name,
         base.clone(),
         versions,
+        zone,
     ))
 }
 
@@ -218,7 +242,7 @@ pub fn read_peer_reply(data: &[u8], address: IpAddr) -> Option<Peer> {
         .iter()
         .map(|s| s.as_str().filter(|s| s.len() <= 64).map(str::to_owned))
         .collect::<Option<_>>()?;
-    peer_of(address, port, base, tls, uid, name, slots, servers)
+    peer_of(address, None, port, base, tls, uid, name, slots, servers)
 }
 
 /// A peer's DNS-SD advertisement (SPEC.md § 19.5: `servers=`, `path=`, `v=1`,
@@ -227,6 +251,18 @@ pub fn read_peer_reply(data: &[u8], address: IpAddr) -> Option<Peer> {
 #[must_use]
 pub fn peer_from_txt<S: std::hash::BuildHasher>(
     address: IpAddr,
+    port: u16,
+    txt: &HashMap<String, String, S>,
+    name: &str,
+) -> Option<Peer> {
+    peer_from_txt_zone(address, None, port, txt, name)
+}
+
+/// [`peer_from_txt`] for an address with a `zone` (see [`from_txt_zone`]).
+#[must_use]
+pub fn peer_from_txt_zone<S: std::hash::BuildHasher>(
+    address: IpAddr,
+    zone: Option<&str>,
     port: u16,
     txt: &HashMap<String, String, S>,
     name: &str,
@@ -251,7 +287,7 @@ pub fn peer_from_txt<S: std::hash::BuildHasher>(
         }
         servers.push(server.to_owned());
     }
-    peer_of(address, port, base, tls, "", name, 1, servers)
+    peer_of(address, zone, port, base, tls, "", name, 1, servers)
 }
 
 /// The most servers a peer names.
@@ -260,6 +296,7 @@ const MAX_SERVERS: usize = 16;
 #[allow(clippy::too_many_arguments)]
 fn peer_of(
     address: IpAddr,
+    zone: Option<&str>,
     port: u16,
     base: &str,
     tls: bool,
@@ -268,7 +305,7 @@ fn peer_of(
     slots: u8,
     servers: Vec<String>,
 ) -> Option<Peer> {
-    let url = peer_url(address, port, base, tls).ok()?;
+    let url = peer_url_zone(address, zone, port, base, tls).ok()?;
     Some(Peer {
         address,
         port,

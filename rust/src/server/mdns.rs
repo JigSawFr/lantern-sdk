@@ -10,7 +10,9 @@
 //! (`_services._dns-sd._udp`): by multicast to a querier on port 5353 that does
 //! not ask for a unicast reply, and by unicast otherwise, to a one-shot query
 //! from another port as the conformance suite sends (RFC 6762 § 6.7). IPv4
-//! only; one service per responder. Names and TXT values are cut to DNS's
+//! (`224.0.0.251`, A records) and IPv6 (`ff02::fb`, AAAA records) alike: the
+//! application binds a socket of each family it wants and runs
+//! [`Responder::serve`] on each; one service per responder. Names and TXT values are cut to DNS's
 //! limits (63 bytes a label, 255 a string).
 //!
 //! ```
@@ -23,21 +25,25 @@
 //!     &[("uid", "3d5c7e1a-0b2f-4c6d-9e8a-1f2b3c4d5e6f"), ("path", "/api/lantern"), ("v", "1")],
 //!     "lantern-3d5c7e1a",
 //! );
-//! assert!(!responder.announcement("192.168.1.20".parse().unwrap()).is_empty());
+//! let addresses = ["192.168.1.20".parse().unwrap(), "fe80::1".parse().unwrap()];
+//! assert!(!responder.announcement(&addresses).is_empty());
 //! ```
 
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
 use super::Server;
 use super::discovery::is_local;
 
-/// The multicast group of mDNS.
+/// The multicast group of mDNS over IPv4.
 pub const GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
+/// The multicast group of mDNS over IPv6, link-local (RFC 6762 § 3).
+pub const GROUP6: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
 /// The port of mDNS.
 pub const PORT: u16 = 5353;
 
 const A: u16 = 1;
+const AAAA: u16 = 28;
 const PTR: u16 = 12;
 const TXT: u16 = 16;
 const SRV: u16 = 33;
@@ -176,7 +182,8 @@ fn questions(data: &[u8]) -> Option<(u16, Vec<Question>, usize)> {
 pub enum Destination {
     /// To the querier alone.
     Unicast(SocketAddr),
-    /// To the group of mDNS, on its port.
+    /// To the group of mDNS of the socket's family (`224.0.0.251` or
+    /// `ff02::fb`), on its port.
     Multicast,
 }
 
@@ -191,7 +198,7 @@ pub struct Answer {
 
 /// Advertises one service: `service` (`_lantern._tcp`), `instance` (the
 /// server's name), its TCP `port`, its TXT keys, and a `host` label whose
-/// address is the one the querier reaches.
+/// addresses (A for IPv4, AAAA for IPv6) are the ones the querier reaches.
 #[derive(Debug, Clone)]
 pub struct Responder {
     service: String,
@@ -244,7 +251,7 @@ impl Responder {
     fn answers(
         &self,
         asked: &[Question],
-        address: Ipv4Addr,
+        addresses: &[IpAddr],
         legacy: bool,
     ) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
         let ttl = if legacy { LEGACY_TTL } else { TTL };
@@ -256,7 +263,17 @@ impl Responder {
         srv_data.extend_from_slice(&encode_name(&self.host));
         let srv = record(&self.instance, SRV, host_ttl, &srv_data, flush);
         let txt = record(&self.instance, TXT, ttl, &txt_data(&self.txt), flush);
-        let a = record(&self.host, A, host_ttl, &address.octets(), flush);
+        // One record per address, the A ones and the AAAA ones apart: a
+        // question for one kind is answered with that kind alone.
+        let mut v4: Vec<Vec<u8>> = Vec::new();
+        let mut v6: Vec<Vec<u8>> = Vec::new();
+        for address in addresses {
+            match address.to_canonical() {
+                IpAddr::V4(a) => v4.push(record(&self.host, A, host_ttl, &a.octets(), flush)),
+                IpAddr::V6(a) => v6.push(record(&self.host, AAAA, host_ttl, &a.octets(), flush)),
+            }
+        }
+        let both: Vec<Vec<u8>> = v4.iter().chain(&v6).cloned().collect();
         let (service, instance, host) = (
             self.service.to_lowercase(),
             self.instance.to_lowercase(),
@@ -274,7 +291,8 @@ impl Responder {
                     &encode_name(&self.instance),
                     false,
                 ));
-                extra.extend([srv.clone(), txt.clone(), a.clone()]);
+                extra.extend([srv.clone(), txt.clone()]);
+                extra.extend(both.iter().cloned());
             } else if q.name == SERVICES && any {
                 answers.push(record(
                     SERVICES,
@@ -286,13 +304,18 @@ impl Responder {
             } else if q.name == instance {
                 if q.qtype == SRV || q.qtype == ANY {
                     answers.push(srv.clone());
-                    extra.push(a.clone());
+                    extra.extend(both.iter().cloned());
                 }
                 if q.qtype == TXT || q.qtype == ANY {
                     answers.push(txt.clone());
                 }
-            } else if q.name == host && (q.qtype == A || q.qtype == ANY) {
-                answers.push(a.clone());
+            } else if q.name == host {
+                if q.qtype == A || q.qtype == ANY {
+                    answers.extend(v4.iter().cloned());
+                }
+                if q.qtype == AAAA || q.qtype == ANY {
+                    answers.extend(v6.iter().cloned());
+                }
             }
         }
         let mut kept: Vec<Vec<u8>> = Vec::new();
@@ -304,8 +327,9 @@ impl Responder {
         (answers, kept)
     }
 
-    /// The answer to one datagram `data` from `from`, with `address` the
-    /// address of this host that the querier reaches (the A record), or `None`
+    /// The answer to one datagram `data` from `from`, with `addresses` the
+    /// addresses of this host that the querier reaches (an A record for each
+    /// IPv4 one, an AAAA record for each IPv6 one), or `None`
     /// to stay silent: for a datagram that is no query, that asks for nothing
     /// this responder has, or comes from outside the local networks (multicast
     /// DNS is for the link). `multicast`: whether the application joined the
@@ -315,7 +339,7 @@ impl Responder {
         &self,
         data: &[u8],
         from: SocketAddr,
-        address: Ipv4Addr,
+        addresses: &[IpAddr],
         multicast: bool,
     ) -> Option<Answer> {
         if !is_local(from.ip()) {
@@ -325,7 +349,7 @@ impl Responder {
         // A one-shot query comes from another port than 5353: it gets a
         // unicast answer that echoes its questions (RFC 6762 § 6.7).
         let legacy = from.port() != PORT;
-        let (answers, extra) = self.answers(&asked, address, legacy);
+        let (answers, extra) = self.answers(&asked, addresses, legacy);
         if answers.is_empty() {
             return None;
         }
@@ -357,13 +381,13 @@ impl Responder {
     /// The unsolicited response a server sends when it starts: the service's
     /// records, for the group.
     #[must_use]
-    pub fn announcement(&self, address: Ipv4Addr) -> Vec<u8> {
+    pub fn announcement(&self, addresses: &[IpAddr]) -> Vec<u8> {
         let asked = [Question {
             name: self.service.to_lowercase(),
             qtype: PTR,
             unicast: false,
         }];
-        let (answers, extra) = self.answers(&asked, address, false);
+        let (answers, extra) = self.answers(&asked, addresses, false);
         let count = |n: usize| u16::try_from(n).unwrap_or(u16::MAX).to_be_bytes();
         let mut message = vec![0, 0];
         message.extend_from_slice(&0x8400u16.to_be_bytes());
@@ -377,41 +401,62 @@ impl Responder {
         message
     }
 
-    /// Joins the group of mDNS on `socket`; false when there is no multicast
-    /// here (a container): one-shot unicast queries are answered all the same.
+    /// Joins the group of mDNS of the socket's family on `socket` (`224.0.0.251`
+    /// for an IPv4 socket, `ff02::fb` for an IPv6 one, on the interface the
+    /// system picks); false when there is no multicast here (a container):
+    /// one-shot unicast queries are answered all the same.
     #[must_use]
     pub fn join(socket: &UdpSocket) -> bool {
-        socket
-            .join_multicast_v4(&GROUP, &Ipv4Addr::UNSPECIFIED)
-            .is_ok()
-            && socket.set_multicast_ttl_v4(255).is_ok()
+        match socket.local_addr() {
+            Ok(SocketAddr::V4(_)) => {
+                socket
+                    .join_multicast_v4(&GROUP, &Ipv4Addr::UNSPECIFIED)
+                    .is_ok()
+                    && socket.set_multicast_ttl_v4(255).is_ok()
+            }
+            Ok(SocketAddr::V6(_)) => socket.join_multicast_v6(&GROUP6, 0).is_ok(),
+            Err(_) => false,
+        }
     }
 
     /// Answers on `socket` until a read fails, and announces the service once.
-    /// The application bound it (to [`PORT`], reusable, `0.0.0.0`); `address`
-    /// is the A record, or by default the address of this host that the
-    /// querier reaches.
+    /// The application bound it (to [`PORT`], reusable, `0.0.0.0` for IPv4 or
+    /// `::` for IPv6, with `IPV6_V6ONLY` set on an IPv6 one when it also runs
+    /// an IPv4 socket); `addresses` are the A and AAAA records, or by default
+    /// the address of the socket's family that this host reaches the querier
+    /// from. To serve both families, run this once per socket.
     ///
     /// # Errors
     ///
     /// The error that ended the reading (the socket was closed or broken).
-    pub fn serve(&self, socket: &UdpSocket, address: Option<Ipv4Addr>) -> io::Result<()> {
+    pub fn serve(&self, socket: &UdpSocket, addresses: Option<&[IpAddr]>) -> io::Result<()> {
         let multicast = Self::join(socket);
-        let port = socket.local_addr()?.port();
-        let own = |peer: SocketAddr| address.unwrap_or_else(|| route_address(peer.ip()));
+        let local = socket.local_addr()?;
+        let port = local.port();
+        let group = SocketAddr::from((
+            if local.is_ipv6() {
+                IpAddr::V6(GROUP6)
+            } else {
+                IpAddr::V4(GROUP)
+            },
+            port,
+        ));
+        let own = |peer: SocketAddr| -> Vec<IpAddr> {
+            addresses.map_or_else(|| vec![route_address(peer.ip())], <[IpAddr]>::to_vec)
+        };
         if multicast {
-            let message = self.announcement(own(SocketAddr::from((GROUP, port))));
+            let message = self.announcement(&own(group));
             // An announcement that cannot be sent is not the reading's end.
-            let _ = socket.send_to(&message, (GROUP, port));
+            let _ = socket.send_to(&message, group);
         }
         let mut buffer = vec![0u8; DATAGRAM];
         loop {
             let (n, from) = socket.recv_from(&mut buffer)?;
             let data = buffer.get(..n).unwrap_or_default();
-            if let Some(answer) = self.reply(data, from, own(from), multicast) {
+            if let Some(answer) = self.reply(data, from, &own(from), multicast) {
                 let to = match answer.to {
                     Destination::Unicast(to) => to,
-                    Destination::Multicast => SocketAddr::from((GROUP, port)),
+                    Destination::Multicast => group,
                 };
                 let _ = socket.send_to(&answer.message, to);
             }
@@ -420,14 +465,23 @@ impl Responder {
 }
 
 /// The address of this host that `peer` reaches: the one a datagram to it
-/// leaves from, or loopback.
-fn route_address(peer: std::net::IpAddr) -> Ipv4Addr {
-    let found = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).and_then(|probe| {
-        probe.connect((peer, 9))?;
-        probe.local_addr()
-    });
-    match found.map(|a| a.ip()) {
-        Ok(std::net::IpAddr::V4(v4)) => v4,
-        _ => Ipv4Addr::LOCALHOST,
-    }
+/// leaves from, or loopback of its family.
+fn route_address(peer: IpAddr) -> IpAddr {
+    let peer = peer.to_canonical();
+    let (bind, loopback) = match peer {
+        IpAddr::V4(_) => (
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+        ),
+        IpAddr::V6(_) => (
+            IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+            IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ),
+    };
+    UdpSocket::bind((bind, 0))
+        .and_then(|probe| {
+            probe.connect((peer, 9))?;
+            probe.local_addr()
+        })
+        .map_or(loopback, |a| a.ip())
 }

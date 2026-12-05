@@ -117,7 +117,9 @@ README says what is there.
   payload, signature and verification (against `vectors/grants.json`) and
   the address rules; `discovery` finds peers (`discover_peers`, `PeerFinder`
   looking at most once a minute) and reads DNS-SD records the application's
-  mDNS library browses (`from_txt`, `peer_from_txt`).
+  mDNS library browses (`from_txt`, `peer_from_txt`; `from_txt_zone` and
+  `peer_from_txt_zone` keep the zone of an IPv6 link-local address in the URL,
+  `%25eth0`, RFC 6874).
 
 - **Sync** (SPEC.md § 20, scopes `sync.read` and `sync.write`): `Client::syncer`
   works on a profile's `SyncState`, which the application keeps and which
@@ -246,8 +248,11 @@ README says what is there.
     the questions for the type, the instance, the host and the list of
     services, by multicast or by unicast to a one-shot query, silent beyond
     the local networks; `reply` is without input or output, `serve` reads the
-    socket the application bound to port 5353. The suite's `--dns-sd` check
-    passes against it.
+    socket the application bound to port 5353. IPv4 (`224.0.0.251`, A records)
+    and IPv6 (`ff02::fb`, AAAA records): the application binds a socket of
+    each family and runs `serve` on each; the records take a list of
+    addresses. The suite's `--dns-sd` check passes against it; the multicast
+    of IPv6 is tried on loopback only, never on a dual-stack LAN.
 
   - **Invitations and rating caps** (SPEC.md §§ 5.5, 5.6): an invitation's
     code is redeemed at pairing and approves the device at once, with what the
@@ -318,8 +323,7 @@ README says what is there.
     (`tests/server_conformance.rs`) and read back by `StaticLibrary`
     (`tests/static_export.rs`).
 
-Not done yet in the server: IPv6 for DNS-SD. The table of families in the repository's README says where
-each stands.
+The table of families in the repository's README says where each stands.
 
 ## Checks
 

@@ -261,10 +261,29 @@ pub struct Peer {
     pub url: String,
 }
 
-fn host_text(address: IpAddr) -> String {
+/// An address as the host of a URL; an IPv6 link-local address keeps its zone
+/// (the interface it is reached on, `eth0`), written `%25eth0` (RFC 6874). A
+/// zone on any other address is dropped, and a character outside the
+/// unreserved ones of a zone is percent-encoded.
+pub(crate) fn scoped_host(address: IpAddr, zone: Option<&str>) -> String {
     match address {
         IpAddr::V4(a) => a.to_string(),
-        IpAddr::V6(a) => format!("[{a}]"),
+        IpAddr::V6(a) => match zone.filter(|z| !z.is_empty() && a.is_unicast_link_local()) {
+            Some(zone) => {
+                use std::fmt::Write as _;
+                let mut out = format!("[{a}%25");
+                for byte in zone.bytes().take(64) {
+                    if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                        out.push(char::from(byte));
+                    } else {
+                        let _ = write!(out, "%{byte:02X}");
+                    }
+                }
+                out.push(']');
+                out
+            }
+            None => format!("[{a}]"),
+        },
     }
 }
 
@@ -275,6 +294,22 @@ fn host_text(address: IpAddr) -> String {
 ///
 /// [`Error::InsecureTransport`] for plain HTTP to another address.
 pub fn peer_url(address: IpAddr, port: u16, base: &str, tls: bool) -> Result<String> {
+    peer_url_zone(address, None, port, base, tls)
+}
+
+/// [`peer_url`] for an IPv6 link-local address with its `zone` (`eth0`): the
+/// URL carries it as `%25eth0` (RFC 6874).
+///
+/// # Errors
+///
+/// [`Error::InsecureTransport`] for plain HTTP to another address.
+pub fn peer_url_zone(
+    address: IpAddr,
+    zone: Option<&str>,
+    port: u16,
+    base: &str,
+    tls: bool,
+) -> Result<String> {
     if !tls && !plain_http_to_peer(&address.to_string()) {
         return Err(Error::InsecureTransport(format!(
             "{address}: a grant goes over plain HTTP only to a private network (SPEC.md § 19.4)"
@@ -283,7 +318,7 @@ pub fn peer_url(address: IpAddr, port: u16, base: &str, tls: bool) -> Result<Str
     let scheme = if tls { "https" } else { "http" };
     Ok(format!(
         "{scheme}://{}:{port}{}",
-        host_text(address),
+        scoped_host(address, zone),
         base.trim_end_matches('/')
     ))
 }

@@ -13,7 +13,7 @@
 
 mod common;
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
@@ -1062,7 +1062,7 @@ fn dns_sd_answers_the_service_its_instance_and_its_host() {
     let me = Ipv4Addr::new(192, 168, 1, 20);
     let from = SocketAddr::from((Ipv4Addr::new(192, 168, 1, 7), 40_000));
     let reply = |query: &[u8], from: SocketAddr, multicast: bool| {
-        responder.reply(query, from, me, multicast)
+        responder.reply(query, from, &[IpAddr::V4(me)], multicast)
     };
 
     // A one-shot query from another port than 5353: unicast, its id and questions echoed (RFC 6762 § 6.7).
@@ -1090,7 +1090,7 @@ fn dns_sd_answers_the_service_its_instance_and_its_host() {
         ]
     );
     let a = records.iter().find(|r| r.kind == 1).unwrap();
-    assert_eq!(a.address, Some(me));
+    assert_eq!(a.address, Some(IpAddr::V4(me)));
 
     // A question for the instance, for the host, and for the list of services.
     let instance = dns_query(1, "Demo shelf._lantern._tcp.local", 33, false);
@@ -1155,8 +1155,99 @@ fn dns_sd_answers_the_service_its_instance_and_its_host() {
     assert!(reply(&loop_query, from, true).is_none());
 
     // The announcement is a response with the service's records.
-    let announced = dns_records(&responder.announcement(me));
+    let announced = dns_records(&responder.announcement(&[IpAddr::V4(me)]));
     assert!(announced.iter().any(|r| r.kind == 12) && announced.iter().any(|r| r.kind == 33));
+}
+
+#[test]
+fn dns_sd_answers_over_ipv6_with_aaaa_records() {
+    let r = rig();
+    let responder = Responder::for_server(&r.server, 443);
+    let v4 = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
+    let v6: IpAddr = "fe80::20".parse().unwrap();
+    let from: SocketAddr = "[fe80::7]:40000".parse().unwrap();
+    let both = [v4, v6];
+
+    // The service's records carry the AAAA beside the A, and the SRV targets the host.
+    let query = dns_query(7, "_lantern._tcp.local", 12, false);
+    let answer = responder.reply(&query, from, &both, true).unwrap();
+    assert_eq!(answer.to, Destination::Unicast(from));
+    let records = dns_records(&answer.message);
+    let addresses: Vec<_> = records.iter().filter_map(|r| r.address).collect();
+    assert_eq!(addresses, [v4, v6]);
+    assert!(
+        records
+            .iter()
+            .any(|r| r.kind == 28 && r.name == "lantern-3d5c7e1a.local")
+    );
+
+    // A question for the host gets the kind it asks for, and ANY both.
+    let kinds = |kind: u16| {
+        let query = dns_query(1, "lantern-3d5c7e1a.local", kind, false);
+        responder.reply(&query, from, &both, true).map(|a| {
+            dns_records(&a.message)
+                .iter()
+                .filter_map(|r| r.address)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(kinds(28), Some(vec![v6]));
+    assert_eq!(kinds(1), Some(vec![v4]));
+    assert_eq!(kinds(255), Some(vec![v4, v6]));
+    // Without an IPv6 address there is no AAAA to give.
+    let query = dns_query(1, "lantern-3d5c7e1a.local", 28, false);
+    assert!(responder.reply(&query, from, &[v4], true).is_none());
+
+    // From port 5353 over IPv6, to the group; an IPv4-mapped address counts as IPv4.
+    let mdns_from: SocketAddr = "[fe80::7]:5353".parse().unwrap();
+    let plain = dns_query(0, "_lantern._tcp.local", 12, false);
+    assert_eq!(
+        responder.reply(&plain, mdns_from, &both, true).unwrap().to,
+        Destination::Multicast
+    );
+    let mapped = IpAddr::V6("::ffff:192.168.1.20".parse().unwrap());
+    let announced = dns_records(&responder.announcement(&[mapped, v6]));
+    assert_eq!(
+        announced
+            .iter()
+            .filter_map(|r| r.address)
+            .collect::<Vec<_>>(),
+        [v4, v6]
+    );
+    // The announcement of an IPv6-only host has no A.
+    let announced = dns_records(&responder.announcement(&[v6]));
+    assert!(announced.iter().all(|r| r.kind != 1) && announced.iter().any(|r| r.kind == 28));
+}
+
+#[test]
+fn dns_sd_serves_a_socket_over_ipv6_loopback() {
+    // The multicast of IPv6 is not testable in CI; a one-shot unicast query to a socket of the
+    // family is. Skipped on a host without IPv6.
+    let Ok(socket) = std::net::UdpSocket::bind("[::1]:0") else {
+        return;
+    };
+    let r = rig();
+    let responder = Responder::for_server(&r.server, 443);
+    let target = socket.local_addr().unwrap();
+    let loopback: IpAddr = "::1".parse().unwrap();
+    std::thread::spawn(move || {
+        let _ = responder.serve(&socket, Some(&[loopback]));
+    });
+    let client = std::net::UdpSocket::bind("[::1]:0").unwrap();
+    client
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    client
+        .send_to(&dns_query(9, "_lantern._tcp.local", 12, false), target)
+        .unwrap();
+    let mut buffer = [0u8; 9000];
+    let (n, _) = client.recv_from(&mut buffer).unwrap();
+    let records = dns_records(&buffer[..n]);
+    assert!(
+        records
+            .iter()
+            .any(|r| r.kind == 28 && r.address == Some(loopback))
+    );
 }
 
 fn dns_query(id: u16, name: &str, kind: u16, unicast: bool) -> Vec<u8> {
@@ -1179,7 +1270,7 @@ struct Rec {
     target: Option<String>,
     port: u16,
     txt: Vec<String>,
-    address: Option<Ipv4Addr>,
+    address: Option<IpAddr>,
 }
 
 fn dns_name(data: &[u8], mut pos: usize) -> (String, usize) {
@@ -1240,7 +1331,11 @@ fn dns_records(data: &[u8]) -> Vec<Rec> {
                     at += 1 + n;
                 }
             }
-            1 => rec.address = Some(Ipv4Addr::new(rdata[0], rdata[1], rdata[2], rdata[3])),
+            1 => rec.address = Some(Ipv4Addr::new(rdata[0], rdata[1], rdata[2], rdata[3]).into()),
+            28 => {
+                let octets: [u8; 16] = rdata.try_into().unwrap();
+                rec.address = Some(Ipv6Addr::from(octets).into());
+            }
             _ => {}
         }
         out.push(rec);
