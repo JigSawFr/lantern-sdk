@@ -140,6 +140,8 @@ struct lantern_data_probe final : lantern::DataProbe, CallbackHolder<lantern_dat
     [[nodiscard]] lantern::Result<lantern::Digest> sha256(std::string_view path) override;
 };
 
+// UdpSocket is an interface whose one default (`is_ipv6()`) is overridden below
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 struct lantern_udp_socket final : lantern::UdpSocket, CallbackHolder<lantern_udp_callbacks>
 {
     using CallbackHolder::CallbackHolder;
