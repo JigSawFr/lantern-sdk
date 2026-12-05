@@ -254,6 +254,8 @@ static lantern_status package_read(
     return LANTERN_OK;
 }
 
+static lantern_status homebrew_file(lantern_file_sink* sink, lantern_str name);
+
 static lantern_status library_file(
     void* user, lantern_str name, lantern_file_sink* sink, lantern_error* error)
 {
@@ -272,7 +274,239 @@ static lantern_status library_file(
         reader.read                          = package_read;
         return lantern_file_sink_set(sink, &info, &reader);
     }
-    return LANTERN_OK; /* nothing under that name: a 404 */
+    return homebrew_file(sink, name); /* nothing under that name: a 404 */
+}
+
+/* ------------------------------------------- Homebrew */
+
+/* Three homebrew, each one file: a signed game, an overlay that needs a loader, and a port whose data the
+ * user brings. Their bytes are made as the apps' are. */
+typedef struct demo_brew
+{
+    const char* id;
+    const char* platform;
+    const char* kind;
+    const char* name;
+    const char* author;
+    const char* version;
+    uint64_t build;
+    const char* format;
+    const char* path; /* where the file lands */
+    size_t size;
+    bool signed_;
+    uint8_t bytes[512];
+    uint8_t sha256[32];
+    char file_name[40];
+} demo_brew;
+
+static demo_brew brews[] = {
+    { "org.example.mothclock", "switch", "game", "Moth Clock", "Oren", "0.4.0", 400, "nro",
+        "/switch/org.example.mothclock/org.example.mothclock.nro", 400, true, { 0 }, { 0 }, "" },
+    { "org.example.glowmeter", "switch", "overlay", "Glow Meter", "Oren", "1.0.0", 100, "ovl",
+        "/switch/.overlays/glowmeter.ovl", 256, false, { 0 }, { 0 }, "" },
+    { "org.example.tidewalk-port", "switch", "port", "Tidewalk Port", "Oren", "0.3.0", 300, "nro",
+        "/switch/org.example.tidewalk-port/tidewalk.nro", 500, false, { 0 }, { 0 }, "" },
+};
+#define BREW_COUNT (sizeof(brews) / sizeof(brews[0]))
+
+static bool make_brews(void)
+{
+    for (size_t i = 0; i < BREW_COUNT; ++i)
+    {
+        demo_brew* brew = &brews[i];
+        if (!make_blob(brew->id, brew->size, brew->bytes))
+            return false;
+        lantern_sha256(brew->bytes, brew->size, brew->sha256);
+        char hex[65];
+        hex_of(brew->sha256, hex);
+        snprintf(brew->file_name, sizeof(brew->file_name), "h_%.24s", hex);
+    }
+    return true;
+}
+
+static lantern_status brew_read(
+    void* user, uint64_t offset, uint8_t* out, size_t size, size_t* read, lantern_error* error)
+{
+    (void)error;
+    const demo_brew* brew = &brews[(size_t)(uintptr_t)user];
+    if (offset >= brew->size)
+    {
+        *read = 0;
+        return LANTERN_OK;
+    }
+    size_t take = size;
+    if ((uint64_t)take > brew->size - offset)
+        take = (size_t)(brew->size - offset);
+    memcpy(out, brew->bytes + offset, take);
+    *read = take;
+    return LANTERN_OK;
+}
+
+static lantern_status homebrew_file(lantern_file_sink* sink, lantern_str name)
+{
+    for (size_t i = 0; i < BREW_COUNT; ++i)
+    {
+        if (strlen(brews[i].file_name) != name.size || memcmp(brews[i].file_name, name.data, name.size) != 0)
+            continue;
+        lantern_file_info info = LANTERN_INIT(lantern_file_info);
+        info.size              = brews[i].size;
+        memcpy(info.sha256, brews[i].sha256, sizeof(info.sha256));
+        lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
+        reader.user                          = (void*)(uintptr_t)i;
+        reader.read                          = brew_read;
+        return lantern_file_sink_set(sink, &info, &reader);
+    }
+    return LANTERN_OK;
+}
+
+static void base64_of(const uint8_t* bytes, size_t size, char* out)
+{
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t o                     = 0;
+    for (size_t i = 0; i < size; i += 3)
+    {
+        const uint32_t chunk = ((uint32_t)bytes[i] << 16U)
+            | (i + 1 < size ? (uint32_t)bytes[i + 1] << 8U : 0U) | (i + 2 < size ? bytes[i + 2] : 0U);
+        out[o++] = alphabet[(chunk >> 18U) & 63U];
+        out[o++] = alphabet[(chunk >> 12U) & 63U];
+        out[o++] = i + 1 < size ? alphabet[(chunk >> 6U) & 63U] : '=';
+        out[o++] = i + 2 < size ? alphabet[chunk & 63U] : '=';
+    }
+    out[o] = '\0';
+}
+
+/* The author's key, for the demo only: the SHA-256 of a phrase (the C++ demo's). Signs what § 8.4 defines. */
+static bool sign_brew(
+    const demo_brew* brew, const uint8_t manifest_sha256[32], char public_key[48], char value[96])
+{
+    static const char phrase[] = "Mira's fictional signing key";
+    uint8_t seed[32];
+    lantern_sha256((const uint8_t*)phrase, sizeof(phrase) - 1, seed);
+    lantern_device_key* key = NULL;
+    lantern_error error     = LANTERN_INIT(lantern_error);
+    if (lantern_device_key_from_seed(seed, NULL, &key, &error) != LANTERN_OK)
+        return false;
+    char manifest_hex[65];
+    char file_hex[65];
+    hex_of(manifest_sha256, manifest_hex);
+    hex_of(brew->sha256, file_hex);
+    char message[512];
+    const int length = snprintf(message, sizeof(message),
+        "{\"build\":%llu,\"id\":\"%s\",\"manifest_sha256\":\"%s\",\"platform\":\"%s\","
+        "\"purpose\":\"lantern-homebrew-1\",\"sha256\":\"%s\"}",
+        (unsigned long long)brew->build, brew->id, manifest_hex, brew->platform, file_hex);
+    uint8_t public_bytes[32];
+    uint8_t signature[64];
+    lantern_device_key_public_key(key, public_bytes);
+    lantern_device_key_sign(key, (const uint8_t*)message, (size_t)length, signature);
+    lantern_device_key_free(key);
+    base64_of(public_bytes, sizeof(public_bytes), public_key);
+    base64_of(signature, sizeof(signature), value);
+    return true;
+}
+
+/* A file's manifest digest: § 8.2's canonical manifest, its one entry, as JSON in key order */
+static void single_manifest_digest(const demo_brew* brew, uint8_t out[32])
+{
+    char hex[65];
+    hex_of(brew->sha256, hex);
+    char json[512];
+    const int length = snprintf(json, sizeof(json), "[{\"path\":\"%s\",\"sha256\":\"%s\",\"size\":%llu}]",
+        brew->path, hex, (unsigned long long)brew->size);
+    lantern_sha256((const uint8_t*)json, (size_t)length, out);
+}
+
+/* The entries of the three, each as the server lists them (the manifests of single files are their file) */
+static lantern_status library_homebrew(
+    void* user, lantern_str languages, lantern_homebrew_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)languages;
+    (void)error;
+    for (size_t i = 0; i < BREW_COUNT; ++i)
+    {
+        const demo_brew* brew      = &brews[i];
+        lantern_package_entry file = LANTERN_INIT(lantern_package_entry);
+        file.format                = brew->format;
+        file.file_name             = brew->file_name;
+        file.size                  = brew->size;
+        memcpy(file.sha256, brew->sha256, sizeof(file.sha256));
+        file.path               = brew->path;
+        file.has_installed_size = true;
+        file.installed_size     = brew->size;
+        uint8_t manifest[32];
+        single_manifest_digest(brew, manifest);
+        file.has_manifest_sha256 = true;
+        memcpy(file.manifest_sha256, manifest, sizeof(manifest));
+        char public_key[48];
+        char value[96];
+        lantern_signature_entry signature = { "ed25519", public_key, value };
+        if (brew->signed_)
+        {
+            if (!sign_brew(brew, manifest, public_key, value))
+                return LANTERN_ERROR_STORAGE;
+            file.signature = &signature;
+        }
+        lantern_homebrew_entry entry = LANTERN_INIT(lantern_homebrew_entry);
+        entry.id                     = brew->id;
+        entry.platform               = brew->platform;
+        entry.kind                   = brew->kind;
+        entry.name                   = brew->name;
+        entry.author                 = brew->author;
+        entry.version                = brew->version;
+        entry.build                  = brew->build;
+        entry.updated                = "2026-10-29T08:00:00Z";
+        entry.package                = &file;
+        if (brew->signed_)
+            entry.signature = &signature;
+        const char* const puzzle[] = { "puzzle" };
+        if (i == 0)
+        {
+            entry.genres      = puzzle;
+            entry.genre_count = 1;
+        }
+        const lantern_dependency_entry loader = { "org.example.overlay-loader", 1 };
+        if (i == 1)
+        {
+            entry.requires_text           = "An overlay loader";
+            entry.requires_homebrew       = &loader;
+            entry.requires_homebrew_count = 1;
+        }
+        lantern_port_entry port = { 0 };
+        uint8_t pak[512];
+        lantern_accepted_entry accepted  = { 0 };
+        lantern_required_data_entry data = { 0 };
+        if (i == 2)
+        {
+            if (!make_blob("tide.pak 1.0", sizeof(pak), pak))
+                return LANTERN_ERROR_STORAGE;
+            accepted.has_sha256 = true;
+            lantern_sha256(pak, sizeof(pak), accepted.sha256);
+            accepted.label           = "1.0";
+            data.path                = "data/tide.pak";
+            data.has_size            = true;
+            data.size                = sizeof(pak);
+            data.accept              = &accepted;
+            data.accept_count        = 1;
+            data.hint                = "tide.pak, in the folder where Tidewalk is installed.";
+            port.original_name       = "Tidewalk";
+            port.has_original_year   = true;
+            port.original_year       = 1999;
+            port.original_developer  = "Northwind Toys";
+            port.engine_name         = "Shoreline";
+            port.engine_version      = "0.3.0";
+            port.data_root           = "/switch/tidewalk/";
+            port.assets              = "user_owned";
+            port.requires_data       = &data;
+            port.requires_data_count = 1;
+            entry.port               = &port;
+            entry.license            = "GPL-2.0-or-later";
+        }
+        const lantern_status status = lantern_homebrew_sink_add(sink, &entry);
+        if (status != LANTERN_OK)
+            return status;
+    }
+    return LANTERN_OK;
 }
 
 /* ------------------------------------------- Titles, sections and media */
@@ -1028,7 +1262,7 @@ int main(int argc, char** argv)
         }
         port = (unsigned)given;
     }
-    if (!make_packages())
+    if (!make_packages() || !make_brews())
     {
         fprintf(stderr, "demo server: out of memory\n");
         return 1;
@@ -1055,6 +1289,7 @@ int main(int argc, char** argv)
     callbacks.journal_position          = library_journal_position;
     callbacks.app_changes               = library_app_changes;
     callbacks.title_changes             = library_title_changes;
+    callbacks.homebrew                  = library_homebrew;
     if (lantern_library_create(&callbacks, NULL, &library, &error) != LANTERN_OK)
         return fail_with("library", &error);
     if (export_to != NULL)

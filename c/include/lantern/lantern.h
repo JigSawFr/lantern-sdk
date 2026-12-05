@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 12
+#define LANTERN_C_API_VERSION 13
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2373,6 +2373,149 @@ typedef struct lantern_section_sink lantern_section_sink;
 LANTERN_API lantern_status lantern_section_sink_add(
     lantern_section_sink* sink, const lantern_section_entry* section);
 
+/* A homebrew (§ 8) the library serves, its texts in the language it chose for
+ * the request (`language`). `id`, `platform`, `name`, `version`, `updated`
+ * and `package` are required. */
+typedef struct lantern_manifest_item
+{
+    const char* path; /* "/switch/app/app.nro": where the file lands */
+    uint64_t size;
+    uint8_t sha256[32];
+} lantern_manifest_item;
+typedef struct lantern_signature_entry
+{
+    const char* alg; /* NULL: "ed25519" */
+    const char* public_key; /* base64 */
+    const char* value; /* base64 */
+} lantern_signature_entry;
+/* One package: its bytes are the file `file_name` of <base>/v1/files/ (the
+ * library's `file` callback gives them). A single file has no manifest and a
+ * `path`; an archive has its manifest and no `path`. `manifest_sha256` is
+ * worked out from the manifest (or the single file) when not given. */
+typedef struct lantern_package_entry
+{
+    size_t struct_size;
+    const char* format; /* "zip", "nro", ... */
+    const char* file_name;
+    uint64_t size;
+    uint8_t sha256[32];
+    bool has_manifest_sha256;
+    uint8_t manifest_sha256[32];
+    const char* path; /* NULL: none */
+    const lantern_manifest_item* manifest;
+    size_t manifest_count;
+    const char* const* arch; /* NULL: every architecture */
+    size_t arch_count;
+    const lantern_signature_entry* signature; /* NULL: unsigned */
+    bool has_signer_sha256;
+    uint8_t signer_sha256[32];
+    bool has_installed_size;
+    uint64_t installed_size;
+} lantern_package_entry;
+/* One member of `requires.min` (§ 8.7): its key and its value as JSON text
+ * ("\"1.7.0\"", "512"). */
+typedef struct lantern_requires_pair
+{
+    const char* key; /* "atmosphere" */
+    const char* value;
+} lantern_requires_pair;
+typedef struct lantern_dependency_entry
+{
+    const char* id;
+    uint64_t min_build;
+} lantern_dependency_entry;
+typedef struct lantern_store_entry
+{
+    const char* store;
+    const char* id;
+    const char* url;
+} lantern_store_entry;
+typedef struct lantern_accepted_entry
+{
+    bool has_sha256;
+    uint8_t sha256[32];
+    const char* sha1; /* NULL: none */
+    const char* md5;
+    const char* label;
+} lantern_accepted_entry;
+/* A file a port needs from the user's own copy. */
+typedef struct lantern_required_data_entry
+{
+    const char* path;
+    bool has_size;
+    uint64_t size;
+    const lantern_accepted_entry* accept;
+    size_t accept_count;
+    const char* hint;
+    bool has_optional;
+    bool optional;
+} lantern_required_data_entry;
+typedef struct lantern_port_entry
+{
+    const char* original_name;
+    bool has_original_year;
+    uint64_t original_year;
+    const char* original_developer;
+    const lantern_store_entry* stores;
+    size_t store_count;
+    const char* original_title_platform; /* NULL: no title */
+    const char* original_title_id;
+    const char* engine_name;
+    const char* engine_version;
+    const char* engine_source;
+    const char* engine_license;
+    const char* data_root;
+    const char* assets;
+    const lantern_required_data_entry* requires_data;
+    size_t requires_data_count;
+} lantern_port_entry;
+typedef struct lantern_homebrew_entry
+{
+    size_t struct_size;
+    const char* id;
+    const char* system_id;
+    const char* platform;
+    const char* kind; /* "app", "port", ... (NULL: "app") */
+    const char* name;
+    const char* author;
+    const char* const* genres;
+    size_t genre_count;
+    const char* const* tags;
+    size_t tag_count;
+    const char* version;
+    uint64_t build;
+    const char* license;
+    const char* assets_license;
+    const char* source;
+    const char* language;
+    const char* summary;
+    const char* description;
+    const lantern_image_entry* icon; /* NULL: none */
+    const lantern_image_entry* screenshots;
+    size_t screenshot_count;
+    const char* requires_text;
+    const lantern_requires_pair* requires_min;
+    size_t requires_min_count;
+    const char* const* requires_gpu;
+    size_t requires_gpu_count;
+    const lantern_dependency_entry* requires_homebrew;
+    size_t requires_homebrew_count;
+    const char* updated; /* a UTC time */
+    const lantern_package_entry* package; /* required */
+    const lantern_package_entry* packages; /* the others, one per architecture */
+    size_t package_count;
+    const lantern_signature_entry* signature; /* NULL: unsigned */
+    const lantern_port_entry* port; /* NULL: not a port */
+    const char* atlas;
+    const lantern_rating_entry* ratings;
+    size_t rating_count;
+} lantern_homebrew_entry;
+typedef struct lantern_homebrew_sink lantern_homebrew_sink;
+/* One entry, copied at once, with its manifests. USAGE (a missing required
+ * member, a file name or a digest § 8 refuses) leaves the sink as it was. */
+LANTERN_API lantern_status lantern_homebrew_sink_add(
+    lantern_homebrew_sink* sink, const lantern_homebrew_entry* entry);
+
 /* Where the library's change journal stands (§ 6.4): the epoch changes when
  * the journal starts over (a token of another epoch is too old), positions
  * grow with each change, and `oldest` is the oldest one it still answers from.
@@ -2438,6 +2581,13 @@ typedef struct lantern_library_callbacks
     /* The titles' changes after `after`, their texts in the best of `languages`. */
     lantern_status (*title_changes)(void* user, uint64_t after, lantern_str platform, lantern_str languages,
         lantern_title_changes_sink* sink, lantern_error* error);
+    /* Since API 13. Homebrew (§ 8), the family `homebrew`, offered when this
+     * is set: every entry with the manifests of its packages, its texts in the
+     * best of `languages`. The packages are files of <base>/v1/files/, which
+     * `file` gives like an app's. The server narrows the entries by platform,
+     * kind, genre and name itself. */
+    lantern_status (*homebrew)(
+        void* user, lantern_str languages, lantern_homebrew_sink* sink, lantern_error* error);
 } lantern_library_callbacks;
 typedef struct lantern_library lantern_library;
 LANTERN_API lantern_status lantern_library_create(const lantern_library_callbacks* callbacks,
