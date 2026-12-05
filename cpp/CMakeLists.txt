@@ -64,6 +64,7 @@ add_library(lantern
     src/device_key.cpp
     src/delta.cpp
     src/digest.cpp
+    src/announce.cpp
     src/discovery.cpp
     src/dnssd.cpp
     src/document.cpp

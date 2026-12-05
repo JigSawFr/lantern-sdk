@@ -2,6 +2,7 @@
 // conformance run:
 //
 //     lantern_demo_server [port] [--private] [--no-encrypted-saves] [--state DIR]
+//                         [--discovery-port N] [--dnssd-port N] [--mdns]
 //     python3 spec/conformance/run.py http://127.0.0.1:PORT/ --origin https://app.example.org
 //
 // It serves the library (Lantern Core: the handshake, the apps, what a
@@ -22,6 +23,11 @@
 // sync data, the journal of events and the secret of the cursors in files of DIR, so that a restart finds
 // them (persist.hpp): the demo accounts are made the first time only. Plain HTTP on 127.0.0.1; it
 // prints its URL and serves until it is stopped. No port, or 0: a free one.
+//
+// It announces itself (announce.hpp) when asked: `--discovery-port N` answers the datagram of § 4.1 on UDP N
+// (47115 is the protocol's), `--dnssd-port N` answers DNS-SD questions on UDP N, on loopback, advertising
+// 127.0.0.1 (a test asks it by its own address), and `--mdns` joins the multicast group on port 5353 and
+// advertises the device's local IPv4 addresses, as a server on a LAN does (which needs a network).
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -34,6 +40,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include <lantern/lantern.hpp>
 
@@ -68,8 +75,31 @@ int main(int argc, char** argv)
     bool is_private = false;
     bool encrypted  = true;
     std::string state_dir;
+    long discovery_port = -1;
+    long dnssd_port     = -1;
+    bool mdns           = false;
     for (int i = 1; i < argc; ++i)
     {
+        const std::string_view flag(argv[i]);
+        if ((flag == "--discovery-port" || flag == "--dnssd-port") && i + 1 < argc)
+        {
+            char* number = nullptr;
+            const long n = std::strtol(argv[i + 1], &number, 10);
+            if (number == argv[i + 1] || *number != '\0' || n < 0 || n > 65535)
+            {
+                std::fprintf(
+                    stderr, "demo server: %.*s takes a port\n", static_cast<int>(flag.size()), flag.data());
+                return 2;
+            }
+            (flag == "--discovery-port" ? discovery_port : dnssd_port) = n;
+            ++i;
+            continue;
+        }
+        if (flag == "--mdns")
+        {
+            mdns = true;
+            continue;
+        }
         if (std::string_view(argv[i]) == "--state" && i + 1 < argc)
         {
             state_dir = argv[++i];
@@ -90,7 +120,8 @@ int main(int argc, char** argv)
         if (end == argv[i] || *end != '\0' || n < 0 || n > 65535)
         {
             std::fprintf(stderr,
-                "usage: lantern_demo_server [port] [--private] [--no-encrypted-saves] [--state DIR]\n");
+                "usage: lantern_demo_server [port] [--private] [--no-encrypted-saves] [--state DIR] "
+                "[--discovery-port N] [--dnssd-port N] [--mdns]\n");
             return 2;
         }
         port = static_cast<unsigned>(n);
@@ -219,11 +250,120 @@ int main(int argc, char** argv)
         return report(listener.error());
 
     std::thread mirror_thread([&] { mirror_listener->serve(stop); });
+
+    // The announcements: each a socket and a thread of its own, ended with `stop`
+    const auto https_port = listener->port();
+    lantern::Announced announced;
+    announced.uid        = lantern::demo::uid;
+    announced.name       = "Demo shelf";
+    announced.base       = lantern::demo::base;
+    announced.https_port = https_port;
+    std::vector<std::thread> announcers;
+    // A failure past this point ends the threads before it reports: a joinable std::thread must not be
+    // destroyed
+    const auto bail = [&](const lantern::Error& error)
+    {
+        stop.store(true);
+        mirror_thread.join();
+        for (std::thread& each : announcers)
+            each.join();
+        return report(error);
+    };
+    std::optional<lantern::posix::UdpServerSocket> datagram_socket;
+    std::optional<lantern::posix::UdpServerSocket> dnssd_socket;
+    std::optional<lantern::posix::UdpServerSocket> mdns_socket;
+    std::optional<lantern::DiscoveryResponder> datagram_responder;
+    std::optional<lantern::DnssdResponder> dnssd_responder;
+    std::optional<lantern::DnssdResponder> mdns_responder;
+    if (discovery_port >= 0)
+    {
+        lantern::posix::UdpServerOptions udp;
+        udp.address = "127.0.0.1";
+        udp.port    = static_cast<std::uint16_t>(discovery_port);
+        auto opened = lantern::posix::UdpServerSocket::open(udp);
+        if (!opened)
+            return bail(opened.error());
+        datagram_socket.emplace(std::move(*opened));
+        datagram_responder.emplace(announced);
+        announcers.emplace_back(
+            [&]
+            {
+                while (!stop.load())
+                {
+                    if (!datagram_responder->serve_once(*datagram_socket, std::chrono::milliseconds(100)))
+                        return;
+                }
+            });
+    }
+    if (dnssd_port >= 0)
+    {
+        lantern::posix::UdpServerOptions udp;
+        udp.address = "127.0.0.1";
+        udp.port    = static_cast<std::uint16_t>(dnssd_port);
+        auto opened = lantern::posix::UdpServerSocket::open(udp);
+        if (!opened)
+            return bail(opened.error());
+        dnssd_socket.emplace(std::move(*opened));
+        const std::array<std::string_view, 1> loopback { "127.0.0.1" };
+        auto made = lantern::DnssdResponder::for_server(announced, loopback);
+        if (!made)
+            return bail(made.error());
+        dnssd_responder.emplace(std::move(*made));
+        // A test asks it by its own address, from a port that is not 5353: a one-shot question
+        announcers.emplace_back(
+            [&]
+            {
+                while (!stop.load())
+                {
+                    if (!dnssd_responder->serve_once(*dnssd_socket, std::chrono::milliseconds(100)))
+                        return;
+                }
+            });
+    }
+    if (mdns)
+    {
+        const std::vector<std::string> own = lantern::posix::local_ipv4_addresses();
+        if (own.empty())
+            return bail(
+                lantern::Error::make(lantern::Category::transport, "no local IPv4 address to advertise"));
+        lantern::posix::UdpServerOptions udp;
+        udp.port       = 5353;
+        udp.reuse      = true;
+        udp.group      = "224.0.0.251";
+        udp.interfaces = own;
+        auto opened    = lantern::posix::UdpServerSocket::open(udp);
+        if (!opened)
+            return bail(opened.error());
+        mdns_socket.emplace(std::move(*opened));
+        const std::vector<std::string_view> views(own.begin(), own.end());
+        auto made = lantern::DnssdResponder::for_server(announced, views);
+        if (!made)
+            return bail(made.error());
+        mdns_responder.emplace(std::move(*made));
+        announcers.emplace_back(
+            [&]
+            {
+                // The name is probed, then announced; the goodbye comes when the server stops
+                if (auto claimed = mdns_responder->claim(*mdns_socket); !claimed)
+                    return (void)report(claimed.error());
+                if (auto announced_now = mdns_responder->announce(*mdns_socket); !announced_now)
+                    return (void)report(announced_now.error());
+                while (!stop.load())
+                {
+                    if (!mdns_responder->serve_once(*mdns_socket, std::chrono::milliseconds(100)))
+                        break;
+                }
+                (void)mdns_responder->stop(*mdns_socket);
+            });
+    }
+
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
     std::printf("http://127.0.0.1:%u/\n", static_cast<unsigned>(listener->port()));
     std::fflush(stdout);
     listener->serve(stop);
+    for (std::thread& each : announcers)
+        each.join();
     mirror_thread.join();
     // The streams still open are told, then the listener ends them
     server->shutdown();

@@ -87,10 +87,10 @@
 //
 // Approving a pairing is the app's, or an admin's: the app's own page, once
 // the user is signed in there, calls Server::approve_pairing(); an admin app
-// uses the administration API. Discovery, mirrors and the other families are not here yet: a
+// uses the administration API. Mirrors and the other families are not here yet: a
 // request for one is a route the server does not have (404), and the
-// handshake says so (`features`). JSON is sent as it is written, never
-// compressed (§ 2.1 asks a server to, as a SHOULD).
+// handshake says so (`features`). Its announcement on the LAN is announce.hpp's. JSON is sent as it is
+// written, never compressed (§ 2.1 asks a server to, as a SHOULD).
 //
 // A Server keeps nothing that a request changes but what the AccountStore
 // keeps, the replay window and the limits per address, which it guards
