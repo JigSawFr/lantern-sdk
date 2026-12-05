@@ -185,6 +185,7 @@ typedef struct library_state
 {
     bool lie_about_bytes; /* the reader gives other bytes than the SHA-256 says */
     bool no_file;
+    bool with_families; /* the library offers titles and homebrew too */
     int released;
 } library_state;
 
@@ -250,6 +251,48 @@ static lantern_status library_file(
     return lantern_file_sink_set(sink, &info, &reader);
 }
 
+static lantern_status library_titles(
+    void* user, lantern_str languages, lantern_title_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)languages;
+    (void)error;
+    const char* const genres[] = { "adventure" };
+    lantern_title_entry title  = LANTERN_INIT(lantern_title_entry);
+    title.platform             = "switch";
+    title.title_id             = "0100AB1200010000";
+    title.name                 = "Frostline Tales";
+    title.release              = "2026-01-05";
+    title.genres               = genres;
+    title.genre_count          = 1;
+    return lantern_title_sink_add(sink, &title);
+}
+
+static lantern_status library_homebrew(
+    void* user, lantern_str languages, lantern_homebrew_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)languages;
+    (void)error;
+    lantern_package_entry file = LANTERN_INIT(lantern_package_entry);
+    file.format                = "nro";
+    file.file_name             = "f_frostline";
+    file.size                  = PACKAGE_SIZE;
+    lantern_sha256((const uint8_t*)PACKAGE, PACKAGE_SIZE, file.sha256);
+    file.path                    = "frostline.nro";
+    lantern_homebrew_entry entry = LANTERN_INIT(lantern_homebrew_entry);
+    entry.id                     = "org.example.snowglobe";
+    entry.platform               = "switch";
+    entry.kind                   = "app";
+    entry.name                   = "Snow Globe";
+    entry.author                 = "Mira";
+    entry.version                = "1.0.0";
+    entry.build                  = 1;
+    entry.updated                = "2026-10-29T08:00:00Z";
+    entry.package                = &file;
+    return lantern_homebrew_sink_add(sink, &entry);
+}
+
 static void library_release(void* user)
 {
     ++((library_state*)user)->released;
@@ -265,7 +308,12 @@ static lantern_library* make_library(library_state* state)
     callbacks.apps                      = library_apps;
     callbacks.file                      = library_file;
     callbacks.release                   = library_release;
-    lantern_library* library            = NULL;
+    if (state->with_families)
+    {
+        callbacks.titles   = library_titles;
+        callbacks.homebrew = library_homebrew;
+    }
+    lantern_library* library = NULL;
     CHECK_CALL(lantern_library_create(&callbacks, NULL, &library, &error), LANTERN_OK, &error);
     return library;
 }
@@ -321,7 +369,8 @@ static void a_library_is_written(void)
     CHECK(held.count == 5); /* the package, three pages, lantern.json */
     CHECK(strcmp(held.files[held.count - 1].path, "lantern.json") == 0);
 
-    /* The page of the apps names the app, its file the blob; the other families are empty pages */
+    /* The page of the apps names the app, its file the blob; a library
+     * without titles or homebrew writes empty pages */
     const mem_file* page = find_file(&held, "v1/apps/switch/pages/1.json");
     REQUIRE(page != NULL);
     CHECK(strstr(page->bytes, "Frostline Tales") != NULL);
@@ -341,6 +390,55 @@ static void a_library_is_written(void)
     lantern_library_free(library);
     CHECK(held.released == 1);
     CHECK(state.released == 1);
+    sink_clear(&held);
+}
+
+/* A library with titles and homebrew: their pages and one document for each entry, the package at its blob */
+static void titles_and_homebrew_are_written(void)
+{
+    mem_sink held;
+    library_state state;
+    memset(&held, 0, sizeof(held));
+    memset(&state, 0, sizeof(state));
+    state.with_families       = true;
+    lantern_static_sink* sink = make_sink(&held);
+    lantern_library* library  = make_library(&state);
+    REQUIRE(sink != NULL && library != NULL);
+
+    lantern_error error;
+    lantern_error_init(&error);
+    lantern_static_export_options options  = options_at("2026-12-05T10:00:00Z");
+    lantern_static_export_summary* summary = NULL;
+    REQUIRE_CALL(
+        lantern_export_static_library(library, sink, &options, NULL, &summary, &error), LANTERN_OK, &error);
+    /* lantern.json, three pages, and a document for the title and for the homebrew */
+    CHECK(lantern_static_export_summary_documents(summary) == 6);
+    lantern_static_export_summary_free(summary);
+
+    const mem_file* titles = find_file(&held, "v1/titles/switch/pages/1.json");
+    REQUIRE(titles != NULL);
+    CHECK(strstr(titles->bytes, "Frostline Tales") != NULL);
+    CHECK(strstr(titles->bytes, "\"titles\":[]") == NULL);
+    const mem_file* title = find_file(&held, "v1/titles/switch/0100AB1200010000.json");
+    REQUIRE(title != NULL);
+    CHECK(strstr(title->bytes, "adventure") != NULL);
+
+    const mem_file* brews = find_file(&held, "v1/homebrew/switch/pages/1.json");
+    REQUIRE(brews != NULL);
+    CHECK(strstr(brews->bytes, "org.example.snowglobe") != NULL);
+    CHECK(strstr(brews->bytes, "\"items\":[]") == NULL);
+    const mem_file* brew = find_file(&held, "v1/homebrew/switch/org.example.snowglobe.json");
+    REQUIRE(brew != NULL);
+    CHECK(strstr(brew->bytes, "Snow Globe") != NULL);
+
+    /* The handshake says the families are there */
+    const mem_file* handshake = find_file(&held, "lantern.json");
+    REQUIRE(handshake != NULL);
+    CHECK(strstr(handshake->bytes, "\"titles\"") != NULL);
+    CHECK(strstr(handshake->bytes, "\"homebrew\"") != NULL);
+
+    lantern_static_sink_free(sink);
+    lantern_library_free(library);
     sink_clear(&held);
 }
 
@@ -511,6 +609,7 @@ static void what_a_misuse_says(void)
 
 const test_case static_export_tests[] = {
     { "static export: a library is written, and again over itself", a_library_is_written },
+    { "static export: titles and homebrew are written", titles_and_homebrew_are_written },
     { "static export: what is never written over", what_is_not_written_over },
     { "static export: what the library says is checked", what_the_library_says_is_checked },
     { "static export: a failing sink is told", a_failing_sink_is_told },
