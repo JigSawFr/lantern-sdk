@@ -19,8 +19,8 @@ each against a demo of its own (the pairing and invitation checks leave their ad
 This script fails when a check fails, when a check of what the server serves is not a pass, when an unexpected
 warning is raised, or when Lantern Core (and, with accounts, +admin) is not among the levels reached. The families
 a later slice adds to the C server (SPEC.md § 17: titles, homebrew, saves... in c/README.md) are not offered, and the
-suite says so. One check cannot pass until then and is expected to fail: `admin.rating-cap` hides titles above a
-cap, and the C server serves none yet (titles, C3c); it must be the only failure, and a pass is reported too.
+suite says so. One check cannot pass until then and is expected to fail: `titles.changes` needs the change journal
+(`changes`, the next slice of C3c); it must be the only failure, and a pass is reported too.
 
 The checks that must pass are the C++ demo's for the library (cpp/tests/integration/run_conformance.py, which this
 script reads) and those of the apps' listing and of what is missing that this server also answers.
@@ -61,18 +61,21 @@ def reference():
 
 
 cpp = reference()
+# The titles (§ 7) the C demo serves, but for their changes, which need the journal
+TITLES_MORE = ["features.titles", "features.sections", "titles.known", "titles.unknown", "titles.bulk", "titles.bulk-limit", "titles.images",
+               "titles.bad-token"]
 # The checks that must pass, not be skipped, by what the demo serves: the library alone...
-LIBRARY_ONLY = cpp.LIBRARY + CORE_MORE
+LIBRARY_ONLY = cpp.LIBRARY + CORE_MORE + TITLES_MORE
 # ...and, with accounts: pairing, invitations and signatures (the C++ demo's, but for the cheats), the console's
 # token (its checks of a family the C server does not serve yet are left out) and the administration API
 # (`features.admin` is not among them: the administration API is served, and all its checks but one pass, but the
-# family is not shown as served until the suite's +admin level is reached, with the titles and the requests, C3c/C3d)
+# family is not shown as served until the suite's +admin level is reached, with the requests, C3d)
 ACCOUNTS = LIBRARY_ONLY + [c for c in cpp.PAIRING if c != "features.admin"] + [c for c in cpp.WITH_TOKEN if c != "cheats.write-cycle"] + [
     "admin.users", "admin.users-write", "admin.pairings", "admin.refuse", "admin.devices", "admin.invitations",
-    "admin.users-delete",
+    "admin.users-delete", "admin.rating-cap",
 ]
 # What no demo can pass yet, and why
-EXPECTED_FAILURES = {"admin.rating-cap": "the C server serves no titles yet (C3c)"}
+EXPECTED_FAILURES = {"titles.changes": "the C server keeps no change journal yet (C3c, changes)"}
 # (name, the demo's flags, whether it has a token, the levels it must reach, the checks that must pass)
 RUNS = [
     ("anonymous", [], False, ("Lantern Core",), LIBRARY_ONLY),
