@@ -225,7 +225,7 @@ String instance_label(std::string_view name, std::size_t limit, const Allocator&
     const std::size_t last  = out.find_last_not_of(' ');
     if (first == String::npos)
         return String(allocator);
-    return String(out.substr(first, last - first + 1), allocator);
+    return { out.substr(first, last - first + 1), allocator };
 }
 
 String host_label(std::string_view name, const Allocator& allocator)
@@ -236,8 +236,8 @@ String host_label(std::string_view name, const Allocator& allocator)
     const std::size_t first = out.find_first_not_of('-');
     const std::size_t last  = out.find_last_not_of('-');
     if (first == String::npos)
-        return String("lantern", allocator);
-    return String(out.substr(first, last - first + 1), allocator);
+        return { "lantern", allocator };
+    return { out.substr(first, last - first + 1), allocator };
 }
 
 void json_string(String& out, std::string_view text)
@@ -313,12 +313,12 @@ bool is_local_address(std::string_view address) noexcept
 {
     if (const auto v4 = parse_ipv4(address))
         return local_ipv4(*v4);
-    if (address.find(':') == std::string_view::npos)
+    if (!address.contains(':'))
         return false;
     String lowered;
     for (const char c : address)
     {
-        if (!(alnum(c) || c == ':' || c == '.'))
+        if (!alnum(c) && c != ':' && c != '.')
             return false;
         lowered.push_back(lower(c));
     }
@@ -602,7 +602,7 @@ Records make_records(const String& service, const String& instance, const String
     const Vector<std::array<std::uint8_t, 4>>& addresses, std::uint16_t port, std::uint32_t ttl, bool flush,
     const Allocator& allocator)
 {
-    String ptr_data(instance, allocator);
+    const String ptr_data(instance, allocator);
     String srv_data(allocator);
     put16(srv_data, 0);
     put16(srv_data, 0);
@@ -759,7 +759,7 @@ std::optional<DnssdResponder::Answer> DnssdResponder::answer(
         }
         else if (name.key == lower_key(meta_service, allocator_) && (type == type_ptr || type == type_any))
         {
-            String data(w.service, allocator_);
+            const String data(w.service, allocator_);
             add(answers, rr(w.meta, type_ptr, false, ttl, data, allocator_));
         }
         else if (name.key == w.instance_key && (type == type_srv || type == type_txt || type == type_any))

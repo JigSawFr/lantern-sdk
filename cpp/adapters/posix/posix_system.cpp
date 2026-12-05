@@ -235,7 +235,7 @@ Result<UdpServerSocket> UdpServerSocket::open(const UdpServerOptions& options)
             || ::setsockopt(fd, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof loop) != 0)
             return fail(Category::transport, "a UDP socket that cannot set its multicast options");
     }
-    return Result<UdpServerSocket>(std::move(socket));
+    return { std::move(socket) };
 }
 
 Result<void> UdpServerSocket::send_to(
