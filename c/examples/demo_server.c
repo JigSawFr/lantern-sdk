@@ -192,6 +192,30 @@ static lantern_status library_platforms(void* user, lantern_platform_sink* sink,
     return status;
 }
 
+/* The entry of app `i`, for the listing and for the journal */
+static void fill_app_entry(size_t i, lantern_app_entry* entry)
+{
+    const demo_app* app   = &apps[i];
+    *entry                = LANTERN_INIT(lantern_app_entry);
+    entry->id             = packages[i].id;
+    entry->platform       = app->platform;
+    entry->title_id       = app->title_id;
+    entry->app_id         = app->app_id;
+    entry->type           = app->type;
+    entry->version_code   = app->version_code;
+    entry->version_name   = app->version_name;
+    entry->name           = app->name;
+    entry->size           = app->size;
+    entry->format         = app->format;
+    entry->requires_      = app->requires_count > 0 ? app->requires_ : NULL;
+    entry->requires_count = app->requires_count;
+    entry->includes       = app->has_include ? &app->include : NULL;
+    entry->include_count  = app->has_include ? 1 : 0;
+    memcpy(entry->sha256, packages[i].sha256, sizeof(entry->sha256));
+    entry->added     = app->added;
+    entry->file_name = packages[i].file_name;
+}
+
 /* The server applies the filter itself: every app is given */
 static lantern_status library_apps(
     void* user, const lantern_apps_filter* filter, lantern_app_sink* sink, lantern_error* error)
@@ -201,25 +225,8 @@ static lantern_status library_apps(
     (void)error;
     for (size_t i = 0; i < APP_COUNT; ++i)
     {
-        const demo_app* app     = &apps[i];
-        lantern_app_entry entry = LANTERN_INIT(lantern_app_entry);
-        entry.id                = packages[i].id;
-        entry.platform          = app->platform;
-        entry.title_id          = app->title_id;
-        entry.app_id            = app->app_id;
-        entry.type              = app->type;
-        entry.version_code      = app->version_code;
-        entry.version_name      = app->version_name;
-        entry.name              = app->name;
-        entry.size              = app->size;
-        entry.format            = app->format;
-        entry.requires_         = app->requires_count > 0 ? app->requires_ : NULL;
-        entry.requires_count    = app->requires_count;
-        entry.includes          = app->has_include ? &app->include : NULL;
-        entry.include_count     = app->has_include ? 1 : 0;
-        memcpy(entry.sha256, packages[i].sha256, sizeof(entry.sha256));
-        entry.added                 = app->added;
-        entry.file_name             = packages[i].file_name;
+        lantern_app_entry entry;
+        fill_app_entry(i, &entry);
         const lantern_status status = lantern_app_sink_add(sink, &entry);
         if (status != LANTERN_OK)
             return status;
@@ -323,6 +330,18 @@ static lantern_status library_media(
     return lantern_file_sink_set(sink, &info, &reader);
 }
 
+/* The android title, which the journal also gives as added */
+static void fill_android_title(lantern_title_entry* title)
+{
+    static const char* const adventure[] = { "adventure" };
+    title->platform                      = "android";
+    title->title_id                      = "org.example.lumendrift";
+    title->name                          = "Lumen Drift";
+    title->release                       = "2026-03-01";
+    title->genres                        = adventure;
+    title->genre_count                   = 1;
+}
+
 /* Four titles: the first with all its sheet (an icon of the server's, a banner and a video elsewhere),
  * the others sparser */
 static lantern_status library_titles(
@@ -409,14 +428,8 @@ static lantern_status library_titles(
     if ((status = lantern_title_sink_add(sink, &tide)) != LANTERN_OK)
         return status;
 
-    const char* const adventure[] = { "adventure" };
-    lantern_title_entry android   = LANTERN_INIT(lantern_title_entry);
-    android.platform              = "android";
-    android.title_id              = "org.example.lumendrift";
-    android.name                  = "Lumen Drift";
-    android.release               = "2026-03-01";
-    android.genres                = adventure;
-    android.genre_count           = 1;
+    lantern_title_entry android = LANTERN_INIT(lantern_title_entry);
+    fill_android_title(&android);
     return lantern_title_sink_add(sink, &android);
 }
 
@@ -448,6 +461,55 @@ static lantern_status library_sections(
     coop.apps                  = together;
     coop.app_count             = 4;
     return lantern_section_sink_add(sink, &coop);
+}
+
+/* The change journal: two changes in all. At 1 the newest app and the android title were added; at 2 an app
+ * and a title, gone since, were removed. The epoch stays the same for as long as the process lives. */
+#define JOURNAL_POSITION 2
+static lantern_status library_journal_position(
+    void* user, lantern_journal_position_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)error;
+    return lantern_journal_position_set(sink, "demo-journal", JOURNAL_POSITION, 0);
+}
+
+static lantern_status library_app_changes(
+    void* user, uint64_t after, lantern_str platform, lantern_app_changes_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)error;
+    const size_t newest = APP_COUNT - 1;
+    if (after < 1 && (platform.size == 0 || strcmp(platform.data, apps[newest].platform) == 0))
+    {
+        lantern_app_entry entry;
+        fill_app_entry(newest, &entry);
+        const lantern_status status = lantern_app_changes_sink_added(sink, &entry);
+        if (status != LANTERN_OK)
+            return status;
+    }
+    if (after < 2)
+        return lantern_app_changes_sink_removed(sink, "a_retired00000000000");
+    return LANTERN_OK;
+}
+
+static lantern_status library_title_changes(void* user, uint64_t after, lantern_str platform,
+    lantern_str languages, lantern_title_changes_sink* sink, lantern_error* error)
+{
+    (void)user;
+    (void)languages;
+    (void)error;
+    if (after < 1 && (platform.size == 0 || strcmp(platform.data, "android") == 0))
+    {
+        lantern_title_entry android = LANTERN_INIT(lantern_title_entry);
+        fill_android_title(&android);
+        const lantern_status status = lantern_title_changes_sink_added(sink, &android);
+        if (status != LANTERN_OK)
+            return status;
+    }
+    if (after < 2 && (platform.size == 0 || strcmp(platform.data, "switch") == 0))
+        return lantern_title_changes_sink_removed(sink, "switch", "org.example.retired");
+    return LANTERN_OK;
 }
 
 static int64_t clock_now(void* user)
@@ -990,6 +1052,9 @@ int main(int argc, char** argv)
     callbacks.media                     = library_media;
     callbacks.titles                    = library_titles;
     callbacks.sections                  = library_sections;
+    callbacks.journal_position          = library_journal_position;
+    callbacks.app_changes               = library_app_changes;
+    callbacks.title_changes             = library_title_changes;
     if (lantern_library_create(&callbacks, NULL, &library, &error) != LANTERN_OK)
         return fail_with("library", &error);
     if (export_to != NULL)

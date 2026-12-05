@@ -6,7 +6,7 @@ client library: a thin, stable C ABI over the C++23 library of
 through JNI) and any language with a C FFI. One header,
 `include/lantern/lantern.h` (C11 or later, and C++), and one library,
 `Lantern::c` (shared) or `Lantern::c_static`. It follows the
-specification's **draft 0.11** (C API version 11).
+specification's **draft 0.11** (C API version 12).
 
 **Status: draft 0.11, the C++ client whole.** The handshake, pairing with a
 device key, signed requests, invitations, the library and its cursors,
@@ -30,7 +30,7 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 (below): so far Lantern Core, the library of apps and their files, and, since
 version 10, the accounts of § 5: tokens, pairing, invitations and signed
 requests, and, since version 11, the titles (§ 7) with their images, and the
-sections (§ 6.5). Since version 9, that library can also be written as a static library.
+sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3). Since version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -344,9 +344,17 @@ the pairing, the invitations and the signed requests of § 5 (`pairing` and
 offers it with a store that administers, but the family is not claimed until its
 checks all pass (with the requests of a next slice). Since version 11 the library
 may also give `titles` (with `media` for their images) and `sections`: a callback
-set is a family offered, none is a family left out (404). The titles' changes
-(`titles/changes`) need the journal of `changes`, a next slice: until then they
-answer 410. The other families come with the next versions of the API.
+set is a family offered, none is a family left out (404). Since version 12 it may
+give the change journal too, which is the family `changes` and the titles' changes
+(`titles/changes`): `journal_position`, `app_changes` and `title_changes` are
+offered together (without them `changes` is a 404 and `titles/changes` answers 410
+to any token). The library answers by position: `journal_position` says the epoch
+(it changes when the journal starts over), the position now and the oldest one it
+still answers from (`lantern_journal_position_set`), `app_changes` and
+`title_changes` what changed after a position (`lantern_app_changes_sink_added` and
+`_removed`, `lantern_title_changes_sink_added`, `_removed` and `_more` for a part of
+them); the server seals the positions into the `since` tokens it gives. The other
+families come with the next versions of the API.
 
 ```c
 lantern_library_callbacks callbacks = LANTERN_INIT(lantern_library_callbacks);
@@ -446,8 +454,8 @@ The two functions answer `LANTERN_ABSENT` when nothing waits under that code.
 accounts of the C++ demo (mira, noor and a console's token);  ctest's `c_conformance`
 starts it and runs the specification's conformance suite against it
 (`tests/conformance/run_conformance.py`): the checks of Lantern Core must
-pass, anonymously, with accounts and with a token on a private server. Its one
-expected failure, `titles.changes`, needs the change journal of the next slice.
+pass, anonymously, with accounts and with a token on a private server. Every check
+of what it serves passes, the journal's included.
 
 ## Draft 0.5
 
@@ -787,7 +795,7 @@ the reference server.
 - What the C++ library leaves for later (DNS-SD, compression, Annex B's
   retries).
 - The server's other slices: accounts,
-  tokens, pairing and signatures with their stores; changes,
+  tokens, pairing and signatures with their stores, changes;
   homebrew and cheats; saves, requests and administration; then
   events, peers, sync and differential updates. Until they are there, `lantern_server_*` serves the library family
   alone.

@@ -95,6 +95,22 @@ struct lantern_section_sink
     lantern::Vector<lantern::Section>* out = nullptr;
 };
 
+struct lantern_journal_position_sink
+{
+    lantern::JournalPosition* out = nullptr;
+};
+
+struct lantern_app_changes_sink
+{
+    lantern::AppChanges* out = nullptr;
+    std::string_view base;
+};
+
+struct lantern_title_changes_sink
+{
+    lantern::TitleDelta* out = nullptr;
+};
+
 struct lantern_file_sink
 {
     std::optional<lantern::LibraryFile>* out = nullptr;
@@ -136,7 +152,7 @@ class CallbackFileReader final : public lantern::FileReader,
 // The library's interface is not a pure one (the families it offers default to none), and the holder is the
 // callbacks' own: as the other objects of callbacks.hpp, it is both
 // NOLINTNEXTLINE(misc-multiple-inheritance)
-struct lantern_library final : lantern::Library, CallbackHolder<lantern_library_callbacks>
+struct lantern_library final : lantern::Library, lantern::Journal, CallbackHolder<lantern_library_callbacks>
 {
     lantern_library(Resource* memory, const lantern_library_callbacks& given)
         : CallbackHolder(memory, given)
@@ -249,6 +265,59 @@ struct lantern_library final : lantern::Library, CallbackHolder<lantern_library_
         if (status != LANTERN_OK)
             return std::unexpected(
                 from_callback(status, &error, lantern::Category::storage, "the library's sections failed"));
+        return out;
+    }
+
+    // The journal is the library itself, answering through the app's callbacks
+    [[nodiscard]] lantern::Journal* journal() override
+    {
+        return callbacks().journal_position != nullptr && callbacks().app_changes != nullptr
+                && callbacks().title_changes != nullptr
+            ? this
+            : nullptr;
+    }
+
+    [[nodiscard]] lantern::Result<lantern::JournalPosition> position(
+        const lantern::Allocator& allocator) override
+    {
+        lantern::JournalPosition out(allocator);
+        lantern_journal_position_sink sink { &out };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().journal_position(callbacks().user, &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(from_callback(
+                status, &error, lantern::Category::storage, "the library's journal position failed"));
+        return out;
+    }
+
+    [[nodiscard]] lantern::Result<lantern::AppChanges> app_changes(
+        std::uint64_t after, std::string_view platform, const lantern::Allocator& allocator) override
+    {
+        lantern::AppChanges out(allocator);
+        const lantern::String given = terminated(platform, resource());
+        lantern_app_changes_sink sink { &out, base };
+        lantern_error error = fresh_error();
+        const lantern_status status
+            = callbacks().app_changes(callbacks().user, after, str(given), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(from_callback(
+                status, &error, lantern::Category::storage, "the library's app changes failed"));
+        return out;
+    }
+
+    [[nodiscard]] lantern::Result<lantern::TitleDelta> title_changes(std::uint64_t after,
+        std::string_view platform, std::string_view languages, const lantern::Allocator& allocator) override
+    {
+        lantern::TitleDelta out(allocator);
+        const lantern::String given_platform  = terminated(platform, resource());
+        const lantern::String given_languages = terminated(languages, resource());
+        lantern_title_changes_sink sink { &out };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().title_changes(
+            callbacks().user, after, str(given_platform), str(given_languages), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(from_callback(
+                status, &error, lantern::Category::storage, "the library's title changes failed"));
         return out;
     }
 };
@@ -431,6 +500,65 @@ LANTERN_API lantern_status lantern_section_sink_add(
     for (std::size_t i = 0; i < given.app_count; ++i)
         out.apps.emplace_back(text(given.apps[i]));
     sink->out->push_back(std::move(out));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_journal_position_set(
+    lantern_journal_position_sink* sink, const char* epoch, std::uint64_t position, std::uint64_t oldest)
+{
+    if (sink == nullptr || epoch == nullptr || epoch[0] == '\0')
+        return LANTERN_ERROR_USAGE;
+    sink->out->epoch.assign(epoch);
+    sink->out->position = position;
+    sink->out->oldest   = oldest;
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_app_changes_sink_added(
+    lantern_app_changes_sink* sink, const lantern_app_entry* app)
+{
+    if (sink == nullptr)
+        return LANTERN_ERROR_USAGE;
+    lantern_app_sink added { &sink->out->added, sink->base };
+    return lantern_app_sink_add(&added, app);
+}
+
+LANTERN_API lantern_status lantern_app_changes_sink_removed(lantern_app_changes_sink* sink, const char* id)
+{
+    if (sink == nullptr || id == nullptr || id[0] == '\0')
+        return LANTERN_ERROR_USAGE;
+    sink->out->removed.emplace_back(std::string_view(id));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_title_changes_sink_added(
+    lantern_title_changes_sink* sink, const lantern_title_entry* title)
+{
+    if (sink == nullptr)
+        return LANTERN_ERROR_USAGE;
+    lantern_title_sink added { &sink->out->titles };
+    return lantern_title_sink_add(&added, title);
+}
+
+LANTERN_API lantern_status lantern_title_changes_sink_removed(
+    lantern_title_changes_sink* sink, const char* platform, const char* title_id)
+{
+    if (sink == nullptr || text(platform).empty() || text(title_id).empty())
+        return LANTERN_ERROR_USAGE;
+    lantern::RemovedTitle removed(sink->out->removed.get_allocator());
+    removed.platform.assign(text(platform));
+    removed.title_id.assign(text(title_id));
+    sink->out->removed.push_back(std::move(removed));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_title_changes_sink_more(
+    lantern_title_changes_sink* sink, std::uint64_t through)
+{
+    if (sink == nullptr)
+        return LANTERN_ERROR_USAGE;
+    sink->out->more    = true;
+    sink->out->through = through;
     return LANTERN_OK;
 }
 
