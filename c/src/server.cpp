@@ -72,9 +72,8 @@ bool copy_mirrors(const char* const* from, std::size_t count, lantern::Vector<la
 }
 
 // The `chunks` of a file (§ 22.1): its index is at <base>/v1/chunks/sha256/<the file's SHA-256>
-void copy_chunks(bool has, std::uint64_t size, const std::uint8_t index_sha256[32],
-    const lantern::Digest& file, std::string_view base, const lantern::Allocator& allocator,
-    std::optional<lantern::AppChunks>& out)
+void copy_chunks(bool has, std::uint64_t size, const std::uint8_t* index_sha256, const lantern::Digest& file,
+    std::string_view base, const lantern::Allocator& allocator, std::optional<lantern::AppChunks>& out)
 {
     if (!has)
         return;
