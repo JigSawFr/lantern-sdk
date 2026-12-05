@@ -126,7 +126,7 @@ constant LANTERN_TRUST_UNVERIFIED: 2
 constant LANTERN_UNAVAILABLE: 1
 constant LANTERN_WARN: 1
 define LANTERN_C_ABI_VERSION: 1
-define LANTERN_C_API_VERSION: 11
+define LANTERN_C_API_VERSION: 12
 define LANTERN_KNOWN_SCHEMA: 1
 define LANTERN_SAVE_CHUNK_SIZE: 65536
 define LANTERN_SAVE_HEADER_SIZE: 88
@@ -190,6 +190,8 @@ function lantern_admin_users_get_items_at: const lantern_admin_user*lantern_admi
 function lantern_admin_users_get_items_count: size_t lantern_admin_users_get_items_count(const lantern_admin_users*value)
 function lantern_admin_users_get_next: lantern_str lantern_admin_users_get_next(const lantern_admin_users*value)
 function lantern_admin_users_get_total: bool lantern_admin_users_get_total(const lantern_admin_users*value, uint64_t*out)
+function lantern_app_changes_sink_added: lantern_status lantern_app_changes_sink_added(lantern_app_changes_sink*sink, const lantern_app_entry*app)
+function lantern_app_changes_sink_removed: lantern_status lantern_app_changes_sink_removed(lantern_app_changes_sink*sink, const char*id)
 function lantern_app_chunks_get_sha256: bool lantern_app_chunks_get_sha256(const lantern_app_chunks*value, uint8_t out[32])
 function lantern_app_chunks_get_size: bool lantern_app_chunks_get_size(const lantern_app_chunks*value, uint64_t*out)
 function lantern_app_chunks_get_url: lantern_str lantern_app_chunks_get_url(const lantern_app_chunks*value)
@@ -580,6 +582,7 @@ function lantern_is_platform_name: bool lantern_is_platform_name(const char*name
 function lantern_is_private_host: bool lantern_is_private_host(const char*host)
 function lantern_is_static_path: bool lantern_is_static_path(const char*path)
 function lantern_is_sync_collection: bool lantern_is_sync_collection(const char*name)
+function lantern_journal_position_set: lantern_status lantern_journal_position_set(lantern_journal_position_sink*sink, const char*epoch, uint64_t position, uint64_t oldest)
 function lantern_launch_check_free: void lantern_launch_check_free(lantern_launch_check*check)
 function lantern_launch_check_get_issue: bool lantern_launch_check_get_issue(const lantern_launch_check*check, size_t index, lantern_launch_issue*out)
 function lantern_launch_check_get_issue_count: size_t lantern_launch_check_get_issue_count(const lantern_launch_check*check)
@@ -941,6 +944,9 @@ function lantern_title_changes_get_removed_count: size_t lantern_title_changes_g
 function lantern_title_changes_get_since: lantern_str lantern_title_changes_get_since(const lantern_title_changes*value)
 function lantern_title_changes_get_titles_at: const lantern_title*lantern_title_changes_get_titles_at(const lantern_title_changes*value, size_t index)
 function lantern_title_changes_get_titles_count: size_t lantern_title_changes_get_titles_count(const lantern_title_changes*value)
+function lantern_title_changes_sink_added: lantern_status lantern_title_changes_sink_added(lantern_title_changes_sink*sink, const lantern_title_entry*title)
+function lantern_title_changes_sink_more: lantern_status lantern_title_changes_sink_more(lantern_title_changes_sink*sink, uint64_t through)
+function lantern_title_changes_sink_removed: lantern_status lantern_title_changes_sink_removed(lantern_title_changes_sink*sink, const char*platform, const char*title_id)
 function lantern_title_free: void lantern_title_free(lantern_title*value)
 function lantern_title_get_atlas: lantern_str lantern_title_get_atlas(const lantern_title*value)
 function lantern_title_get_banner: const lantern_image*lantern_title_get_banner(const lantern_title*value)
@@ -1055,6 +1061,7 @@ opaque lantern_admin_requests
 opaque lantern_admin_user
 opaque lantern_admin_users
 opaque lantern_app
+opaque lantern_app_changes_sink
 opaque lantern_app_chunks
 opaque lantern_app_include
 opaque lantern_app_list
@@ -1100,6 +1107,7 @@ opaque lantern_installed_value
 opaque lantern_invitation
 opaque lantern_invitation_sink
 opaque lantern_invitations
+opaque lantern_journal_position_sink
 opaque lantern_launch_check
 opaque lantern_library
 opaque lantern_library_event
@@ -1161,6 +1169,7 @@ opaque lantern_sync_state
 opaque lantern_sync_state_collections
 opaque lantern_title
 opaque lantern_title_changes
+opaque lantern_title_changes_sink
 opaque lantern_title_players
 opaque lantern_title_request
 opaque lantern_title_requests
@@ -1227,7 +1236,7 @@ struct lantern_invitation_create: size_t struct_size; const char*user; const cha
 struct lantern_invitation_info: size_t struct_size; const char*id; const char*code; const char*user; const char*const*scopes; size_t scope_count; int64_t expires; uint32_t devices; uint32_t used; const lantern_rating_cap_input*rating_cap; const char*note; int64_t created
 struct lantern_invitation_link: size_t struct_size; char code[33]; bool has_spki; uint8_t spki[32]
 struct lantern_launch_issue: size_t struct_size; lantern_str path; lantern_str hint; lantern_data_issue issue; bool in_group
-struct lantern_library_callbacks: size_t struct_size; void*user; lantern_status(*platforms)(void*user, lantern_platform_sink*sink, lantern_error*error); lantern_status(*apps)(void*user, const lantern_apps_filter*filter, lantern_app_sink*sink, lantern_error*error); lantern_status(*file)(void*user, lantern_str name, lantern_file_sink*sink, lantern_error*error); void(*release)(void*user); lantern_status(*titles)(void*user, lantern_str languages, lantern_title_sink*sink, lantern_error*error); lantern_status(*media)(void*user, lantern_str name, lantern_file_sink*sink, lantern_error*error); lantern_status(*sections)(void*user, lantern_str languages, lantern_section_sink*sink, lantern_error*error)
+struct lantern_library_callbacks: size_t struct_size; void*user; lantern_status(*platforms)(void*user, lantern_platform_sink*sink, lantern_error*error); lantern_status(*apps)(void*user, const lantern_apps_filter*filter, lantern_app_sink*sink, lantern_error*error); lantern_status(*file)(void*user, lantern_str name, lantern_file_sink*sink, lantern_error*error); void(*release)(void*user); lantern_status(*titles)(void*user, lantern_str languages, lantern_title_sink*sink, lantern_error*error); lantern_status(*media)(void*user, lantern_str name, lantern_file_sink*sink, lantern_error*error); lantern_status(*sections)(void*user, lantern_str languages, lantern_section_sink*sink, lantern_error*error); lantern_status(*journal_position)(void*user, lantern_journal_position_sink*sink, lantern_error*error); lantern_status(*app_changes)(void*user, uint64_t after, lantern_str platform, lantern_app_changes_sink*sink, lantern_error*error); lantern_status(*title_changes)(void*user, uint64_t after, lantern_str platform, lantern_str languages, lantern_title_changes_sink*sink, lantern_error*error)
 struct lantern_limits: size_t struct_size; size_t max_document; size_t max_depth; size_t max_string; size_t max_memory
 struct lantern_mbedtls_options: size_t struct_size; lantern_random*random; lantern_trust*trust; const char*ca_pem; uint32_t timeout_ms
 struct lantern_missing_request: size_t struct_size; const lantern_installed_app*installed; size_t installed_count; const char*const*want; size_t want_count; const char*const*formats; size_t formats_count; const char*const*satisfies; size_t satisfies_count

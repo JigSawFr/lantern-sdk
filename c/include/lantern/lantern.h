@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 11
+#define LANTERN_C_API_VERSION 12
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -2373,6 +2373,31 @@ typedef struct lantern_section_sink lantern_section_sink;
 LANTERN_API lantern_status lantern_section_sink_add(
     lantern_section_sink* sink, const lantern_section_entry* section);
 
+/* Where the library's change journal stands (§ 6.4): the epoch changes when
+ * the journal starts over (a token of another epoch is too old), positions
+ * grow with each change, and `oldest` is the oldest one it still answers from.
+ * Copied at once; `epoch` is required (USAGE otherwise). */
+typedef struct lantern_journal_position_sink lantern_journal_position_sink;
+LANTERN_API lantern_status lantern_journal_position_set(
+    lantern_journal_position_sink* sink, const char* epoch, uint64_t position, uint64_t oldest);
+/* What changed in the apps since a position (§ 6.4): the apps added and still
+ * there (as `lantern_app_sink_add` takes them), and the ids of those removed. */
+typedef struct lantern_app_changes_sink lantern_app_changes_sink;
+LANTERN_API lantern_status lantern_app_changes_sink_added(
+    lantern_app_changes_sink* sink, const lantern_app_entry* app);
+LANTERN_API lantern_status lantern_app_changes_sink_removed(lantern_app_changes_sink* sink, const char* id);
+/* What changed in the titles since a position (§ 7.3): the titles added or
+ * changed (as `lantern_title_sink_add` takes them) and those removed. With
+ * `more` the journal gives only a part: `through` is the position that part
+ * reaches, which the server seals into the `since` it gives. */
+typedef struct lantern_title_changes_sink lantern_title_changes_sink;
+LANTERN_API lantern_status lantern_title_changes_sink_added(
+    lantern_title_changes_sink* sink, const lantern_title_entry* title);
+LANTERN_API lantern_status lantern_title_changes_sink_removed(
+    lantern_title_changes_sink* sink, const char* platform, const char* title_id);
+LANTERN_API lantern_status lantern_title_changes_sink_more(
+    lantern_title_changes_sink* sink, uint64_t through);
+
 /* What a server serves. Every callback is called per request, from whichever
  * thread calls lantern_server_handle(): answer with what is there now. */
 typedef struct lantern_library_callbacks
@@ -2402,6 +2427,17 @@ typedef struct lantern_library_callbacks
      * server leaves out the apps a caller does not see and empty shelves. */
     lantern_status (*sections)(
         void* user, lantern_str languages, lantern_section_sink* sink, lantern_error* error);
+    /* Since API 12. The change journal (§ 6.4), the family `changes` and the
+     * `titles/changes` of the titles: offered when all three are set (without
+     * them, `titles/changes` answers 410 to any token). The server seals the
+     * positions into the `since` tokens it gives. */
+    lantern_status (*journal_position)(void* user, lantern_journal_position_sink* sink, lantern_error* error);
+    /* The apps' changes after position `after`; `platform` empty: every platform. */
+    lantern_status (*app_changes)(void* user, uint64_t after, lantern_str platform,
+        lantern_app_changes_sink* sink, lantern_error* error);
+    /* The titles' changes after `after`, their texts in the best of `languages`. */
+    lantern_status (*title_changes)(void* user, uint64_t after, lantern_str platform, lantern_str languages,
+        lantern_title_changes_sink* sink, lantern_error* error);
 } lantern_library_callbacks;
 typedef struct lantern_library lantern_library;
 LANTERN_API lantern_status lantern_library_create(const lantern_library_callbacks* callbacks,
