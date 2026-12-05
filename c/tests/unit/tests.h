@@ -33,6 +33,8 @@ extern const test_case catalog_tests[];
 extern const size_t catalog_test_count;
 extern const test_case cheats_server_tests[];
 extern const size_t cheats_server_test_count;
+extern const test_case requests_server_tests[];
+extern const size_t requests_server_test_count;
 extern const test_case homebrew_server_tests[];
 extern const size_t homebrew_server_test_count;
 

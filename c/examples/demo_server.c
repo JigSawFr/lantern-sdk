@@ -16,8 +16,9 @@
  * with the tokens, the pairing, the invitations and the signed requests of
  * § 5 over the library's accounts in memory (mira, who holds every scope, and
  * her console's token, bound to a key made from a fixed phrase; noor, who
- * reads the library: the same as the C++ demo's). `--private` asks for a
- * token on the library. The library is this
+ * reads the library: the same as the C++ demo's), their requests for games
+ * (§ 11) in memory and the administration API's decisions on them.
+ * `--private` asks for a token on the library. The library is this
  * file's callbacks, and the HTTP server a few lines of POSIX sockets, one
  * thread per connection, which only read the request, give it to
  * lantern_server_handle() and send what it answers. Plain HTTP on 127.0.0.1;
@@ -1541,6 +1542,11 @@ int main(int argc, char** argv)
     if (with_accounts && make_accounts(&accounts, &error) != LANTERN_OK)
         return fail_with("accounts", &error);
 
+    /* The requests for games (§ 11) need accounts: the library's own store, in memory */
+    lantern_request_store* requests = NULL;
+    if (with_accounts && lantern_request_store_create_memory(NULL, &requests, &error) != LANTERN_OK)
+        return fail_with("requests", &error);
+
     const char* const origins[]    = { DEMO_ORIGIN };
     lantern_server_options options = LANTERN_INIT(lantern_server_options);
     options.uid                    = DEMO_UID;
@@ -1552,6 +1558,7 @@ int main(int argc, char** argv)
     options.software_name          = "lantern-sdk C demo";
     options.software_version       = "0.1";
     options.accounts               = accounts;
+    options.requests               = requests;
     options.require_auth           = is_private;
     if (lantern_server_create(&options, library, random, clock, NULL, &server, &error) != LANTERN_OK)
         return fail_with("server", &error);
@@ -1581,6 +1588,7 @@ int main(int argc, char** argv)
         nanosleep(&pause, NULL);
     }
     lantern_server_free(server);
+    lantern_request_store_free(requests);
     lantern_account_store_free(accounts);
     lantern_library_free(library);
     lantern_clock_free(clock);
