@@ -1,7 +1,7 @@
 /* The server of the C API over a small fictional library, for a look and for
  * the conformance run:
  *
- *     lantern_c_demo_server [port] [--accounts] [--private]
+ *     lantern_c_demo_server [port] [--accounts] [--private] [--no-encrypted-saves]
  *     python3 spec/conformance/run.py http://127.0.0.1:PORT/ --origin https://app.example.org
  *
  * The same library written as a static library (SPEC.md § 21), as plain
@@ -17,7 +17,9 @@
  * § 5 over the library's accounts in memory (mira, who holds every scope, and
  * her console's token, bound to a key made from a fixed phrase; noor, who
  * reads the library: the same as the C++ demo's), their requests for games
- * (§ 11) in memory and the administration API's decisions on them.
+ * (§ 11) in memory and the administration API's decisions on them, and the
+ * save backups (§ 9), with the encrypted ones, in memory (`--no-encrypted-saves`
+ * keeps none encrypted: a 400, § 9.4).
  * `--private` asks for a token on the library. The library is this
  * file's callbacks, and the HTTP server a few lines of POSIX sockets, one
  * thread per connection, which only read the request, give it to
@@ -1452,6 +1454,7 @@ int main(int argc, char** argv)
     unsigned page_size    = 0;
     bool with_accounts    = false;
     bool is_private       = false;
+    bool no_encrypted     = false;
     int first             = 1;
     if (argc >= 3 && strcmp(argv[1], "--export") == 0)
     {
@@ -1486,11 +1489,18 @@ int main(int argc, char** argv)
             is_private    = true;
             continue;
         }
+        if (strcmp(argv[i], "--no-encrypted-saves") == 0)
+        {
+            with_accounts = true;
+            no_encrypted  = true;
+            continue;
+        }
         char* end        = NULL;
         const long given = strtol(argv[i], &end, 10);
         if (end == argv[i] || *end != '\0' || given < 0 || given > 65535)
         {
-            fprintf(stderr, "usage: lantern_c_demo_server [port] [--accounts] [--private]\n");
+            fprintf(stderr,
+                "usage: lantern_c_demo_server [port] [--accounts] [--private] [--no-encrypted-saves]\n");
             return 2;
         }
         port = (unsigned)given;
@@ -1547,6 +1557,11 @@ int main(int argc, char** argv)
     if (with_accounts && lantern_request_store_create_memory(NULL, &requests, &error) != LANTERN_OK)
         return fail_with("requests", &error);
 
+    /* The save backups (§ 9) need accounts too: the library's own store, in memory */
+    lantern_save_store* saves = NULL;
+    if (with_accounts && lantern_save_store_create_memory(NULL, &saves, &error) != LANTERN_OK)
+        return fail_with("saves", &error);
+
     const char* const origins[]    = { DEMO_ORIGIN };
     lantern_server_options options = LANTERN_INIT(lantern_server_options);
     options.uid                    = DEMO_UID;
@@ -1559,6 +1574,8 @@ int main(int argc, char** argv)
     options.software_version       = "0.1";
     options.accounts               = accounts;
     options.requests               = requests;
+    options.saves                  = saves;
+    options.no_encrypted_saves     = no_encrypted;
     options.require_auth           = is_private;
     if (lantern_server_create(&options, library, random, clock, NULL, &server, &error) != LANTERN_OK)
         return fail_with("server", &error);
@@ -1588,6 +1605,7 @@ int main(int argc, char** argv)
         nanosleep(&pause, NULL);
     }
     lantern_server_free(server);
+    lantern_save_store_free(saves);
     lantern_request_store_free(requests);
     lantern_account_store_free(accounts);
     lantern_library_free(library);

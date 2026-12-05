@@ -8,14 +8,16 @@ few lines of POSIX sockets. It serves Lantern Core: the handshake, the platforms
 sorts, pages and cursors, what a device is missing, and the files with their ranges; and, with accounts
 (`--accounts`, the library's store in memory: mira, noor and the demo console's token, as the C++ demo's), the tokens,
 the pairing, the invitations, the signed requests and the administration API of § 5, and the requests for games of § 11
-(the library's store in memory), which the administration API decides. The suite runs three times,
+(the library's store in memory), which the administration API decides. The suite runs four times,
 each against a demo of its own (the pairing and invitation checks leave their address rate limited for a while):
 
 - anonymously, with no account store: the library alone;
 - with the console's token and its device key (--token, --key), against the public demo with accounts: the signed
   requests, the pairing flow, the invitations, the requests for games and the administration API (--admin-writes: the
   suite makes an account of its own and deletes it, and decides the requests of every account);
-- with the same token against the private demo (`--private`), which asks for a token on the library.
+- with the same token against the private demo (`--private`), which asks for a token on the library;
+- with the same token against a demo that keeps no backup encrypted on the device (`--no-encrypted-saves`), which
+  must refuse one (L-9.4-5).
 
 This script fails when a check fails, when a check of what the server serves is not a pass, when an unexpected
 warning is raised, or when Lantern Core (and, with accounts, +admin) is not among the levels reached. The families
@@ -68,15 +70,20 @@ TITLES_MORE = ["features.titles", "features.sections", "titles.known", "titles.u
 # The checks that must pass, not be skipped, by what the demo serves: the library alone...
 LIBRARY_ONLY = cpp.LIBRARY + CORE_MORE + TITLES_MORE
 # ...and, with accounts: pairing, invitations and signatures (the C++ demo's, but for the cheats), the console's
-# token, the requests for games and the administration API, which decides them
-ACCOUNTS = LIBRARY_ONLY + cpp.PAIRING + cpp.WITH_TOKEN + cpp.REQUESTS + cpp.ADMIN
+# token, the save backups (the encrypted ones too), the requests for games and the administration API, which
+# decides them
+ACCOUNTS = LIBRARY_ONLY + cpp.PAIRING + cpp.WITH_TOKEN + cpp.SAVES + cpp.REQUESTS + cpp.ADMIN
+LEVELS = ("Lantern Core", "+homebrew", "+saves", "+cheats", "+requests", "+admin")
 # What no demo can pass yet, and why
 EXPECTED_FAILURES = {}
 # (name, the demo's flags, whether it has a token, the levels it must reach, the checks that must pass)
 RUNS = [
     ("anonymous", [], False, ("Lantern Core", "+homebrew", "+cheats"), LIBRARY_ONLY + cpp.ANONYMOUS),
-    ("accounts, with a token", ["--accounts"], True, ("Lantern Core", "+homebrew", "+cheats", "+requests", "+admin"), ACCOUNTS),
-    ("private, with a token", ["--private"], True, ("Lantern Core", "+homebrew", "+cheats", "+requests", "+admin"), ACCOUNTS + cpp.PRIVATE),
+    ("accounts, with a token", ["--accounts"], True, LEVELS + ("+encrypted_saves",),
+     ACCOUNTS + cpp.ENCRYPTED_SAVES),
+    ("private, with a token", ["--private"], True, LEVELS + ("+encrypted_saves",),
+     ACCOUNTS + cpp.ENCRYPTED_SAVES + cpp.PRIVATE),
+    ("without encrypted saves", ["--no-encrypted-saves"], True, LEVELS, ACCOUNTS + cpp.NO_ENCRYPTED),
 ]
 
 
@@ -120,6 +127,8 @@ def run_once(args, key_file, name, flags, token, levels_needed, required):
         if level not in levels.group(1):
             problems.append(f"levels reached: {levels.group(1)}")
             break
+    if token and "+encrypted_saves" not in levels_needed and "+encrypted_saves" in levels.group(1):
+        problems.append(f"levels reached: {levels.group(1)}, but this server keeps no encrypted backup")
     problems += [f"{check}: {status.get(check, 'absent')}, expected PASS" for check in required
                  if status.get(check) != "PASS"]
     problems += [f"{check}: an unexpected warning" for check, s in status.items()

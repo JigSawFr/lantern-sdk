@@ -24,6 +24,8 @@
 #include <lantern/http_signature.hpp>
 #include <lantern/pinning.hpp>
 #include <lantern/requests.hpp>
+#include <lantern/saves.hpp>
+#include <lantern/server.hpp>
 #include <lantern/static_export.hpp>
 #include <lantern/static_library.hpp>
 #include <lantern/tls.hpp>
@@ -339,6 +341,21 @@ struct lantern_request_store
     lantern::RequestStore* impl;
     void* object;
     void (*destroy)(void* object) noexcept;
+};
+
+// A save store: the app's, or the library's own in memory. `object` is the box of `impl`, freed with it.
+struct lantern_save_store
+{
+    lantern::SaveStore* impl;
+    void* object;
+    void (*destroy)(void* object) noexcept;
+};
+
+// Where a callback that gives a file puts it (server.cpp): the reader is the app's.
+struct lantern_file_sink
+{
+    std::optional<lantern::LibraryFile>* out = nullptr;
+    lantern_c::Resource* resource            = nullptr;
 };
 
 // What a pairing waiting for its user shows the app's approval page.
