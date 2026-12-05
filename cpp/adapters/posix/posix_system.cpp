@@ -178,10 +178,12 @@ UdpServerSocket::~UdpServerSocket()
 
 Result<UdpServerSocket> UdpServerSocket::open(const UdpServerOptions& options)
 {
-    const int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0)
         return fail(Category::transport, "no UDP socket");
     UdpServerSocket socket(fd);
+    // Not every system takes SOCK_CLOEXEC in socket() (macOS does not)
+    (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
     if (options.reuse)
     {
         int one = 1;
@@ -233,7 +235,7 @@ Result<UdpServerSocket> UdpServerSocket::open(const UdpServerOptions& options)
             || ::setsockopt(fd, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof loop) != 0)
             return fail(Category::transport, "a UDP socket that cannot set its multicast options");
     }
-    return socket;
+    return Result<UdpServerSocket>(std::move(socket));
 }
 
 Result<void> UdpServerSocket::send_to(
