@@ -53,7 +53,11 @@ cmake --workflow --preset dev        # configure, build, run the tests
 
 Built on its own, `c/` adds `../cpp` as a subdirectory, with its libcurl
 and mbedTLS transports when it finds them (`LANTERN_CURL`,
-`LANTERN_MBEDTLS`: `AUTO`, `ON` or `OFF`, as in `cpp/`). An app that adds
+`LANTERN_MBEDTLS`: `AUTO`, `ON` or `OFF`, as in `cpp/`), and with libzstd and
+libbrotli for the server's JSON (`LANTERN_ZSTD`, `LANTERN_BROTLI`, the same
+three values). Without them the server offers gzip, which the library writes
+itself; an installed package keeps the absolute paths of the libraries it was
+linked with. An app that adds
 `cpp/` itself first keeps its `Lantern::lantern`; `-DLANTERN_C_CPP=PACKAGE`
 takes an installed one (`find_package(Lantern)`).
 
@@ -329,7 +333,8 @@ per connection, and shows `lantern_pairing_get_fingerprint()` (or
 ## A server
 
 `lantern_server` is the C++ server core (`cpp/include/lantern/server.hpp`:
-routes, filters, cursors, ranges, validators, errors, CORS, gzip) behind your
+routes, filters, cursors, ranges, validators, errors, CORS, gzip, and zstd and
+br when libzstd and libbrotli are linked) behind your
 library, with no HTTP framework and no socket of its own: an HTTP server of
 yours (a console's, an embedded one, libmicrohttpd, a few lines of sockets)
 hands `lantern_server_handle()` each request as it parsed it, and sends what
@@ -875,9 +880,8 @@ the reference server.
 
 ## Not there yet
 
-- What the C++ library leaves for later (DNS-SD, compression, Annex B's
-  retries).
-- The server's other slices: a durable event log and a durable sync store (both are in memory), gzip of the answers; a port's `one_of` data groups.
+- What the C++ library leaves for later (DNS-SD, Annex B's retries).
+- The server's other slices: a durable event log and a durable sync store (both are in memory); the `chunks` and `mirrors` of homebrew packages; a port's `one_of` data groups.
   Until they are there, `lantern_server_*` offers the families listed above, not these.
 - The Swift and Kotlin bindings are examples, not packages: an app copies
   the pattern, or a later binding builds on it.
