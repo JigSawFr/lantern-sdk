@@ -100,6 +100,7 @@
   "sdk_origin": "Data from lantern-sdk at commit {c}.",
   "sdk_show_all": "Show all {n} lines",
   "sdk_show_less": "Show less",
+  "sdk_excerpt": "The first {shown} of {n} lines; the rest is in the file on GitHub.",
   "nav_bridge": "Bridge",
   "lost_title": "Lost in the night",
   "lost_text": "This page does not exist, or not any more.",

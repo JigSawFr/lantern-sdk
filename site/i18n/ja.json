@@ -100,6 +100,7 @@
   "sdk_origin": "lantern-sdk のデータ（コミット {c}）。",
   "sdk_show_all": "{n} 行すべてを表示",
   "sdk_show_less": "折りたたむ",
+  "sdk_excerpt": "{n} 行のうち最初の {shown} 行です。続きは GitHub のファイルにあります。",
   "nav_bridge": "ブリッジ",
   "lost_title": "夜の中で迷子に",
   "lost_text": "このページは存在しないか、なくなりました。",
