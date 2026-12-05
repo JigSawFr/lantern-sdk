@@ -146,7 +146,7 @@ class CallbackRequestStore final : public lantern::RequestStore,
     {
         if (found.empty())
             return std::nullopt;
-        return std::optional<lantern::StoredRequest>(std::move(found.front()));
+        return std::move(found.front());
     }
 
     // What a callback that failed made of it (the request becomes a 500), or nothing.
