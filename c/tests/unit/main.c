@@ -11,6 +11,7 @@ int main(int argc, char** argv)
         homebrew_test_count, discovery_test_count, v05_test_count, v07_test_count, v09_test_count,
         server_test_count, accounts_test_count, catalog_test_count, homebrew_server_test_count,
         cheats_server_test_count, requests_server_test_count, saves_server_test_count,
-        deltas_server_test_count, events_server_test_count, sync_server_test_count, static_export_test_count };
+        deltas_server_test_count, events_server_test_count, sync_server_test_count,
+        static_export_test_count };
     return test_main(argc, argv, lists, counts, sizeof(lists) / sizeof(lists[0]));
 }
