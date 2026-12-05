@@ -126,7 +126,7 @@ constant LANTERN_TRUST_UNVERIFIED: 2
 constant LANTERN_UNAVAILABLE: 1
 constant LANTERN_WARN: 1
 define LANTERN_C_ABI_VERSION: 1
-define LANTERN_C_API_VERSION: 18
+define LANTERN_C_API_VERSION: 19
 define LANTERN_KNOWN_SCHEMA: 1
 define LANTERN_SAVE_CHUNK_SIZE: 65536
 define LANTERN_SAVE_HEADER_SIZE: 88
@@ -1256,7 +1256,7 @@ struct lantern_grant_claims: size_t struct_size; int64_t exp; uint8_t sha256[32]
 struct lantern_grant_key: const char*uid; uint8_t key[32]
 struct lantern_header: lantern_str name; lantern_str value
 struct lantern_held_files_callbacks: size_t struct_size; void*user; bool(*size_of)(void*user, const uint8_t sha256[32], uint64_t*size); void(*release)(void*user)
-struct lantern_homebrew_entry: size_t struct_size; const char*id; const char*system_id; const char*platform; const char*kind; const char*name; const char*author; const char*const*genres; size_t genre_count; const char*const*tags; size_t tag_count; const char*version; uint64_t build; const char*license; const char*assets_license; const char*source; const char*language; const char*summary; const char*description; const lantern_image_entry*icon; const lantern_image_entry*screenshots; size_t screenshot_count; const char*requires_text; const lantern_requires_pair*requires_min; size_t requires_min_count; const char*const*requires_gpu; size_t requires_gpu_count; const lantern_dependency_entry*requires_homebrew; size_t requires_homebrew_count; const char*updated; const lantern_package_entry*package; const lantern_package_entry*packages; size_t package_count; const lantern_signature_entry*signature; const lantern_port_entry*port; const char*atlas; const lantern_rating_entry*ratings; size_t rating_count
+struct lantern_homebrew_entry: size_t struct_size; const char*id; const char*system_id; const char*platform; const char*kind; const char*name; const char*author; const char*const*genres; size_t genre_count; const char*const*tags; size_t tag_count; const char*version; uint64_t build; const char*license; const char*assets_license; const char*source; const char*language; const char*summary; const char*description; const lantern_image_entry*icon; const lantern_image_entry*screenshots; size_t screenshot_count; const char*requires_text; const lantern_requires_pair*requires_min; size_t requires_min_count; const char*const*requires_gpu; size_t requires_gpu_count; const lantern_dependency_entry*requires_homebrew; size_t requires_homebrew_count; const char*updated; const lantern_package_entry*package; const lantern_package_entry*packages; size_t package_count; const lantern_signature_entry*signature; const lantern_port_entry*port; const char*atlas; const lantern_rating_entry*ratings; size_t rating_count; const lantern_package_extra*package_extra; const lantern_package_extra*packages_extra
 struct lantern_homebrew_query: size_t struct_size; const char*platform; const char*q; const char*kind; const char*genre; uint32_t page_size; const char*cursor
 struct lantern_homebrew_updates_request: size_t struct_size; const lantern_installed_homebrew*installed; size_t installed_count
 struct lantern_image_entry: size_t struct_size; const char*url; bool has_width; uint64_t width; bool has_height; uint64_t height; bool has_sha256; uint8_t sha256[32]; bool has_external; bool external
@@ -1275,6 +1275,7 @@ struct lantern_manifest_item: const char*path; uint64_t size; uint8_t sha256[32]
 struct lantern_mbedtls_options: size_t struct_size; lantern_random*random; lantern_trust*trust; const char*ca_pem; uint32_t timeout_ms
 struct lantern_missing_request: size_t struct_size; const lantern_installed_app*installed; size_t installed_count; const char*const*want; size_t want_count; const char*const*formats; size_t formats_count; const char*const*satisfies; size_t satisfies_count
 struct lantern_package_entry: size_t struct_size; const char*format; const char*file_name; uint64_t size; uint8_t sha256[32]; bool has_manifest_sha256; uint8_t manifest_sha256[32]; const char*path; const lantern_manifest_item*manifest; size_t manifest_count; const char*const*arch; size_t arch_count; const lantern_signature_entry*signature; bool has_signer_sha256; uint8_t signer_sha256[32]; bool has_installed_size; uint64_t installed_size
+struct lantern_package_extra: const char*const*mirrors; size_t mirror_count; bool has_chunks; uint64_t chunks_size; uint8_t chunks_sha256[32]
 struct lantern_package_signature: size_t struct_size; bool is_signed; uint8_t public_key[32]
 struct lantern_page_query: size_t struct_size; uint32_t page_size; const char*cursor
 struct lantern_pairing_info: size_t struct_size; const char*poll; const char*id; const char*code; const char*device; const char*const*scopes; size_t scope_count; bool has_key; uint8_t key[32]; int64_t created; int64_t expires; uint32_t interval; lantern_pairing_state state; const char*user; const char*const*granted; size_t granted_count; const char*token; bool has_token_lifetime; int64_t token_lifetime; bool has_polled; int64_t polled

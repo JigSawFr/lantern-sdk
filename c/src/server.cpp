@@ -130,7 +130,7 @@ bool copy_signature(
 }
 
 // A package of a homebrew, or nothing when § 8.2 refuses what it is given
-bool copy_package(const lantern_package_entry* from, std::string_view base,
+bool copy_package(const lantern_package_entry* from, const lantern_package_extra* extra, std::string_view base,
     const lantern::Allocator& allocator, lantern::Package& out)
 {
     const lantern_package_entry given = copy_struct(from);
@@ -180,6 +180,13 @@ bool copy_package(const lantern_package_entry* from, std::string_view base,
         out.signer_sha256 = digest_of(given.signer_sha256);
     if (given.has_installed_size)
         out.installed_size = given.installed_size;
+    if (extra != nullptr)
+    {
+        if (!copy_mirrors(extra->mirrors, extra->mirror_count, out.mirrors))
+            return false;
+        copy_chunks(extra->has_chunks, extra->chunks_size, extra->chunks_sha256, out.sha256, base, allocator,
+            out.chunks);
+    }
     return true;
 }
 
@@ -908,12 +915,13 @@ LANTERN_API lantern_status lantern_homebrew_sink_add(
         out.requires_ = std::move(needs);
     }
     out.updated.assign(text(given.updated));
-    if (!copy_package(given.package, sink->base, allocator, out.package))
+    if (!copy_package(given.package, given.package_extra, sink->base, allocator, out.package))
         return LANTERN_ERROR_USAGE;
     for (std::size_t i = 0; i < given.package_count; ++i)
     {
         lantern::Package other(allocator);
-        if (!copy_package(&given.packages[i], sink->base, allocator, other))
+        if (!copy_package(&given.packages[i], given.packages_extra != nullptr ? &given.packages_extra[i] : nullptr,
+                sink->base, allocator, other))
             return LANTERN_ERROR_USAGE;
         out.packages.push_back(std::move(other));
     }

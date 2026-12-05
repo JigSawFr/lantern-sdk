@@ -332,7 +332,7 @@ static lantern_status index_read(
     void* user, uint64_t offset, uint8_t* out, size_t size, size_t* read, lantern_error* error)
 {
     (void)error;
-    const lantern_str index = lantern_string_view(((const demo_package*)user)->index);
+    const lantern_str index = lantern_string_view((const lantern_string*)user);
     *read                   = 0;
     if (offset < index.size)
     {
@@ -341,6 +341,8 @@ static lantern_status index_read(
     }
     return LANTERN_OK;
 }
+
+static lantern_status homebrew_index(const uint8_t sha256[32], lantern_file_sink* sink);
 
 /* The index of the file whose SHA-256 is `sha256`: nothing for a file without one */
 static lantern_status library_chunk_index(
@@ -357,11 +359,11 @@ static lantern_status library_chunk_index(
         memcpy(info.sha256, packages[i].index_sha256, sizeof(info.sha256));
         info.content_type                    = "application/json";
         lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
-        reader.user                          = &packages[i];
+        reader.user                          = packages[i].index;
         reader.read                          = index_read;
         return lantern_file_sink_set(sink, &info, &reader);
     }
-    return LANTERN_OK;
+    return homebrew_index(sha256, sink);
 }
 
 /* ------------------------------------------- Homebrew */
@@ -384,19 +386,28 @@ typedef struct demo_brew
     uint8_t bytes[512];
     uint8_t sha256[32];
     char file_name[40];
+    /* Its chunk index (§ 22.1), when it has one, and a mirror of its bytes (§ 19.2) */
+    lantern_string* index;
+    uint8_t index_sha256[32];
+    char mirror[128];
+    const char* mirrors[1];
 } demo_brew;
 
 static demo_brew brews[] = {
     { "org.example.mothclock", "switch", "game", "Moth Clock", "Oren", "0.4.0", 400, "nro",
-        "/switch/org.example.mothclock/org.example.mothclock.nro", 400, true, { 0 }, { 0 }, "" },
+        "/switch/org.example.mothclock/org.example.mothclock.nro", 400, true, { 0 }, { 0 }, "", NULL, { 0 }, "", { NULL } },
     { "org.example.glowmeter", "switch", "overlay", "Glow Meter", "Oren", "1.0.0", 100, "ovl",
-        "/switch/.overlays/glowmeter.ovl", 256, false, { 0 }, { 0 }, "" },
+        "/switch/.overlays/glowmeter.ovl", 256, false, { 0 }, { 0 }, "", NULL, { 0 }, "", { NULL } },
     { "org.example.tidewalk-port", "switch", "port", "Tidewalk Port", "Oren", "0.3.0", 300, "nro",
-        "/switch/org.example.tidewalk-port/tidewalk.nro", 500, false, { 0 }, { 0 }, "" },
+        "/switch/org.example.tidewalk-port/tidewalk.nro", 500, false, { 0 }, { 0 }, "", NULL, { 0 }, "", { NULL } },
 };
 #define BREW_COUNT (sizeof(brews) / sizeof(brews[0]))
 
-static bool make_brews(void)
+static lantern_status brew_read(
+    void* user, uint64_t offset, uint8_t* out, size_t size, size_t* read, lantern_error* error);
+
+/* The first has a chunk index and the third a mirror, the one the apps have (`mirror_port` 0: none) */
+static bool make_brews(unsigned mirror_port)
 {
     for (size_t i = 0; i < BREW_COUNT; ++i)
     {
@@ -407,6 +418,26 @@ static bool make_brews(void)
         char hex[65];
         hex_of(brew->sha256, hex);
         snprintf(brew->file_name, sizeof(brew->file_name), "h_%.24s", hex);
+        if (i == 0)
+        {
+            lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
+            reader.user                          = (void*)(uintptr_t)i;
+            reader.read                          = brew_read;
+            lantern_error error;
+            lantern_error_init(&error);
+            if (lantern_chunk_index_cut(&reader, brew->size, 0, NULL, &brew->index, &error) != LANTERN_OK)
+                return false;
+            const lantern_str index = lantern_string_view(brew->index);
+            lantern_sha256((const uint8_t*)index.data, index.size, brew->index_sha256);
+        }
+        if (i == 2 && mirror_port != 0)
+        {
+            char url[sizeof(brew->mirror)];
+            snprintf(url, sizeof(url), "http://127.0.0.1:%u%s/v1/files/%s", mirror_port, DEMO_BASE,
+                brew->file_name);
+            memcpy(brew->mirror, url, sizeof(url));
+            brew->mirrors[0] = brew->mirror;
+        }
     }
     return true;
 }
@@ -426,6 +457,24 @@ static lantern_status brew_read(
         take = (size_t)(brew->size - offset);
     memcpy(out, brew->bytes + offset, take);
     *read = take;
+    return LANTERN_OK;
+}
+
+static lantern_status homebrew_index(const uint8_t sha256[32], lantern_file_sink* sink)
+{
+    for (size_t i = 0; i < BREW_COUNT; ++i)
+    {
+        if (brews[i].index == NULL || memcmp(brews[i].sha256, sha256, 32) != 0)
+            continue;
+        lantern_file_info info = LANTERN_INIT(lantern_file_info);
+        info.size              = lantern_string_view(brews[i].index).size;
+        memcpy(info.sha256, brews[i].index_sha256, sizeof(info.sha256));
+        info.content_type                    = "application/json";
+        lantern_file_reader_callbacks reader = LANTERN_INIT(lantern_file_reader_callbacks);
+        reader.user                          = brews[i].index;
+        reader.read                          = index_read;
+        return lantern_file_sink_set(sink, &info, &reader);
+    }
     return LANTERN_OK;
 }
 
@@ -534,7 +583,15 @@ static lantern_status library_homebrew(
                 return LANTERN_ERROR_STORAGE;
             file.signature = &signature;
         }
+        lantern_package_extra extra = { brew->mirrors[0] != NULL ? brew->mirrors : NULL,
+            brew->mirrors[0] != NULL ? 1 : 0, brew->index != NULL, 0, { 0 } };
+        if (brew->index != NULL)
+        {
+            extra.chunks_size = lantern_string_view(brew->index).size;
+            memcpy(extra.chunks_sha256, brew->index_sha256, sizeof(extra.chunks_sha256));
+        }
         lantern_homebrew_entry entry = LANTERN_INIT(lantern_homebrew_entry);
+        entry.package_extra          = &extra;
         entry.id                     = brew->id;
         entry.platform               = brew->platform;
         entry.kind                   = brew->kind;
@@ -1750,7 +1807,7 @@ int main(int argc, char** argv)
     }
     static const char grant_phrase[] = "The demo shelf's fictional grant key";
     lantern_sha256((const uint8_t*)grant_phrase, sizeof(grant_phrase) - 1, grant_seed);
-    if (!make_packages() || !make_indexes(mirror_port) || !make_brews() || !make_cheats())
+    if (!make_packages() || !make_indexes(mirror_port) || !make_brews(mirror_port) || !make_cheats())
     {
         fprintf(stderr, "demo server: out of memory\n");
         return 1;
