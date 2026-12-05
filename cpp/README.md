@@ -142,6 +142,19 @@ for peers and the sync: see
   group is joined; an instance whose answer came without its port or TXT is
   asked for them once, and a server's advertisement is held to the rules of
   its datagram reply. IPv4 only.
+- **The server's announcement** (§ 4.1, L-4.1-1 to L-4.1-4, `lantern/announce.hpp`):
+  `DiscoveryResponder` answers the datagram (a request of schema 1 only, from
+  a local address only, five answers a second at most for an address, the
+  uid, name, port, base and versions of the handshake), and `DnssdResponder`
+  advertises `_lantern._tcp` (`for_server()`: `uid`, `path`, `v`) or, for a
+  console that shares its files, `_lantern-peer._tcp` (`for_peer()`: `servers`,
+  `path`, `v`, `tls`). It probes for the instance's name and takes `Name (2)`
+  when another holds it, announces twice, answers a question on the group, one
+  that wants a unicast answer and a one-shot question (RFC 6762 § 6.7), and
+  says goodbye. Both work over the `UdpSocket` the app gives, one datagram at
+  a time (`serve_once()`, called from the app's loop or thread); the POSIX
+  adapter's `UdpServerSocket` binds the port and, for mDNS, joins the group on
+  each of the device's addresses (`local_ipv4_addresses()`). IPv4 only.
 - **Deprecation** (§ 3.4): each `Deprecation` and `Sunset` a server sends
   goes to the app's `DeprecationLog`.
 - **Downloads that are checked**: `Range` and `If-Range` to resume, the
@@ -1048,8 +1061,13 @@ if (done)
 
 ## Not there yet
 
-- **DNS-SD over IPv6** (`ff02::fb`), and an answer that wants the multicast
-  group joined: the question is one-shot, over IPv4.
+- **DNS-SD over IPv6** (`ff02::fb`), on the client's side and on the
+  server's: the announcement and the browse are IPv4 only. The browse sends a
+  one-shot question and joins no group. The announcement does not settle two
+  hosts that probe for one name at once (RFC 6762 § 8.2), watch for a conflict
+  once announced (§ 9), keep the answers a querier knows (§ 7.1) or answer an
+  AAAA question with an NSEC record. The multicast join of `UdpServerSocket`
+  has been run on loopback only, never on a LAN.
 - **Compression** (§ 2.1) on the client: it asks for `gzip` on its JSON
   calls (never on a file or a stream) and reads it with `gunzip()`
   (`lantern/inflate.hpp`, no dependency, the limits of § 13 applying once
@@ -1070,7 +1088,7 @@ if (done)
 | `src/` | The library; `src/generated/` from `tools/gen_types.py` and `tools/gen_unicode.py` |
 | `adapters/curl/`, `adapters/mbedtls/` | The TLS transports, `Lantern::curl` and `Lantern::mbedtls` |
 | `adapters/http1/` | HTTP/1.1 over a byte stream, and POSIX TCP, for the mbedTLS and loopback adapters |
-| `adapters/posix/` | The loopback HTTP adapter, `/dev/urandom`, a UDP socket, the demo's HTTP listener (`server_posix.hpp`) and a folder as a static library's sink (`posix_static.hpp`), tests and examples only |
+| `adapters/posix/` | The loopback HTTP adapter, `/dev/urandom`, a UDP socket that listens and joins the mDNS group (`UdpServerSocket`), the demo's HTTP listener (`server_posix.hpp`) and a folder as a static library's sink (`posix_static.hpp`), tests and examples only |
 | `third_party/` | Monocypher and doctest, as published (`THIRD_PARTY_NOTICES.md`) |
 | `tests/unit/`, `tests/integration/` | doctest; the integration tests start `spec/server`, its peer and a static export, over HTTPS too for the adapters, and every scenario of `python/tools/hostile_server.py` |
 | `tests/fuzz/` | libFuzzer targets and their seed corpus |

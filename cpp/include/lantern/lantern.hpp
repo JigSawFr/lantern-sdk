@@ -3,6 +3,7 @@
 #pragma once
 
 #include <lantern/accounts.hpp>
+#include <lantern/announce.hpp>
 #include <lantern/canonical.hpp>
 #include <lantern/caseless.hpp>
 #include <lantern/chunks.hpp>

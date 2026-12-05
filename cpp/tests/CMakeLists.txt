@@ -33,6 +33,7 @@ endif ()
 if (LANTERN_BUILD_TESTS)
     add_executable(lantern_unit_tests
         unit/main.cpp
+        unit/announce_tests.cpp
         unit/caseless_tests.cpp
         unit/client_tests.cpp
         unit/coding_tests.cpp
@@ -91,7 +92,8 @@ if (LANTERN_BUILD_TESTS)
     # server (python3 spec/conformance/run.py)
     find_package(Threads)
     if (TARGET lantern_posix_server AND Threads_FOUND)
-        add_executable(lantern_server_tests integration/main.cpp integration/server_tests.cpp integration/blobs_tests.cpp)
+        add_executable(lantern_server_tests integration/main.cpp integration/server_tests.cpp integration/blobs_tests.cpp
+            integration/announce_tests.cpp)
         target_include_directories(lantern_server_tests PRIVATE ${PROJECT_SOURCE_DIR}/examples)
         target_link_libraries(lantern_server_tests PRIVATE Lantern::lantern Lantern::posix_http Lantern::posix_server
             lantern_doctest Threads::Threads)
