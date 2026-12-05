@@ -18,9 +18,9 @@ each against a demo of its own (the pairing and invitation checks leave their ad
 
 This script fails when a check fails, when a check of what the server serves is not a pass, when an unexpected
 warning is raised, or when Lantern Core (and, with accounts, +admin) is not among the levels reached. The families
-a later slice adds to the C server (SPEC.md § 17: titles, homebrew, saves... in c/README.md) are not offered, and the
+a later slice adds to the C server (SPEC.md § 17: saves, cheats... in c/README.md) are not offered, and the
 suite says so. Every check of what the server serves must pass, the change journal's (`changes`, `titles.changes`)
-included.
+and the homebrew's included.
 
 The checks that must pass are the C++ demo's for the library (cpp/tests/integration/run_conformance.py, which this
 script reads) and those of the apps' listing and of what is missing that this server also answers.
@@ -61,9 +61,9 @@ def reference():
 
 
 cpp = reference()
-# The titles (§ 7) the C demo serves, and the change journal (§ 6.4, § 7.3)
+# The titles (§ 7) the C demo serves, the change journal (§ 6.4, § 7.3) and the homebrew (§ 8)
 TITLES_MORE = ["features.titles", "features.sections", "titles.known", "titles.unknown", "titles.bulk", "titles.bulk-limit", "titles.images",
-               "titles.bad-token", "features.changes", "changes.token", "changes.bad-token", "titles.changes"]
+               "titles.bad-token", "features.changes", "changes.token", "changes.bad-token", "titles.changes"] + cpp.HOMEBREW
 # The checks that must pass, not be skipped, by what the demo serves: the library alone...
 LIBRARY_ONLY = cpp.LIBRARY + CORE_MORE + TITLES_MORE
 # ...and, with accounts: pairing, invitations and signatures (the C++ demo's, but for the cheats), the console's
@@ -78,9 +78,9 @@ ACCOUNTS = LIBRARY_ONLY + [c for c in cpp.PAIRING if c != "features.admin"] + [c
 EXPECTED_FAILURES = {}
 # (name, the demo's flags, whether it has a token, the levels it must reach, the checks that must pass)
 RUNS = [
-    ("anonymous", [], False, ("Lantern Core",), LIBRARY_ONLY),
-    ("accounts, with a token", ["--accounts"], True, ("Lantern Core",), ACCOUNTS),
-    ("private, with a token", ["--private"], True, ("Lantern Core",), ACCOUNTS + cpp.PRIVATE),
+    ("anonymous", [], False, ("Lantern Core", "+homebrew"), LIBRARY_ONLY),
+    ("accounts, with a token", ["--accounts"], True, ("Lantern Core", "+homebrew"), ACCOUNTS),
+    ("private, with a token", ["--private"], True, ("Lantern Core", "+homebrew"), ACCOUNTS + cpp.PRIVATE),
 ]
 
 

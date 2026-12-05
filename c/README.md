@@ -30,7 +30,7 @@ nothing in the C API (still version 7): `lantern_transport_create_curl()` and
 (below): so far Lantern Core, the library of apps and their files, and, since
 version 10, the accounts of § 5: tokens, pairing, invitations and signed
 requests, and, since version 11, the titles (§ 7) with their images, and the
-sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3). Since version 9, that library can also be written as a static library.
+sections (§ 6.5), and, since version 12, the change journal (§ 6.4, § 7.3), and, since version 13, the homebrew (§ 8). Since version 9, that library can also be written as a static library.
 
 ## Building
 
@@ -353,8 +353,17 @@ to any token). The library answers by position: `journal_position` says the epoc
 still answers from (`lantern_journal_position_set`), `app_changes` and
 `title_changes` what changed after a position (`lantern_app_changes_sink_added` and
 `_removed`, `lantern_title_changes_sink_added`, `_removed` and `_more` for a part of
-them); the server seals the positions into the `since` tokens it gives. The other
-families come with the next versions of the API.
+them); the server seals the positions into the `since` tokens it gives. Since
+version 13 it may give homebrew (§ 8, the family `homebrew`) with a `homebrew`
+callback: every entry, put with `lantern_homebrew_sink_add` as a `lantern_homebrew_entry`
+(its packages as `lantern_package_entry`: the file's name under `<base>/v1/files/`, its
+size and SHA-256, the manifest of an archive or the `path` of a single file, the
+architectures, the signature; its requirements, its port's data, its ratings). The
+package files are served by the library's `file` callback like an app's; the server
+names them under its own base, works out `manifest_sha256` when it is not given (a
+single file's manifest is itself), reads a kind left out as `app`, and narrows the
+entries by platform, kind, genre and name itself. The other families come with the
+next versions of the API.
 
 ```c
 lantern_library_callbacks callbacks = LANTERN_INIT(lantern_library_callbacks);
@@ -794,10 +803,9 @@ the reference server.
 
 - What the C++ library leaves for later (DNS-SD, compression, Annex B's
   retries).
-- The server's other slices: accounts,
-  tokens, pairing and signatures with their stores, changes;
-  homebrew and cheats; saves, requests and administration; then
-  events, peers, sync and differential updates. Until they are there, `lantern_server_*` serves the library family
+- The server's other slices: cheats; saves, requests and administration; then
+  events, peers, sync and differential updates; a port's `one_of` data groups,
+  the `chunks` and `mirrors` of a package, and the library's observer. Until they are there, `lantern_server_*` serves the library family
   alone.
 - The Swift and Kotlin bindings are examples, not packages: an app copies
   the pattern, or a later binding builds on it.

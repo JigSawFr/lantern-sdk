@@ -14,6 +14,7 @@
 #include <utility>
 
 #include <lantern/accounts.hpp>
+#include <lantern/homebrew.hpp>
 #include <lantern/server.hpp>
 
 using namespace lantern_c;
@@ -71,6 +72,141 @@ bool copy_image(const lantern_image_entry* from, const lantern::Allocator& alloc
     return true;
 }
 
+
+// A list of texts, each copied; false when the array is missing
+bool copy_texts(const char* const* from, std::size_t count, lantern::Vector<lantern::String>& out)
+{
+    if (count > 0 && from == nullptr)
+        return false;
+    for (std::size_t i = 0; i < count; ++i)
+        out.emplace_back(text(from[i]));
+    return true;
+}
+
+bool copy_signature(
+    const lantern_signature_entry* from, const lantern::Allocator& allocator, lantern::Signature& out)
+{
+    const lantern_signature_entry& given = *from;
+    if (text(given.public_key).empty() || text(given.value).empty())
+        return false;
+    (void)allocator;
+    out.alg.assign(text(given.alg).empty() ? std::string_view("ed25519") : text(given.alg));
+    out.public_key.assign(text(given.public_key));
+    out.value.assign(text(given.value));
+    return true;
+}
+
+// A package of a homebrew, or nothing when § 8.2 refuses what it is given
+bool copy_package(const lantern_package_entry* from, std::string_view base, const lantern::Allocator& allocator,
+    lantern::Package& out)
+{
+    const lantern_package_entry given = copy_struct(from);
+    if (!is_file_name(text(given.file_name)) || text(given.format).empty()
+        || (given.manifest_count > 0 && given.manifest == nullptr))
+        return false;
+    out.format.assign(text(given.format));
+    out.file.assign(base);
+    out.file.append("/v1/files/");
+    out.file.append(text(given.file_name));
+    out.size   = given.size;
+    out.sha256 = digest_of(given.sha256);
+    out.path.assign(text(given.path));
+    for (std::size_t i = 0; i < given.manifest_count; ++i)
+    {
+        const lantern_manifest_item& item = given.manifest[i];
+        if (text(item.path).empty())
+            return false;
+        out.manifest.emplace_back();
+        out.manifest.back().path.assign(text(item.path));
+        out.manifest.back().size   = item.size;
+        out.manifest.back().sha256 = digest_of(item.sha256);
+    }
+    if (!copy_texts(given.arch, given.arch_count, out.arch))
+        return false;
+    if (given.has_manifest_sha256)
+        out.manifest_sha256 = digest_of(given.manifest_sha256);
+    else if (!out.manifest.empty())
+        out.manifest_sha256 = lantern::manifest_digest(out.manifest);
+    else if (!out.path.empty())
+    {
+        // A single file: its manifest is itself (§ 8.2)
+        lantern::ManifestEntry single(allocator);
+        single.path   = out.path;
+        single.size   = out.size;
+        single.sha256 = out.sha256;
+        out.manifest_sha256 = lantern::manifest_digest(std::span(&single, 1));
+    }
+    if (given.signature != nullptr)
+    {
+        lantern::Signature signature(allocator);
+        if (!copy_signature(given.signature, allocator, signature))
+            return false;
+        out.signature = std::move(signature);
+    }
+    if (given.has_signer_sha256)
+        out.signer_sha256 = digest_of(given.signer_sha256);
+    if (given.has_installed_size)
+        out.installed_size = given.installed_size;
+    return true;
+}
+
+bool copy_port(const lantern_port_entry* from, const lantern::Allocator& allocator, lantern::Port& out)
+{
+    const lantern_port_entry& given = *from;
+    if ((given.store_count > 0 && given.stores == nullptr)
+        || (given.requires_data_count > 0 && given.requires_data == nullptr))
+        return false;
+    out.original.name.assign(text(given.original_name));
+    if (given.has_original_year)
+        out.original.year = given.original_year;
+    out.original.developer.assign(text(given.original_developer));
+    for (std::size_t i = 0; i < given.store_count; ++i)
+    {
+        out.original.stores.emplace_back();
+        out.original.stores.back().store.assign(text(given.stores[i].store));
+        out.original.stores.back().id.assign(text(given.stores[i].id));
+        out.original.stores.back().url.assign(text(given.stores[i].url));
+    }
+    if (!text(given.original_title_id).empty())
+    {
+        lantern::PortOriginalTitle title(allocator);
+        title.platform.assign(text(given.original_title_platform));
+        title.title_id.assign(text(given.original_title_id));
+        out.original.title = std::move(title);
+    }
+    out.engine.name.assign(text(given.engine_name));
+    out.engine.version.assign(text(given.engine_version));
+    out.engine.source.assign(text(given.engine_source));
+    out.engine.license.assign(text(given.engine_license));
+    out.data_root.assign(text(given.data_root));
+    out.assets.assign(text(given.assets));
+    for (std::size_t i = 0; i < given.requires_data_count; ++i)
+    {
+        const lantern_required_data_entry& data = given.requires_data[i];
+        if (data.accept_count > 0 && data.accept == nullptr)
+            return false;
+        lantern::RequiredData need(allocator);
+        need.path.assign(text(data.path));
+        if (data.has_size)
+            need.size = data.size;
+        for (std::size_t j = 0; j < data.accept_count; ++j)
+        {
+            lantern::AcceptedVersion accepted(allocator);
+            if (data.accept[j].has_sha256)
+                accepted.sha256 = digest_of(data.accept[j].sha256);
+            accepted.sha1.assign(text(data.accept[j].sha1));
+            accepted.md5.assign(text(data.accept[j].md5));
+            accepted.label.assign(text(data.accept[j].label));
+            need.accept.push_back(std::move(accepted));
+        }
+        need.hint.assign(text(data.hint));
+        if (data.has_optional)
+            need.optional = data.optional;
+        out.requires_data.push_back(std::move(need));
+    }
+    return true;
+}
+
 } // namespace
 
 // What a library's callbacks put into: each copies at once.
@@ -93,6 +229,12 @@ struct lantern_title_sink
 struct lantern_section_sink
 {
     lantern::Vector<lantern::Section>* out = nullptr;
+};
+
+struct lantern_homebrew_sink
+{
+    lantern::Vector<lantern::Homebrew>* out = nullptr;
+    std::string_view base;
 };
 
 struct lantern_journal_position_sink
@@ -265,6 +407,24 @@ struct lantern_library final : lantern::Library, lantern::Journal, CallbackHolde
         if (status != LANTERN_OK)
             return std::unexpected(
                 from_callback(status, &error, lantern::Category::storage, "the library's sections failed"));
+        return out;
+    }
+
+    [[nodiscard]] bool offers_homebrew() override { return callbacks().homebrew != nullptr; }
+
+    [[nodiscard]] lantern::Result<lantern::Vector<lantern::Homebrew>> homebrew(
+        std::string_view languages, const lantern::Allocator& allocator) override
+    {
+        lantern::Vector<lantern::Homebrew> out(allocator);
+        if (callbacks().homebrew == nullptr)
+            return out;
+        const lantern::String given = terminated(languages, resource());
+        lantern_homebrew_sink sink { &out, base };
+        lantern_error error         = fresh_error();
+        const lantern_status status = callbacks().homebrew(callbacks().user, str(given), &sink, &error);
+        if (status != LANTERN_OK)
+            return std::unexpected(
+                from_callback(status, &error, lantern::Category::storage, "the library's homebrew failed"));
         return out;
     }
 
@@ -482,6 +642,116 @@ LANTERN_API lantern_status lantern_title_sink_add(lantern_title_sink* sink, cons
         out.video      = std::move(video);
     }
     out.atlas.assign(text(given.atlas));
+    sink->out->push_back(std::move(out));
+    return LANTERN_OK;
+}
+
+LANTERN_API lantern_status lantern_homebrew_sink_add(
+    lantern_homebrew_sink* sink, const lantern_homebrew_entry* entry)
+{
+    if (sink == nullptr || entry == nullptr)
+        return LANTERN_ERROR_USAGE;
+    const lantern_homebrew_entry given = copy_struct(entry);
+    if (text(given.id).empty() || text(given.platform).empty() || text(given.name).empty()
+        || text(given.version).empty() || text(given.updated).empty() || given.package == nullptr
+        || (given.package_count > 0 && given.packages == nullptr)
+        || (given.screenshot_count > 0 && given.screenshots == nullptr)
+        || (given.rating_count > 0 && given.ratings == nullptr)
+        || (given.requires_min_count > 0 && given.requires_min == nullptr)
+        || (given.requires_homebrew_count > 0 && given.requires_homebrew == nullptr))
+        return LANTERN_ERROR_USAGE;
+    const lantern::Allocator allocator = sink->out->get_allocator();
+    lantern::Homebrew out(allocator);
+    out.id.assign(text(given.id));
+    out.system_id.assign(text(given.system_id));
+    out.platform.assign(text(given.platform));
+    out.kind.assign(text(given.kind).empty() ? std::string_view("app") : text(given.kind));
+    out.name.assign(text(given.name));
+    out.author.assign(text(given.author));
+    if (!copy_texts(given.genres, given.genre_count, out.genres) || !copy_texts(given.tags, given.tag_count, out.tags))
+        return LANTERN_ERROR_USAGE;
+    out.version.assign(text(given.version));
+    out.build = given.build;
+    out.license.assign(text(given.license));
+    out.assets_license.assign(text(given.assets_license));
+    out.source.assign(text(given.source));
+    out.language.assign(text(given.language));
+    out.summary.assign(text(given.summary));
+    out.description.assign(text(given.description));
+    if (given.icon != nullptr)
+    {
+        lantern::Image icon(allocator);
+        if (!copy_image(given.icon, allocator, icon))
+            return LANTERN_ERROR_USAGE;
+        out.icon = std::move(icon);
+    }
+    for (std::size_t i = 0; i < given.screenshot_count; ++i)
+    {
+        lantern::Image shot(allocator);
+        if (!copy_image(&given.screenshots[i], allocator, shot))
+            return LANTERN_ERROR_USAGE;
+        out.screenshots.push_back(std::move(shot));
+    }
+    if (!text(given.requires_text).empty() || given.requires_min_count > 0 || given.requires_gpu_count > 0
+        || given.requires_homebrew_count > 0)
+    {
+        lantern::Requires needs(allocator);
+        needs.text.assign(text(given.requires_text));
+        if (given.requires_min_count > 0)
+        {
+            lantern::RequiresMin minimum(allocator);
+            for (std::size_t i = 0; i < given.requires_min_count; ++i)
+            {
+                if (text(given.requires_min[i].key).empty())
+                    return LANTERN_ERROR_USAGE;
+                minimum.members.emplace_back(lantern::String(text(given.requires_min[i].key), allocator),
+                    lantern::String(text(given.requires_min[i].value), allocator));
+            }
+            needs.min = std::move(minimum);
+        }
+        if (!copy_texts(given.requires_gpu, given.requires_gpu_count, needs.gpu))
+            return LANTERN_ERROR_USAGE;
+        for (std::size_t i = 0; i < given.requires_homebrew_count; ++i)
+        {
+            if (text(given.requires_homebrew[i].id).empty())
+                return LANTERN_ERROR_USAGE;
+            needs.homebrew.emplace_back();
+            needs.homebrew.back().id.assign(text(given.requires_homebrew[i].id));
+            needs.homebrew.back().min_build = given.requires_homebrew[i].min_build;
+        }
+        out.requires_ = std::move(needs);
+    }
+    out.updated.assign(text(given.updated));
+    if (!copy_package(given.package, sink->base, allocator, out.package))
+        return LANTERN_ERROR_USAGE;
+    for (std::size_t i = 0; i < given.package_count; ++i)
+    {
+        lantern::Package other(allocator);
+        if (!copy_package(&given.packages[i], sink->base, allocator, other))
+            return LANTERN_ERROR_USAGE;
+        out.packages.push_back(std::move(other));
+    }
+    if (given.signature != nullptr)
+    {
+        lantern::Signature signature(allocator);
+        if (!copy_signature(given.signature, allocator, signature))
+            return LANTERN_ERROR_USAGE;
+        out.signature = std::move(signature);
+    }
+    if (given.port != nullptr)
+    {
+        lantern::Port port(allocator);
+        if (!copy_port(given.port, allocator, port))
+            return LANTERN_ERROR_USAGE;
+        out.port = std::move(port);
+    }
+    out.atlas.assign(text(given.atlas));
+    for (std::size_t i = 0; i < given.rating_count; ++i)
+    {
+        out.ratings.emplace_back();
+        out.ratings.back().system.assign(text(given.ratings[i].system));
+        out.ratings.back().rating.assign(text(given.ratings[i].rating));
+    }
     sink->out->push_back(std::move(out));
     return LANTERN_OK;
 }
