@@ -100,4 +100,14 @@ internal object Native {
         pageSize: Int, cursor: String?,
     ): Array<String>?
     external fun clientFree(handle: Long)
+    external fun serverCreate(
+        uid: String, name: String, base: String, scheme: String, fields: Array<String>, versionCodes: LongArray,
+        files: Array<ByteArray>,
+    ): Long
+    external fun serverHandle(
+        handle: Long, method: String, target: String, headers: Array<String>, body: ByteArray, scheme: String?,
+        remote: String?,
+    ): HttpResponse
+    external fun serverShutdown(handle: Long)
+    external fun serverFree(handle: Long)
 }
