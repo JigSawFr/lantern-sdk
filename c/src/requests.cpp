@@ -13,7 +13,8 @@
 
 using namespace lantern_c;
 
-// What the store's callbacks put into: each request is copied at once. A call that expects one answer takes one add.
+// What the store's callbacks put into: each request is copied at once. A call that expects one answer takes
+// one add.
 struct lantern_request_sink
 {
     lantern::Vector<lantern::StoredRequest>* out = nullptr;
@@ -95,8 +96,8 @@ class CallbackRequestStore final : public lantern::RequestStore,
         return {};
     }
 
-    [[nodiscard]] lantern::Result<bool> set_status(std::string_view id, std::string_view status,
-        std::string_view reason, std::int64_t updated) override
+    [[nodiscard]] lantern::Result<bool> set_status(
+        std::string_view id, std::string_view status, std::string_view reason, std::int64_t updated) override
     {
         const String given_id       = terminated(id);
         const String given_status   = terminated(status);
@@ -115,9 +116,9 @@ class CallbackRequestStore final : public lantern::RequestStore,
     {
         Vector<lantern::StoredRequest> found(allocator);
         lantern_request_sink sink { &found, true };
-        const String given_user     = terminated(user);
-        const String given_id       = terminated(id);
-        lantern_error error         = fresh_error();
+        const String given_user = terminated(user);
+        const String given_id   = terminated(id);
+        lantern_error error     = fresh_error();
         const lantern_status status
             = callbacks().remove(callbacks().user, view(given_user), view(given_id), &sink, &error);
         if (auto failed = problem(status, error, "removing a request"))
@@ -170,7 +171,8 @@ bool complete(const lantern_request_callbacks& c) noexcept
 template <class Impl> lantern_request_store* give_store(Resource* resource, Impl* impl)
 {
     return box_new<lantern_request_store>(resource,
-        lantern_request_store { impl, impl, [](void* object) noexcept { unbox(static_cast<Impl*>(object)); } });
+        lantern_request_store {
+            impl, impl, [](void* object) noexcept { unbox(static_cast<Impl*>(object)); } });
 }
 
 } // namespace

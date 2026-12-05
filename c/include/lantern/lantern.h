@@ -2943,8 +2943,8 @@ typedef struct lantern_request_callbacks
         int64_t updated, bool* found, lantern_error* error);
     /* Removes the account's own request, and puts it in the sink as it was;
      * nothing when the account has none of that id. */
-    lantern_status (*remove)(void* user, lantern_str account, lantern_str id, lantern_request_sink* sink,
-        lantern_error* error);
+    lantern_status (*remove)(
+        void* user, lantern_str account, lantern_str id, lantern_request_sink* sink, lantern_error* error);
     /* Erases an account's requests (§ 5.7). */
     lantern_status (*forget)(void* user, lantern_str account, lantern_error* error);
     /* Called once, when the store is freed; may be NULL. */

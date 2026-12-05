@@ -1,6 +1,7 @@
-/* The requests for games (§ 11) of a server, through the C API (lantern_server_*): the app's callbacks over its
- * own store and the library's, in memory; what an account asks, repeats and withdraws, what an administrator
- * lists and decides, what is not offered is not, and a failing callback is told. Every name here is made up. */
+/* The requests for games (§ 11) of a server, through the C API (lantern_server_*): the app's callbacks over
+ * its own store and the library's, in memory; what an account asks, repeats and withdraws, what an
+ * administrator lists and decides, what is not offered is not, and a failing callback is told. Every name
+ * here is made up. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,7 +95,8 @@ static lantern_status fail_if_asked(store_state* state, lantern_error* error)
     return state->failing;
 }
 
-static lantern_status cb_requests(void* user, lantern_str account, lantern_request_sink* sink, lantern_error* error)
+static lantern_status cb_requests(
+    void* user, lantern_str account, lantern_request_sink* sink, lantern_error* error)
 {
     store_state* state = user;
     if (fail_if_asked(state, error) != LANTERN_OK)
@@ -306,8 +308,8 @@ static bool rig_open(rig* r, store_kind kind)
     if (!built)
         return false;
     if (kind == STORE_CALLBACKS)
-        built = CHECK_CALL(lantern_request_store_create(&store, &r->allocator, &r->requests, &error), LANTERN_OK,
-            &error);
+        built = CHECK_CALL(
+            lantern_request_store_create(&store, &r->allocator, &r->requests, &error), LANTERN_OK, &error);
     else if (kind == STORE_MEMORY)
         built = CHECK_CALL(
             lantern_request_store_create_memory(&r->allocator, &r->requests, &error), LANTERN_OK, &error);
@@ -394,7 +396,6 @@ static int status_of(
     return status;
 }
 
-
 #define ASK_BODY(title) "{\"schema\":1,\"platform\":\"switch\",\"title_id\":\"" title "\"}"
 #define LAMP "0100AB1200010000"
 #define MOON "0100CD3400020000"
@@ -440,16 +441,19 @@ static void exercise_a_store(rig* r)
     lantern_server_response_free(response);
     /* An administrator lists everyone's, with their account, and decides */
     CHECK(status_of(r, "GET", BASE "/v1/admin/requests", NOOR, NULL) == 403);
-    REQUIRE_STATUS(ask(r, "GET", BASE "/v1/admin/requests?status=open&user=noor", MIRA, NULL, &response), LANTERN_OK);
+    REQUIRE_STATUS(
+        ask(r, "GET", BASE "/v1/admin/requests?status=open&user=noor", MIRA, NULL, &response), LANTERN_OK);
     CHECK(lantern_server_response_status(response) == 200);
     CHECK(body_has(response, "\"user\":\"noor\""));
     lantern_server_response_free(response);
     char target[160];
     snprintf(target, sizeof(target), BASE "/v1/admin/requests/%s", id);
-    CHECK(status_of(r, "POST", target, MIRA, "{\"schema\":1,\"decision\":\"done\",\"reason\":\"no\"}") == 400);
-    REQUIRE_STATUS(ask(r, "POST", target, MIRA,
-                       "{\"schema\":1,\"decision\":\"decline\",\"reason\":\"Only what this household owns.\"}",
-                       &response),
+    CHECK(
+        status_of(r, "POST", target, MIRA, "{\"schema\":1,\"decision\":\"done\",\"reason\":\"no\"}") == 400);
+    REQUIRE_STATUS(
+        ask(r, "POST", target, MIRA,
+            "{\"schema\":1,\"decision\":\"decline\",\"reason\":\"Only what this household owns.\"}",
+            &response),
         LANTERN_OK);
     CHECK(lantern_server_response_status(response) == 200);
     CHECK(body_has(response, "\"status\":\"declined\""));
@@ -526,9 +530,9 @@ static void a_server_settles_requests_whose_title_arrived(void)
 
 static void requests_need_accounts(void)
 {
-    counting_allocator counter  = { 0, 0, 0 };
-    lantern_allocator allocator = counting_allocator_make(&counter);
-    lantern_error error         = LANTERN_INIT(lantern_error);
+    counting_allocator counter   = { 0, 0, 0 };
+    lantern_allocator allocator  = counting_allocator_make(&counter);
+    lantern_error error          = LANTERN_INIT(lantern_error);
     lantern_request_store* store = NULL;
     REQUIRE_CALL(lantern_request_store_create_memory(&allocator, &store, &error), LANTERN_OK, &error);
     lantern_random_callbacks random_callbacks = LANTERN_INIT(lantern_random_callbacks);
@@ -564,12 +568,12 @@ static void requests_need_accounts(void)
 
 static void a_store_of_callbacks_must_be_complete(void)
 {
-    counting_allocator counter    = { 0, 0, 0 };
-    lantern_allocator allocator   = counting_allocator_make(&counter);
-    lantern_error error           = LANTERN_INIT(lantern_error);
-    lantern_request_store* store  = (lantern_request_store*)&counter;
+    counting_allocator counter      = { 0, 0, 0 };
+    lantern_allocator allocator     = counting_allocator_make(&counter);
+    lantern_error error             = LANTERN_INIT(lantern_error);
+    lantern_request_store* store    = (lantern_request_store*)&counter;
     lantern_request_callbacks given = LANTERN_INIT(lantern_request_callbacks);
-    given.requests                = cb_requests;
+    given.requests                  = cb_requests;
     CHECK_STATUS(lantern_request_store_create(&given, &allocator, &store, &error), LANTERN_ERROR_USAGE);
     CHECK(store == NULL);
     CHECK_STATUS(lantern_request_store_create(NULL, &allocator, &store, &error), LANTERN_ERROR_USAGE);
