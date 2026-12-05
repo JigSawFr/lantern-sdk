@@ -329,7 +329,7 @@ where it is given a `lantern_error`.
 | `lantern_deprecation_log` | Each `Deprecation` a server sends (§ 3.4) |
 | `lantern_download_sink`, `lantern_upload_source` | Where a download goes, where an upload reads |
 | `lantern_data_probe` | What a port finds of its data on the device (§ 8.6) |
-| `lantern_udp_socket` | Discovery's datagrams (§ 4.1), servers' and peers', and DNS-SD's one-shot question (`lantern_browse_dnssd()`) |
+| `lantern_udp_socket` | Discovery's datagrams (§ 4.1), servers' and peers', and DNS-SD's one-shot question (`lantern_browse_dnssd()`; `lantern_browse_dnssd_dual()` on an IPv4 and an IPv6 socket, `is_ipv6` in the callbacks) |
 | `lantern_event_callbacks` | Each event of a stream (§ 18), for the call of `lantern_client_events()` only |
 | `lantern_held_files_callbacks` | What a console that shares holds whole, for its `lantern_peer_gate` (§ 19.4) |
 | `lantern_library` | What a server serves (§ 17): its platforms, apps and files; `apps()` and `platforms()` put what they answer in the sink they are given (`lantern_app_sink_add()`), `file()` a file and its reader (`lantern_file_sink_set()`) |

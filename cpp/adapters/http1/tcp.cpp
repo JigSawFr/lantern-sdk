@@ -46,7 +46,10 @@ Result<TcpSocket> TcpSocket::connect(
     hints.ai_flags    = AI_NUMERICSERV | (numeric_only ? AI_NUMERICHOST : 0);
     std::array<char, 8> port_text {};
     std::to_chars(port_text.data(), port_text.data() + port_text.size() - 1, port);
-    const std::string name(host);
+    std::string name(host);
+    // An IPv6 zone is written `%25eth0` in a URL (RFC 6874), `%eth0` for the resolver
+    if (const std::size_t zone = name.find("%25"); zone != std::string::npos)
+        name.replace(zone, 3, "%");
     addrinfo* found = nullptr;
     if (::getaddrinfo(name.c_str(), port_text.data(), &hints, &found) != 0 || found == nullptr)
         return fail(Category::transport, "the server's address does not resolve");

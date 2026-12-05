@@ -250,6 +250,11 @@ lantern::Result<lantern::Digest> lantern_data_probe::sha256(std::string_view pat
     return digest;
 }
 
+bool lantern_udp_socket::is_ipv6() const noexcept
+{
+    return callbacks().is_ipv6 != nullptr && callbacks().is_ipv6(callbacks().user);
+}
+
 lantern::Result<void> lantern_udp_socket::send_to(
     std::string_view address, std::uint16_t port, std::span<const std::byte> bytes)
 {

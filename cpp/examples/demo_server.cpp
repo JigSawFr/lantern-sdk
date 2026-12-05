@@ -27,7 +27,8 @@
 // It announces itself (announce.hpp) when asked: `--discovery-port N` answers the datagram of § 4.1 on UDP N
 // (47115 is the protocol's), `--dnssd-port N` answers DNS-SD questions on UDP N, on loopback, advertising
 // 127.0.0.1 (a test asks it by its own address), and `--mdns` joins the multicast group on port 5353 and
-// advertises the device's local IPv4 addresses, as a server on a LAN does (which needs a network).
+// advertises the device's local IPv4 and IPv6 addresses (on ff02::fb too, when the host has IPv6), as a
+// server on a LAN does (which needs a network).
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -272,6 +273,7 @@ int main(int argc, char** argv)
     std::optional<lantern::posix::UdpServerSocket> datagram_socket;
     std::optional<lantern::posix::UdpServerSocket> dnssd_socket;
     std::optional<lantern::posix::UdpServerSocket> mdns_socket;
+    std::optional<lantern::posix::UdpServerSocket> mdns_socket6;
     std::optional<lantern::DiscoveryResponder> datagram_responder;
     std::optional<lantern::DnssdResponder> dnssd_responder;
     std::optional<lantern::DnssdResponder> mdns_responder;
@@ -322,20 +324,43 @@ int main(int argc, char** argv)
     }
     if (mdns)
     {
-        const std::vector<std::string> own = lantern::posix::local_ipv4_addresses();
-        if (own.empty())
-            return bail(
-                lantern::Error::make(lantern::Category::transport, "no local IPv4 address to advertise"));
-        lantern::posix::UdpServerOptions udp;
-        udp.port       = 5353;
-        udp.reuse      = true;
-        udp.group      = "224.0.0.251";
-        udp.interfaces = own;
-        auto opened    = lantern::posix::UdpServerSocket::open(udp);
-        if (!opened)
-            return bail(opened.error());
-        mdns_socket.emplace(std::move(*opened));
-        const std::vector<std::string_view> views(own.begin(), own.end());
+        const std::vector<std::string> own  = lantern::posix::local_ipv4_addresses();
+        const std::vector<std::string> own6 = lantern::posix::local_ipv6_addresses();
+        if (own.empty() && own6.empty())
+            return bail(lantern::Error::make(lantern::Category::transport, "no local address to advertise"));
+        // One socket for each family: IPv4's joins 224.0.0.251, IPv6's ff02::fb
+        if (!own.empty())
+        {
+            lantern::posix::UdpServerOptions udp;
+            udp.port       = 5353;
+            udp.reuse      = true;
+            udp.group      = "224.0.0.251";
+            udp.interfaces = own;
+            auto opened    = lantern::posix::UdpServerSocket::open(udp);
+            if (!opened)
+                return bail(opened.error());
+            mdns_socket.emplace(std::move(*opened));
+        }
+        if (!own6.empty())
+        {
+            lantern::posix::UdpServerOptions udp;
+            udp.address    = "::";
+            udp.port       = 5353;
+            udp.reuse      = true;
+            udp.group      = "ff02::fb";
+            udp.interfaces = own6;
+            // A host whose IPv6 is not up is served on IPv4 alone, and says so
+            if (auto opened = lantern::posix::UdpServerSocket::open(udp))
+                mdns_socket6.emplace(std::move(*opened));
+            else
+                std::fprintf(stderr, "demo server: no IPv6 mDNS socket, IPv4 only\n");
+        }
+        if (!mdns_socket && !mdns_socket6)
+            return bail(lantern::Error::make(lantern::Category::transport, "no mDNS socket"));
+        std::vector<std::string> advertised = own;
+        if (mdns_socket6)
+            advertised.insert(advertised.end(), own6.begin(), own6.end());
+        const std::vector<std::string_view> views(advertised.begin(), advertised.end());
         auto made = lantern::DnssdResponder::for_server(announced, views);
         if (!made)
             return bail(made.error());
@@ -343,17 +368,29 @@ int main(int argc, char** argv)
         announcers.emplace_back(
             [&]
             {
-                // The name is probed, then announced; the goodbye comes when the server stops
-                if (auto claimed = mdns_responder->claim(*mdns_socket); !claimed)
+                // The responder is one, so its sockets are served from this thread, in turns
+                std::vector<lantern::posix::UdpServerSocket*> sockets;
+                if (mdns_socket)
+                    sockets.push_back(&*mdns_socket);
+                if (mdns_socket6)
+                    sockets.push_back(&*mdns_socket6);
+                // The name is probed (on the first socket), then announced on each; the goodbye comes
+                // when the server stops
+                if (auto claimed = mdns_responder->claim(*sockets.front()); !claimed)
                     return (void)report(claimed.error());
-                if (auto announced_now = mdns_responder->announce(*mdns_socket); !announced_now)
-                    return (void)report(announced_now.error());
-                while (!stop.load())
+                for (lantern::posix::UdpServerSocket* each : sockets)
                 {
-                    if (!mdns_responder->serve_once(*mdns_socket, std::chrono::milliseconds(100)))
-                        break;
+                    if (auto announced_now = mdns_responder->announce(*each); !announced_now)
+                        return (void)report(announced_now.error());
                 }
-                (void)mdns_responder->stop(*mdns_socket);
+                bool serving = true;
+                while (serving && !stop.load())
+                {
+                    for (lantern::posix::UdpServerSocket* each : sockets)
+                        serving = serving && mdns_responder->serve_once(*each, std::chrono::milliseconds(50));
+                }
+                for (lantern::posix::UdpServerSocket* each : sockets)
+                    (void)mdns_responder->stop(*each);
             });
     }
 

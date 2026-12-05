@@ -20,11 +20,12 @@ using Bytes  = std::span<const std::uint8_t>;
 
 constexpr std::string_view meta_service = "_services._dns-sd._udp.local";
 
-constexpr std::uint16_t type_a   = 1;
-constexpr std::uint16_t type_ptr = 12;
-constexpr std::uint16_t type_txt = 16;
-constexpr std::uint16_t type_srv = 33;
-constexpr std::uint16_t type_any = 255;
+constexpr std::uint16_t type_a    = 1;
+constexpr std::uint16_t type_aaaa = 28;
+constexpr std::uint16_t type_ptr  = 12;
+constexpr std::uint16_t type_txt  = 16;
+constexpr std::uint16_t type_srv  = 33;
+constexpr std::uint16_t type_any  = 255;
 
 constexpr std::size_t max_name_json   = 512; // the reply's `name` (SPEC.md § 13)
 constexpr std::size_t max_sources     = 1024;
@@ -84,6 +85,76 @@ std::optional<std::array<std::uint8_t, 4>> parse_ipv4(std::string_view text) noe
         out[i] = static_cast<std::uint8_t>(value);
         if (i < 3)
             text.remove_prefix(dot + 1);
+    }
+    return out;
+}
+
+// IPv6 (RFC 4291 § 2.2): groups of hex digits, one `::`, a dotted IPv4 tail; a
+// zone (`%eth0`) is dropped, it names an interface of the host that reads.
+std::optional<std::array<std::uint8_t, 16>> parse_ipv6(std::string_view text) noexcept
+{
+    if (const std::size_t zone = text.find('%'); zone != std::string_view::npos)
+        text = text.substr(0, zone);
+    if (text.size() < 2 || text.size() > 45 || !text.contains(':'))
+        return std::nullopt;
+    const std::size_t gap = text.find("::");
+    if (gap != std::string_view::npos && text.find("::", gap + 1) != std::string_view::npos)
+        return std::nullopt;
+    // The groups before and after `::` (or all of them, without it)
+    const auto groups = [](std::string_view part, bool last) -> std::optional<std::vector<std::uint16_t>>
+    {
+        std::vector<std::uint16_t> out;
+        while (!part.empty())
+        {
+            const std::size_t colon = part.find(':');
+            const auto group        = part.substr(0, colon);
+            if (colon == std::string_view::npos && last && group.contains('.'))
+            {
+                const auto v4 = parse_ipv4(group);
+                if (!v4)
+                    return std::nullopt;
+                out.push_back(static_cast<std::uint16_t>(((*v4)[0] << 8) | (*v4)[1]));
+                out.push_back(static_cast<std::uint16_t>(((*v4)[2] << 8) | (*v4)[3]));
+                return out;
+            }
+            if (group.empty() || group.size() > 4)
+                return std::nullopt;
+            unsigned value    = 0;
+            const auto parsed = std::from_chars(group.data(), group.data() + group.size(), value, 16);
+            if (parsed.ec != std::errc {} || parsed.ptr != group.data() + group.size())
+                return std::nullopt;
+            out.push_back(static_cast<std::uint16_t>(value));
+            if (colon == std::string_view::npos)
+                break;
+            part = part.substr(colon + 1);
+            if (part.empty())
+                return std::nullopt; // a trailing colon
+        }
+        return out;
+    };
+    std::vector<std::uint16_t> all;
+    if (gap == std::string_view::npos)
+    {
+        const auto whole = groups(text, true);
+        if (!whole || whole->size() != 8)
+            return std::nullopt;
+        all = *whole;
+    }
+    else
+    {
+        const auto head = groups(text.substr(0, gap), false);
+        const auto tail = groups(text.substr(gap + 2), true);
+        if (!head || !tail || head->size() + tail->size() > 7)
+            return std::nullopt;
+        all = *head;
+        all.resize(8 - tail->size(), 0);
+        all.insert(all.end(), tail->begin(), tail->end());
+    }
+    std::array<std::uint8_t, 16> out {};
+    for (std::size_t i = 0; i < 8; ++i)
+    {
+        out[2 * i]     = static_cast<std::uint8_t>(all[i] >> 8);
+        out[2 * i + 1] = static_cast<std::uint8_t>(all[i] & 0xffU);
     }
     return out;
 }
@@ -315,6 +386,8 @@ bool is_local_address(std::string_view address) noexcept
         return local_ipv4(*v4);
     if (!address.contains(':'))
         return false;
+    // A zone (`fe80::1%eth0`) names an interface of this host: not part of the address
+    address = address.substr(0, address.find('%'));
     String lowered;
     for (const char c : address)
     {
@@ -439,7 +512,8 @@ struct DnssdResponder::Wires
     String host_key;
 };
 
-DnssdResponder::DnssdResponder(const Allocator& allocator, std::string_view group, std::uint16_t mdns_port)
+DnssdResponder::DnssdResponder(
+    const Allocator& allocator, std::string_view group, std::string_view group6, std::uint16_t mdns_port)
     : allocator_(allocator)
     , name_(allocator)
     , instance_(allocator)
@@ -447,7 +521,9 @@ DnssdResponder::DnssdResponder(const Allocator& allocator, std::string_view grou
     , host_(allocator)
     , txt_(allocator)
     , addresses_(allocator)
+    , addresses6_(allocator)
     , group_(group, allocator)
+    , group6_(group6, allocator)
     , mdns_port_(mdns_port)
 {
 }
@@ -460,10 +536,10 @@ Result<DnssdResponder> DnssdResponder::create(
     if (advertisement.port == 0)
         return fail(Category::usage, "a DNS-SD advertisement with no port");
     if (advertisement.addresses.empty() || advertisement.addresses.size() > max_addresses)
-        return fail(Category::usage, "a DNS-SD advertisement needs from 1 to 8 IPv4 addresses");
-    if (advertisement.group.empty())
+        return fail(Category::usage, "a DNS-SD advertisement needs from 1 to 8 addresses");
+    if (advertisement.group.empty() || advertisement.group6.empty())
         return fail(Category::usage, "a DNS-SD advertisement needs a group");
-    DnssdResponder out(allocator, advertisement.group, advertisement.mdns_port);
+    DnssdResponder out(allocator, advertisement.group, advertisement.group6, advertisement.mdns_port);
     out.name_.assign(advertisement.instance);
     out.instance_ = instance_label(advertisement.instance, max_label, allocator);
     if (out.instance_.empty())
@@ -485,10 +561,12 @@ Result<DnssdResponder> DnssdResponder::create(
         return fail(Category::limit, "a TXT record above 800 bytes");
     for (const std::string_view address : advertisement.addresses)
     {
-        const auto parsed = parse_ipv4(address);
-        if (!parsed)
-            return fail(Category::usage, "a DNS-SD address that is not an IPv4 address");
-        out.addresses_.push_back(*parsed);
+        if (const auto v4 = parse_ipv4(address))
+            out.addresses_.push_back(*v4);
+        else if (const auto v6 = parse_ipv6(address))
+            out.addresses6_.push_back(*v6);
+        else
+            return fail(Category::usage, "a DNS-SD address that is neither an IPv4 nor an IPv6 address");
     }
     return out;
 }
@@ -589,17 +667,19 @@ String header(std::uint16_t id, std::uint16_t flags, std::size_t questions, std:
 namespace
 {
 
-// The records of the instance, the host's addresses, in the order of an announcement.
+// The records of the instance, the host's addresses , in the order of an announcement.
 struct Records
 {
     String ptr;
     String srv;
     String txt;
     Vector<String> a;
+    Vector<String> aaaa;
 };
 
 Records make_records(const String& service, const String& instance, const String& host, const String& txt,
-    const Vector<std::array<std::uint8_t, 4>>& addresses, std::uint16_t port, std::uint32_t ttl, bool flush,
+    const Vector<std::array<std::uint8_t, 4>>& addresses,
+    const Vector<std::array<std::uint8_t, 16>>& addresses6, std::uint16_t port, std::uint32_t ttl, bool flush,
     const Allocator& allocator)
 {
     const String ptr_data(instance, allocator);
@@ -610,13 +690,21 @@ Records make_records(const String& service, const String& instance, const String
     srv_data.append(host);
     Records out { rr(service, type_ptr, false, ttl, ptr_data, allocator),
         rr(instance, type_srv, flush, ttl, srv_data, allocator),
-        rr(instance, type_txt, flush, ttl, txt, allocator), Vector<String>(allocator) };
+        rr(instance, type_txt, flush, ttl, txt, allocator), Vector<String>(allocator),
+        Vector<String>(allocator) };
     for (const auto& address : addresses)
     {
         String data(allocator);
         for (const std::uint8_t byte : address)
             data.push_back(static_cast<char>(byte));
         out.a.push_back(rr(host, type_a, flush, ttl, data, allocator));
+    }
+    for (const auto& address : addresses6)
+    {
+        String data(allocator);
+        for (const std::uint8_t byte : address)
+            data.push_back(static_cast<char>(byte));
+        out.aaaa.push_back(rr(host, type_aaaa, flush, ttl, data, allocator));
     }
     return out;
 }
@@ -625,14 +713,16 @@ Records make_records(const String& service, const String& instance, const String
 
 String DnssdResponder::announcement(std::uint32_t ttl) const
 {
-    const Wires w = wires();
-    const Records r
-        = make_records(w.service, w.instance, w.host, txt_, addresses_, port_, ttl, true, allocator_);
-    String out = header(0, 0x8400, 0, 3 + r.a.size(), 0, 0, allocator_);
+    const Wires w   = wires();
+    const Records r = make_records(
+        w.service, w.instance, w.host, txt_, addresses_, addresses6_, port_, ttl, true, allocator_);
+    String out = header(0, 0x8400, 0, 3 + r.a.size() + r.aaaa.size(), 0, 0, allocator_);
     out.append(r.ptr);
     out.append(r.srv);
     out.append(r.txt);
     for (const String& a : r.a)
+        out.append(a);
+    for (const String& a : r.aaaa)
         out.append(a);
     return out;
 }
@@ -641,8 +731,8 @@ String DnssdResponder::probe() const
 {
     const Wires w = wires();
     // The question wants a unicast answer (§ 8.1), and the records proposed come in the authority section
-    const Records r
-        = make_records(w.service, w.instance, w.host, txt_, addresses_, port_, ttl_, false, allocator_);
+    const Records r = make_records(
+        w.service, w.instance, w.host, txt_, addresses_, addresses6_, port_, ttl_, false, allocator_);
     String out = header(0, 0, 1, 0, 2, 0, allocator_);
     out.append(w.instance);
     put16(out, type_any);
@@ -657,9 +747,9 @@ bool DnssdResponder::conflicts(std::span<const std::byte> message) const
     const Bytes bytes = as_bytes(message);
     if (bytes.size() < 12 || bytes.size() > max_query || (u16(bytes, 2) & 0x8000U) == 0)
         return false;
-    const Wires w = wires();
-    const Records r
-        = make_records(w.service, w.instance, w.host, txt_, addresses_, port_, 0, false, allocator_);
+    const Wires w   = wires();
+    const Records r = make_records(
+        w.service, w.instance, w.host, txt_, addresses_, addresses6_, port_, 0, false, allocator_);
     const std::size_t questions = u16(bytes, 4);
     const std::size_t records   = std::size_t { u16(bytes, 6) } + u16(bytes, 8) + u16(bytes, 10);
     if (questions > max_questions || records > 256)
@@ -713,8 +803,8 @@ std::optional<DnssdResponder::Answer> DnssdResponder::answer(
     const bool legacy       = from_port != mdns_port_;
     const std::uint32_t ttl = legacy ? std::min(ttl_, legacy_ttl) : ttl_;
     const Wires w           = wires();
-    const Records r
-        = make_records(w.service, w.instance, w.host, txt_, addresses_, port_, ttl, !legacy, allocator_);
+    const Records r         = make_records(
+        w.service, w.instance, w.host, txt_, addresses_, addresses6_, port_, ttl, !legacy, allocator_);
     Vector<String> answers(allocator_);
     Vector<String> additional(allocator_);
     const auto add = [](Vector<String>& to, const String& record)
@@ -729,6 +819,8 @@ std::optional<DnssdResponder::Answer> DnssdResponder::answer(
         if (txt)
             add(additional, r.txt);
         for (const String& a : r.a)
+            add(additional, a);
+        for (const String& a : r.aaaa)
             add(additional, a);
     };
     bool unicast          = legacy;
@@ -770,10 +862,18 @@ std::optional<DnssdResponder::Answer> DnssdResponder::answer(
                 add(answers, r.txt);
             add_extra(false, false);
         }
-        else if (name.key == w.host_key && (type == type_a || type == type_any))
+        else if (name.key == w.host_key && (type == type_a || type == type_aaaa || type == type_any))
         {
-            for (const String& a : r.a)
-                add(answers, a);
+            if (type != type_aaaa)
+            {
+                for (const String& a : r.a)
+                    add(answers, a);
+            }
+            if (type != type_a)
+            {
+                for (const String& a : r.aaaa)
+                    add(answers, a);
+            }
         }
         if (answers.size() > before && (qcl & flush_bit) != 0)
             unicast = true;
@@ -824,7 +924,7 @@ Result<bool> DnssdResponder::serve_once(UdpSocket& socket, std::chrono::millisec
         return false;
     const Result<void> sent = answered->unicast
         ? socket.send_to(datagram.address_view(), datagram.port, as_span(answered->message))
-        : socket.send_to(group_, mdns_port_, as_span(answered->message));
+        : socket.send_to(socket.is_ipv6() ? group6_ : group_, mdns_port_, as_span(answered->message));
     if (!sent)
         return std::unexpected(sent.error());
     return true;
@@ -866,7 +966,8 @@ Result<void> DnssdResponder::claim(UdpSocket& socket, const ProbeOptions& option
         for (int i = 0; i < 3 && !conflict; ++i)
         {
             const String message = probe();
-            if (auto sent = socket.send_to(group_, mdns_port_, as_span(message)); !sent)
+            if (auto sent = socket.send_to(socket.is_ipv6() ? group6_ : group_, mdns_port_, as_span(message));
+                !sent)
                 return sent;
             auto heard = listen(options.interval);
             if (!heard)
@@ -884,7 +985,7 @@ Result<void> DnssdResponder::claim(UdpSocket& socket, const ProbeOptions& option
 Result<void> DnssdResponder::announce(UdpSocket& socket)
 {
     const String message = announcement(ttl_);
-    if (auto sent = socket.send_to(group_, mdns_port_, as_span(message)); !sent)
+    if (auto sent = socket.send_to(socket.is_ipv6() ? group6_ : group_, mdns_port_, as_span(message)); !sent)
         return sent;
     // Twice, a second apart (§ 8.3), for a network that loses a datagram; questions are answered meanwhile
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(1);
@@ -898,13 +999,13 @@ Result<void> DnssdResponder::announce(UdpSocket& socket)
         if (!served)
             return std::unexpected(served.error());
     }
-    return socket.send_to(group_, mdns_port_, as_span(message));
+    return socket.send_to(socket.is_ipv6() ? group6_ : group_, mdns_port_, as_span(message));
 }
 
 Result<void> DnssdResponder::stop(UdpSocket& socket)
 {
     const String message = goodbye();
-    return socket.send_to(group_, mdns_port_, as_span(message));
+    return socket.send_to(socket.is_ipv6() ? group6_ : group_, mdns_port_, as_span(message));
 }
 
 } // namespace lantern

@@ -20,11 +20,13 @@
 // itself twice a second apart (§ 8.3) and says goodbye (§ 10.1). It answers a
 // question on the group, one that wants a unicast answer (§ 5.4) and one from
 // a port that is not 5353 (§ 6.7: copies the ID and the question, a TTL of 10
-// seconds at most, no cache-flush bit). What it does not do: IPv6 (the
-// announcement is IPv4 only, as the client's browse is), settle two probers
+// seconds at most, no cache-flush bit). It speaks IPv4 and IPv6 (RFC 6762 § 3,
+// § 5): a host's AAAA records go beside its A records, and an IPv6 socket
+// (`UdpSocket::is_ipv6()`) is written to at `ff02::fb`, one socket for each
+// family, the app serving both. What it does not do: settle two probers
 // that start together on one name by their records (§ 8.2), watch for a
 // conflict once announced (§ 9), keep the answers a querier knows already
-// (§ 7.1), or tell that a host has no AAAA record (NSEC).
+// (§ 7.1), or tell that a host has no AAAA (or no A) record (NSEC).
 #pragma once
 
 #include <array>
@@ -102,14 +104,17 @@ struct DnssdAdvertisement
     std::uint16_t port    = 443;
     // The TXT pairs, "key=value" (RFC 6763 § 6), 255 bytes at most each.
     std::span<const std::string_view> txt;
-    // The IPv4 addresses to advertise (the device's, on local networks): one at
-    // least, 8 at most.
+    // The addresses to advertise (the device's, on local networks), IPv4 as A
+    // records and IPv6 as AAAA records (a zone, `fe80::1%eth0`, is not written:
+    // it belongs to the host that reads): one at least, 8 at most.
     std::span<const std::string_view> addresses;
     // How long an answer is good for, in seconds.
     std::uint32_t ttl = 120;
     // Where questions come from and answers go: RFC 6762's group and port; a
     // test moves them.
-    std::string_view group  = "224.0.0.251";
+    std::string_view group = "224.0.0.251";
+    // The same, for an IPv6 socket.
+    std::string_view group6 = "ff02::fb";
     std::uint16_t mdns_port = 5353;
 };
 
@@ -184,7 +189,8 @@ class DnssdResponder
     [[nodiscard]] Result<void> stop(UdpSocket& socket);
 
   private:
-    DnssdResponder(const Allocator& allocator, std::string_view group, std::uint16_t mdns_port);
+    DnssdResponder(
+        const Allocator& allocator, std::string_view group, std::string_view group6, std::uint16_t mdns_port);
 
     struct Wires;
     [[nodiscard]] Wires wires() const;
@@ -196,9 +202,11 @@ class DnssdResponder
     String host_; // the label
     String txt_; // the TXT's rdata
     Vector<std::array<std::uint8_t, 4>> addresses_;
+    Vector<std::array<std::uint8_t, 16>> addresses6_;
     std::uint16_t port_ = 0;
     std::uint32_t ttl_  = 120;
     String group_;
+    String group6_;
     std::uint16_t mdns_port_ = 5353;
 };
 

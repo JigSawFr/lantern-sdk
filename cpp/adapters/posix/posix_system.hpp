@@ -53,23 +53,31 @@ class UdpBroadcastSocket final : public UdpSocket
 
 struct UdpServerOptions
 {
-    // The address to bind: every interface by default.
+    // The address to bind: every interface by default. An IPv6 address (`::`)
+    // makes an IPv6 socket, IPv6 only (`IPV6_V6ONLY`); the socket then has the
+    // `group`, `interfaces` and addresses of IPv6 below.
     std::string_view address = "0.0.0.0";
     // 0: a free port, which port() says.
     std::uint16_t port = 0;
     // Several sockets of one program, or of another (mDNS's 5353 is shared by
     // every responder of the host): SO_REUSEADDR, and SO_REUSEPORT where there is one.
     bool reuse = false;
-    // An IPv4 group to join (RFC 6762's 224.0.0.251), on each interface address
-    // given (the device's own, from local_ipv4_addresses()); the sends to a
-    // group go out of each of them, with a TTL of 255 and the loopback on.
+    // A group to join (RFC 6762's 224.0.0.251, or `ff02::fb` for IPv6), on each
+    // interface given; the sends to a group go out of each of them, with a TTL
+    // of 255 and the loopback on. An interface is an IPv4 address of the
+    // device's own (from local_ipv4_addresses()); for IPv6, an interface's name
+    // or index, or an address with its zone (`fe80::1%eth0`, from
+    // local_ipv6_addresses()). An IPv6 socket with interfaces and no group (a
+    // browse's) sends to a group out of each of them without joining it.
     std::string_view group;
     std::vector<std::string> interfaces;
 };
 
-// An IPv4 UDP socket that listens on a port: the server's side of discovery
-// (announce.hpp). Not exercised against a real multicast network by the tests,
-// which stay on loopback.
+// A UDP socket that listens on a port, IPv4 or IPv6: the server's side of
+// discovery (announce.hpp), and the socket of a DNS-SD browse. A datagram's
+// source from a link-local IPv6 address comes with its zone (`fe80::1%eth0`),
+// and the zone of a destination is read the same way. Not exercised against a
+// real multicast network by the tests, which stay on loopback.
 class UdpServerSocket final : public UdpSocket
 {
   public:
@@ -83,6 +91,7 @@ class UdpServerSocket final : public UdpSocket
     [[nodiscard]] static Result<UdpServerSocket> open(const UdpServerOptions& options);
 
     [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
+    [[nodiscard]] bool is_ipv6() const noexcept override { return ipv6_; }
 
     [[nodiscard]] Result<void> send_to(
         std::string_view address, std::uint16_t port, std::span<const std::byte> bytes) override;
@@ -97,10 +106,18 @@ class UdpServerSocket final : public UdpSocket
     int fd_             = -1;
     std::uint16_t port_ = 0;
     std::vector<std::uint32_t> interfaces_; // network order
+    bool ipv6_ = false;
+    std::vector<unsigned> interfaces6_; // indexes
+    [[nodiscard]] static Result<UdpServerSocket> open6(const UdpServerOptions& options);
 };
 
 // The device's IPv4 addresses that are up, not loopback and on a local
 // network (is_local_address): what to advertise, and where to join the group.
 [[nodiscard]] std::vector<std::string> local_ipv4_addresses();
+
+// The same for IPv6: the unique-local and link-local addresses of the
+// interfaces that are up, not loopback; a link-local one with its zone
+// (`fe80::1%eth0`). A global address is left out (is_local_address).
+[[nodiscard]] std::vector<std::string> local_ipv6_addresses();
 
 } // namespace lantern::posix
