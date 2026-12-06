@@ -39,6 +39,8 @@ PEER_SERVICE = "_lantern-peer._tcp.local."
 IPVersion = Literal["all", "v4", "v6"]
 #: How often a client looks for peers at most (SPEC.md § 19.5, L-19.5-2), in seconds.
 PEER_SEARCH_INTERVAL = 60.0
+#: The replies a search keeps at most: a LAN host that floods the socket does not grow the list without end.
+MAX_REPLIES = 256
 
 
 @dataclass(frozen=True)
@@ -138,8 +140,9 @@ def _base_ok(base: object) -> bool:
         and base.startswith("/")
         and not base.startswith("//")
         and len(base) <= 256
-        and not any(c in base for c in "?#\\ ")
+        and not any(c in base for c in "?#\\ %")
         and all(32 < ord(c) < 127 for c in base)
+        and ".." not in base.split("/")
     )
 
 
@@ -243,6 +246,8 @@ def _gather(
             reply = read(data, source[0])
             if reply is not None:
                 found.append(reply)
+                if len(found) >= MAX_REPLIES:
+                    break
     finally:
         sock.close()
     return found
@@ -322,7 +327,7 @@ def from_txt(address: str, port: int, txt: Mapping[bytes, bytes | None], name: s
             return None
 
     uid, path, versions = text(b"uid"), text(b"path"), text(b"v")
-    if not uid or not _base_ok(path) or not versions or not 1 <= port <= 65535:
+    if not uid or len(uid) > 64 or not _base_ok(path) or not versions or not 1 <= port <= 65535:
         return None
     try:
         numbers = tuple(int(v) for v in versions.split(","))

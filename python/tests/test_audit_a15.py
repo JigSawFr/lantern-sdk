@@ -78,3 +78,81 @@ def test_a_download_cut_before_its_body_starts_frees_its_slot() -> None:
     assert freed == [1]
     list(sent.iter_body())
     assert freed == [1]
+
+
+# A15-h: the rest of the Python audit.
+
+
+def test_relative_refuses_a_newline_and_what_hides_after_it() -> None:
+    from lantern.static import RELATIVE
+
+    assert RELATIVE.match("a/b.txt")
+    for bad in ("a\n../b", "a\n..", "a/..\nb", "..\n", "a\n"[:-1] + "/../x"):
+        assert not RELATIVE.match(bad), bad
+
+
+def test_origin_refuses_a_url_the_parsers_read_differently() -> None:
+    from lantern.http import origin, plain_http_allowed
+
+    assert not plain_http_allowed("http://evil.example\\@127.0.0.1/")
+    assert not plain_http_allowed("http://127.0.0.1\\@evil.example/")
+    for bad in ("https://a\nb/", "https://a b/", "https://a\x00b/"):
+        with pytest.raises(ValueError):
+            origin(bad)
+    assert origin("https://Example.org/x") == ("https", "example.org", 443)
+
+
+def test_dnssd_advertisements_are_bounded() -> None:
+    from lantern.discovery import from_txt, peer_from_txt
+
+    ok = {b"uid": b"u" * 64, b"path": b"/lantern", b"v": b"1"}
+    assert from_txt("192.168.1.2", 8443, ok, "n") is not None
+    assert from_txt("192.168.1.2", 8443, {**ok, b"uid": b"u" * 65}, "n") is None
+    for path in (b"/a/../b", b"/..", b"/a%2e%2e/b", b"/a%2fb"):
+        assert from_txt("192.168.1.2", 8443, {**ok, b"path": path}, "n") is None
+    peer = {b"servers": b"abc", b"path": b"/p", b"v": b"1", b"tls": b"0"}
+    assert peer_from_txt("192.168.1.2", 8443, peer, "n") is not None
+    assert peer_from_txt("192.168.1.2", 8443, {**peer, b"path": b"/../x"}, "n") is None
+
+
+def test_gather_stops_at_a_maximum_of_replies(monkeypatch: pytest.MonkeyPatch) -> None:
+    import select as select_module
+
+    from lantern import discovery
+
+    class Sock:
+        n = 0
+
+        def setsockopt(self, *a: object) -> None: ...
+        def sendto(self, *a: object) -> None: ...
+        def close(self) -> None: ...
+
+        def recvfrom(self, n: int) -> tuple[bytes, tuple[str, int]]:
+            self.n += 1
+            return b"x", (f"10.0.{self.n // 256}.{self.n % 256}", 1)
+
+    monkeypatch.setattr(select_module, "select", lambda r, w, x, t: (r, [], []))
+    got = discovery._gather(
+        b"q",
+        ["10.0.0.255"],
+        port=1,
+        timeout=5.0,
+        socket_factory=Sock,  # type: ignore[arg-type]
+        read=lambda d, a: a,
+    )
+    assert len(got) == discovery.MAX_REPLIES
+
+
+def test_a_grant_is_not_sent_to_a_public_peer() -> None:
+    from types import SimpleNamespace
+
+    from lantern.client.shared import peer_sources
+    from lantern.discovery import FoundPeer
+
+    def peer(address: str) -> FoundPeer:
+        return FoundPeer(address, 8443, "/p", True, "u", "n", 1, ("s",))
+
+    file = SimpleNamespace(sha256="a" * 64)
+    grant = SimpleNamespace(grant="G")
+    got = peer_sources(file, [peer("203.0.113.9"), peer("192.168.1.9")], grant)  # type: ignore[arg-type]
+    assert [s.url for s in got] == [peer("192.168.1.9").blob_url("a" * 64)]

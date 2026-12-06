@@ -117,8 +117,9 @@ NOT_STATIC = (
     "peers",
     "sync",
 )
-#: A path relative to the root (SPEC.md § 21.1): no scheme, no leading /, no .. part, no backslash, no query.
-RELATIVE = re.compile(r"^(?![a-zA-Z][a-zA-Z0-9+.-]*:)(?!/)(?!.*(?:^|/)\.\.(?:/|$))[^\\?#]+$")
+#: A path relative to the root (SPEC.md § 21.1): no scheme, no leading /, no .. part, no backslash, no control
+#: character, no query.
+RELATIVE = re.compile(r"^(?![a-zA-Z][a-zA-Z0-9+.-]*:)(?!/)(?!.*(?:^|/)\.\.(?:/|\Z))[^\\?#\x00-\x1f\x7f]+\Z", re.DOTALL)
 PAGE_SIZE = 100
 METADATA = "lantern-static.json"
 USER_AGENT = f"LanternPython/{__version__}"
