@@ -69,6 +69,34 @@ there.
   of a newer `schema` is a `NewerSchemaException`. The client does no input or
   output, draws its random bytes from `ClientOptions.entropy` and reads
   `ClientOptions.clock`.
+- **Pairing** (SPEC.md § 5.2 to § 5.5): `pair` starts one anonymous, with the
+  device key that will bind the token and, for an invitation, its code
+  (`invitationLink` reads the link, with the key it carries); the code it
+  gets is checked before anything is shown (`checkPairingCode`: `verify` over
+  HTTPS, `verify_complete` and the poll address on the right origin), and the
+  key of the server it came over is pinned (`Pairing.fingerprint` is what the
+  user compares). `pollPairing` signs with the device key, gives `null` while
+  the user has not decided and sets the token on the client once approved.
+- **Homebrew** (SPEC.md § 8): `homebrewList`, `homebrewEntry`,
+  `homebrewUpdates`, `downloadPackage`. Before it installs anything, a client
+  asks `checkPackage` (the manifest follows § 8.2 and is the one
+  `manifest_sha256` names, the author's signature verifies by the strict
+  equation, a package of the entry is signed by the entry's key) and
+  `installPlan` (where each path goes by the roots of the platform's profile,
+  those under consent apart; a path outside every root, a `..`, a drive letter
+  refuse the whole package with a `RefusedHomebrewException`). `checkAuthorPin`
+  says whether the key is the one pinned at the first install of an `id`.
+  Two paths that differ only by case or by a decomposed letter are refused
+  (`caselessKey`: NFD and case folding).
+- **Saves, cheats, requests, administration** (SPEC.md §§ 9 to 11, 5.7):
+  `saves`, `saveUpload`, `saveUploadResumable` (chunks, `uploadState` after a
+  cut connection, a conflict asks the server's offset), `saveDownload`,
+  `saveDelete`; `cheatSets`, `cheatText` (checked), `cheatAdd`,
+  `cheatReplace`, `cheatDelete`; `requests`, `requestTitle`,
+  `requestWithdraw`; `adminUsers`, `adminDevices`, `adminPairings`,
+  `adminInvitations`, `adminRequests` with their `all…` forms and the writes.
+  The client sends nothing it knows the specification refuses (a slot, a
+  note, a scope, a name that does not fit): a `DocumentException` first.
 - **On the Dart VM** (`package:lantern_protocol/io.dart`): `IoTransport`,
   over `dart:io`'s `HttpClient`, with the server's key pinned (SPEC.md § 5.3:
   checked as the handshake ends, before a byte of the request is written;
@@ -85,8 +113,8 @@ there.
   purpose.
 
 The core compiles for the web too (`tools/web_smoke.dart` is compiled to
-JavaScript, and run, in CI). Not there yet: pairing, homebrew, saves, cheats,
-requests, the admin calls, events, peers, sync and the server toolkit, in slices (`plans/lantern/sdk-dart.md` of the
+JavaScript, and run, in CI). Not there yet: encrypted saves, events, peers,
+sync, deltas, discovery and the server toolkit, in slices (`plans/lantern/sdk-dart.md` of the
 workbench).
 
 ## Working on it
@@ -104,7 +132,7 @@ The tests that need a server (the reference server, the malicious one in
 the `cryptography` package, and are skipped without it:
 `LANTERN_PYTHON=python3 dart test --concurrency=1`.
 
-Dart 3.10 or newer. One runtime dependency, [`cryptography`](https://pub.dev/packages/cryptography) (pure Dart, for the SHA-256 and ed25519, and for the encrypted saves later); `lints` and `test` for development.
+Dart 3.10 or newer. Two runtime dependencies, both pure Dart: [`cryptography`](https://pub.dev/packages/cryptography) (the SHA-256 and ed25519, and the encrypted saves later) and [`unorm_dart`](https://pub.dev/packages/unorm_dart) (Unicode normalization, for the paths of a manifest); `lints` and `test` for development.
 
 ## Licence
 

@@ -22,11 +22,13 @@ export 'src/documents.dart';
 export 'src/download.dart';
 export 'src/error.dart';
 export 'src/generated/generated.dart';
+export 'src/homebrew.dart';
 export 'src/http.dart'
     show Origin, isLoopback, jsonType, onOrigin, originOf, plainHttpAllowed;
 export 'src/json.dart' show JsonObject;
 export 'src/limits.dart'
     show clip, ijsonProblem, jsonDepth, loadJson, printable, utf8Length;
+export 'src/pairing.dart';
 export 'src/problem.dart';
 export 'src/ratings.dart';
 export 'src/signatures.dart';
