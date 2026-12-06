@@ -429,8 +429,16 @@ struct EventPlace
 // header; nothing for every platform. 400 for what is not a name.
 [[nodiscard]] std::expected<std::optional<std::string_view>, ProblemError> platform_param(
     const ServerState& state, const ServerRequest& request);
+// A sort named by a request (§ 6.2): name, added or release; 400 for the rest.
+[[nodiscard]] std::expected<std::string_view, ProblemError> sort_param(
+    const ServerState& state, const ServerRequest& request);
+// I-JSON's largest integer (§ 2.3): 2^53 - 1.
+inline constexpr std::uint64_t max_safe_integer = 9007199254740991ULL;
 // An app as a document lists it (§ 6.1).
 void write_app_json(json::Writer& w, const App& app);
+// A page of the apps in `items` (any order) after the cursor (§ 6.2).
+[[nodiscard]] Answer apps_page(const ServerState& state, const ServerRequest& request,
+    std::span<const App* const> items, std::string_view scope, std::string_view sort);
 // A title's members (§ 7.1), a homebrew entry's (§ 8.1, with the manifests of its packages or without) and a
 // cheat set's (§ 10), in an object the caller has opened: the documents of a static library (§ 21).
 void write_title_document_members(json::Writer& w, const Title& title);
@@ -515,6 +523,17 @@ class CapFilter
 
 // Changes (§ 6.4), titles (§ 7) and sections (§ 6.5): each 404 when the
 // library does not offer the family.
+// The handshake (§ 4.2), the apps (§ 6.2), what a device is missing (§ 6.3), a file (§ 6.6) and an image
+// (§ 7.1).
+[[nodiscard]] Answer handshake(const ServerState& state, const ServerRequest& request, const Caller& caller);
+[[nodiscard]] Answer apps_route(const ServerState& state, const ServerRequest& request, const Caller& caller);
+[[nodiscard]] Answer missing_route(
+    const ServerState& state, const ServerRequest& request, const Caller& caller);
+[[nodiscard]] Answer file_route(
+    const ServerState& state, const ServerRequest& request, const Caller& caller, std::string_view name);
+[[nodiscard]] Answer media_route(
+    const ServerState& state, const ServerRequest& request, const Caller& caller, std::string_view name);
+
 [[nodiscard]] Answer changes_route(
     const ServerState& state, const ServerRequest& request, const Caller& caller);
 [[nodiscard]] Answer titles_route(
