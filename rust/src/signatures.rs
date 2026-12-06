@@ -550,7 +550,9 @@ pub fn verify_request(
             "Signature-Input or Signature is not of the form SPEC.md § 5.4 gives (the label lantern alone, its parameters in their order).",
         ));
     };
-    let group = |c: &regex::Captures<'_>, i: usize| c.get(i).map_or("", |g| g.as_str()).to_owned();
+    let group = |c: &regex::Captures<'_>, i: usize| {
+        c.get(i).map(|g| g.as_str().to_owned()).unwrap_or_default()
+    };
     let covered: Vec<String> = group(&m, 1)
         .split(' ')
         .map(|c| c.replace('"', ""))
