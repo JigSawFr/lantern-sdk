@@ -166,12 +166,18 @@ export abstract class AppLibrary extends AppBase {
     const deadline = Date.now() + Math.min(Number(wait), this.streams.wait) * 1000;
     let found: [HubEvent, Record<string, unknown>][] = [];
     let top = hub.seq;
-    for (;;) {
-      top = hub.seq;
-      found = (await this.visible(account, platform, start)).filter(([e]) => e.seq <= top);
-      const left = deadline - Date.now();
-      if (found.length > 0 || left <= 0 || hub.stopping) break;
-      await hub.wait(left);
+    // A waiting poll holds a slot like a stream does, as many as a stream's (SPEC.md § 18.4), counted apart.
+    const release = this.takeSlot(`p:${this.slotKey(request)}`);
+    try {
+      for (;;) {
+        top = hub.seq;
+        found = (await this.visible(account, platform, start)).filter(([e]) => e.seq <= top);
+        const left = deadline - Date.now();
+        if (found.length > 0 || left <= 0 || hub.stopping) break;
+        await hub.wait(left);
+      }
+    } finally {
+      release();
     }
     const doc: Record<string, unknown> = { schema: SCHEMA, added: [], removed: [] };
     const journal = this.library.journal();

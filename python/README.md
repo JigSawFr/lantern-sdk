@@ -541,7 +541,7 @@ Draft 0.5's families, each an option of `LanternApp`:
   `retry`, `ready`, heartbeats, `Last-Event-ID`), and long polls with
   `changes?since=&wait=`; event ids are `changes` tokens. Each caller gets
   only what it could read (scope, account, platform, rating cap); a token
-  holds `event_streams` streams; a revoked token's stream ends at its next
+  holds `event_streams` streams, and as many waiting long polls; a revoked token's stream ends at its next
   wake, and `app.shutdown()` sends `shutdown` to every stream. A
   MemoryLibrary tells it of its changes (`library`); a server sends its own
   with `app.emit()` or `app.library_changed()`. The Flask and FastAPI

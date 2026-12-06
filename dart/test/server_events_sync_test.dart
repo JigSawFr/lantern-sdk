@@ -181,6 +181,55 @@ void main() {
       expect(second.headers['retry-after'], isNotNull);
     });
 
+    test('a waiting long poll holds a slot, as many as a stream\'s', () async {
+      final running = await serving(events: const EventOptions(streams: 1));
+      addTearDown(running.stop);
+      final token = tokenOf(running, 'watcher', ['library', 'events', 'saves']);
+      final start = await raw(
+        running,
+        'GET',
+        '$api/changes',
+        headers: auth(token),
+      );
+      final since = Uri.encodeQueryComponent(start.json['since']! as String);
+      final waiting = raw(
+        running,
+        'GET',
+        '$api/changes?since=$since&wait=30',
+        headers: auth(token),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // The poll holds the token's slot: a second poll is 429 with a Retry-After
+      final second = await raw(
+        running,
+        'GET',
+        '$api/changes?since=$since&wait=0',
+        headers: auth(token),
+      );
+      expect(second.status, 429);
+      expect(second.headers['retry-after'], isNotNull);
+      expect(second.json['code'], 'slow_down');
+      // The streams are counted apart
+      final opened = await stream(
+        running,
+        token,
+        (lines) => lines.contains('event: ready'),
+      );
+      expect(opened, contains('event: ready'));
+      // The event ends the wait, and the slot is free again
+      running.server.emit('save', {'title_id': '0100AB1200010000'});
+      final answered = await waiting;
+      expect(answered.status, 200, reason: answered.text);
+      expect(list(answered.json['events']), hasLength(1));
+      final free = await raw(
+        running,
+        'GET',
+        '$api/changes?since=$since&wait=0',
+        headers: auth(token),
+      );
+      expect(free.status, 200, reason: free.text);
+    });
+
     test('an id that was never given is 400', () async {
       final running = await serving();
       addTearDown(running.stop);

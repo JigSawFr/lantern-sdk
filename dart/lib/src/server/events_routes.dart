@@ -152,20 +152,19 @@ extension _EventRoutes on LanternServer {
     }
   }
 
-  /// `GET <base>/v1/events` (SPEC.md § 18.1): the stream.
-  Future<ServerReply> _events(ServerRequest request, Caller caller) async {
-    final hub = _hub!;
-    final options = _eventOptions!;
-    final q = _query(request);
-    final platform = _platformOf(request, q, false);
-    final lastId = request.headers['Last-Event-ID']?.trim();
-    var last = _eventStart(
-      q['since'] ?? (lastId == null || lastId.isEmpty ? null : lastId),
-    );
+  /// What a caller's event slots are counted against: its token (a hash of
+  /// the header) or its address.
+  String _slotKey(ServerRequest request) {
     final authorization = request.headers['Authorization'];
-    final key = authorization != null && authorization.isNotEmpty
+    return authorization != null && authorization.isNotEmpty
         ? 't:${sha256Hex(utf8.encode(authorization))}'
         : 'a:${request.remote}';
+  }
+
+  /// A slot of `key`, for a stream or a waiting long poll (SPEC.md § 18.4):
+  /// 429 beyond `limits.event_streams`. Returns what frees it, which frees it
+  /// once whatever the number of calls.
+  void Function() _takeSlot(String key, EventOptions options) {
     final held = _openStreams[key] ?? 0;
     if (held >= options.streams) {
       throw ServerProblem.slowDown(
@@ -176,7 +175,7 @@ extension _EventRoutes on LanternServer {
     }
     _openStreams[key] = held + 1;
     var released = false;
-    void release() {
+    return () {
       if (released) {
         return;
       }
@@ -187,8 +186,20 @@ extension _EventRoutes on LanternServer {
       } else {
         _openStreams[key] = n;
       }
-    }
+    };
+  }
 
+  /// `GET <base>/v1/events` (SPEC.md § 18.1): the stream.
+  Future<ServerReply> _events(ServerRequest request, Caller caller) async {
+    final hub = _hub!;
+    final options = _eventOptions!;
+    final q = _query(request);
+    final platform = _platformOf(request, q, false);
+    final lastId = request.headers['Last-Event-ID']?.trim();
+    var last = _eventStart(
+      q['since'] ?? (lastId == null || lastId.isEmpty ? null : lastId),
+    );
+    final release = _takeSlot(_slotKey(request), options);
     final startPosition = _position();
     final stop = Completer<void>();
     final controller = StreamController<List<int>>(
@@ -316,17 +327,24 @@ extension _EventRoutes on LanternServer {
     );
     var found = <(HubEvent, Map<String, Object?>)>[];
     var top = hub.seq;
-    while (true) {
-      top = hub.seq;
-      found = [
-        for (final f in await _visible(caller, platform, start))
-          if (f.$1.seq <= top) f,
-      ];
-      final left = deadline.difference(DateTime.now());
-      if (found.isNotEmpty || left <= Duration.zero || hub.stopping) {
-        break;
+    // A waiting poll holds a slot like a stream does, as many as a stream's
+    // (SPEC.md § 18.4), counted apart.
+    final release = _takeSlot('p:${_slotKey(request)}', options);
+    try {
+      while (true) {
+        top = hub.seq;
+        found = [
+          for (final f in await _visible(caller, platform, start))
+            if (f.$1.seq <= top) f,
+        ];
+        final left = deadline.difference(DateTime.now());
+        if (found.isNotEmpty || left <= Duration.zero || hub.stopping) {
+          break;
+        }
+        await hub.wait(left);
       }
-      await hub.wait(left);
+    } finally {
+      release();
     }
     var added = <App>[];
     var removed = <String>[];

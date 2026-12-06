@@ -228,16 +228,36 @@ ProblemError slow_down(const ServerState& state, std::string_view detail_text)
 }
 
 // A stream's slot, for a token (a hash of its header) or an address (§ 18.4).
-bool take_slot(const ServerState& state, std::string_view key)
+// `force` takes it past the limit: a long poll the server held asks again, and already has its place.
+bool take_slot(const ServerState& state, std::string_view key, bool force = false)
 {
     detail::EventHub& hub = state.hub;
     const std::scoped_lock lock(hub.mutex);
     const auto found         = hub.streams.find(String(key, state.allocator));
     const std::uint32_t held = found == hub.streams.end() ? 0 : found->second;
-    if (held >= state.event_streams)
+    if (held >= state.event_streams && !force)
         return false;
     hub.streams[String(key, state.allocator)] = held + 1;
     return true;
+}
+
+// The key of a caller's slots: a token (a hash of its header) or an address (§ 18.4).
+String slot_key(const ServerState& state, const ServerRequest& request)
+{
+    String slot(state.allocator);
+    const std::string_view authorization = request.header("Authorization").value_or(std::string_view {});
+    if (authorization.empty())
+    {
+        slot.assign("a:");
+        slot.append(request.remote);
+    }
+    else
+    {
+        const auto hex = to_hex(Sha256::of(authorization));
+        slot.assign("t:");
+        slot.append(hex.data(), hex.size());
+    }
+    return slot;
 }
 
 void release_slot(const ServerState& state, std::string_view key)
@@ -860,19 +880,8 @@ Answer events_route(const ServerState& state, const ServerRequest& request, cons
         = since ? String(*since, state.allocator) : seal_event_since(state, now.epoch, now.position, *start);
 
     // A token holds so many streams, an anonymous caller's address as many
-    String slot(state.allocator);
+    const String slot                    = slot_key(state, request);
     const std::string_view authorization = request.header("Authorization").value_or(std::string_view {});
-    if (authorization.empty())
-    {
-        slot.assign("a:");
-        slot.append(request.remote);
-    }
-    else
-    {
-        const auto hex = to_hex(Sha256::of(authorization));
-        slot.assign("t:");
-        slot.append(hex.data(), hex.size());
-    }
     if (!take_slot(state, slot))
     {
         String why("At most ", state.allocator);
@@ -891,6 +900,22 @@ Answer events_route(const ServerState& state, const ServerRequest& request, cons
         platform->value_or(std::string_view {}), authorization, slot, *start, ready);
     return response;
 }
+
+// A long poll's place among the streams (§ 18.4), free again when the lease is dropped: with the answer,
+// or with the held response when the adapter lets go of it.
+struct SlotLease
+{
+    std::shared_ptr<const ServerState> state;
+    String key;
+    SlotLease(std::shared_ptr<const ServerState> given, String slot)
+        : state(std::move(given))
+        , key(std::move(slot))
+    {
+    }
+    SlotLease(const SlotLease&)            = delete;
+    SlotLease& operator=(const SlotLease&) = delete;
+    ~SlotLease() { release_slot(*state, key); }
+};
 
 Answer long_poll_route(const ServerState& state, const ServerRequest& request, const Caller& caller)
 {
@@ -914,6 +939,19 @@ Answer long_poll_route(const ServerState& state, const ServerRequest& request, c
     if (!cap)
         return std::unexpected(cap.error());
     const Audience audience = Audience::of(state, caller);
+
+    // The poll holds a slot like a stream does, as many as a stream's and counted apart. A request the server held and asks
+    // again has its place already: the response it replaces frees it, so this one is taken past the limit.
+    String slot = slot_key(state, request);
+    slot.insert(0, "p:");
+    if (!take_slot(state, slot, request.resumed))
+    {
+        String why("At most ", state.allocator);
+        why.append(number_text(state.event_streams, state.allocator));
+        why.append(" event streams at once (SPEC.md § 18.4).");
+        return std::unexpected(slow_down(state, why));
+    }
+    const auto lease = std::make_shared<SlotLease>(state.shared_from_this(), std::move(slot));
 
     String events(state.allocator);
     std::size_t found  = 0;
@@ -953,6 +991,7 @@ Answer long_poll_route(const ServerState& state, const ServerRequest& request, c
         held.hold_ms = static_cast<std::uint32_t>(
             std::min<std::uint64_t>(limit - request.waited_ms, std::numeric_limits<std::uint32_t>::max()));
         held.hold_mark = mark;
+        held.keep      = lease;
         return held;
     }
 

@@ -299,6 +299,59 @@ func TestEventsResumeAndLongPoll(t *testing.T) {
 	}
 }
 
+func TestEventsLongPollsShareTheStreamSlots(t *testing.T) {
+	w := newWatch(t, server.Options{Events: &server.EventOptions{Heartbeat: 5, Wait: 30, Streams: 2}})
+	s, start := w.ready("et_sam", "/events")
+	s.res.Body.Close()
+	poll := "/changes?wait=20&since=" + url.QueryEscape(start)
+	done := make(chan response, 2)
+	for i := 0; i < 2; i++ {
+		go func() { done <- w.as("et_sam", "GET", poll, nil) }()
+	}
+	select {
+	case r := <-done:
+		t.Fatalf("early %d %s", r.StatusCode, r.body)
+	case <-time.After(300 * time.Millisecond):
+	}
+	// both polls wait: the token's poll slots are taken, a third poll is refused
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		r := w.as("et_sam", "GET", "/changes?wait=0&since="+url.QueryEscape(start), nil)
+		if r.StatusCode == 429 {
+			if r.Header.Get("Retry-After") != "5" {
+				t.Errorf("%v", r.Header)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the polls hold no slot: %d", r.StatusCode)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if s, res := w.open("et_sam", "/events"); s == nil {
+		t.Errorf("the streams are counted apart: %d", res.StatusCode)
+	}
+	// another token has its own slots
+	if r := w.as("et_lea", "GET", "/changes?wait=0&since="+url.QueryEscape(start), nil); r.StatusCode != 200 {
+		t.Errorf("another token: %d", r.StatusCode)
+	}
+	// the event ends both waits, and the slots are free again
+	w.json("et_sam", "POST", "/requests", map[string]any{"schema": 1, "title_id": "0100ABCD00030000"})
+	for i := 0; i < 2; i++ {
+		select {
+		case r := <-done:
+			if r.StatusCode != 200 {
+				t.Errorf("%d", r.StatusCode)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a long poll did not end with the event")
+		}
+	}
+	if r := w.as("et_sam", "GET", "/changes?wait=0&since="+url.QueryEscape(start), nil); r.StatusCode != 200 {
+		t.Errorf("the slots are not free: %d", r.StatusCode)
+	}
+}
+
 func TestEventsBadAndOldTokens(t *testing.T) {
 	w := newWatch(t, server.Options{Events: &server.EventOptions{Heartbeat: 5, Wait: 30, Keep: 2}})
 	_, start := w.ready("et_sam", "/events")
