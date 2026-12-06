@@ -13,16 +13,24 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'digest.dart';
 import 'documents.dart';
 import 'download.dart';
 import 'error.dart';
 import 'generated/models.dart';
+import 'homebrew.dart';
 import 'http.dart';
 import 'limits.dart';
+import 'pairing.dart';
 import 'problem.dart';
 import 'signatures.dart';
 import 'transport.dart';
 import 'vocabulary.dart' show families;
+
+part 'client_admin.dart';
+part 'client_pairing.dart';
+part 'client_saves.dart';
+part 'client_shelf.dart';
 
 const int _errorBody = 1 << 16;
 const List<String> _missingWants = <String>['base', 'update', 'dlc'];
@@ -214,14 +222,25 @@ final class _Call {
   final List<(String, String)> headers = <(String, String)>[];
   List<int> statuses = const <int>[200];
 
+  /// The statuses that carry no document (`204`): the body is dropped.
+  List<int> emptyStatuses = const <int>[];
+
+  /// Sent without the account's token and key (a pairing starts so).
+  bool anonymous = false;
+
+  /// The key that signs when the call is [anonymous] (a pairing's poll).
+  SigningKey? signer;
+
   _Call(this.what, this.path);
 }
 
 /// An answer the client accepted: its status, headers and body.
 final class _Reply {
+  final int status;
+  final Headers headers;
   final Uint8List body;
 
-  const _Reply(this.body);
+  const _Reply(this.status, this.headers, this.body);
 }
 
 /// A client of one server.
@@ -370,7 +389,7 @@ final class Client {
       if (!anonymous && token != null) {
         headers.set('Authorization', 'Bearer $token');
       }
-      final key = anonymous ? null : _key;
+      final key = call.signer ?? (anonymous ? null : _key);
       if (key != null) {
         final stamp = now < 0 ? 0 : now.truncate();
         final signed = await key.signRequest(
@@ -489,7 +508,7 @@ final class Client {
   Future<_Reply> _send(_Call call) async {
     final url = await _callUrl(call);
     for (var attempt = 0; attempt < 2; attempt++) {
-      final request = await _prepare(call, url);
+      final request = await _prepare(call, url, anonymous: call.anonymous);
       final response = await transport.send(request, timeout: _options.timeout);
       _lastSpki = response.spki;
       final signed = request.headers.contains('Signature');
@@ -530,7 +549,11 @@ final class Client {
       if (call.wellKnown) {
         _acceptHandshake(body, headers);
       }
-      return _Reply(body);
+      return _Reply(status, headers, body);
+    }
+    if (call.emptyStatuses.contains(status)) {
+      await _discard(response);
+      return _Reply(status, headers, Uint8List(0));
     }
     Uint8List body;
     try {

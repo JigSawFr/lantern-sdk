@@ -55,7 +55,55 @@ Future<void> main() async {
   ], List<int>.filled(64, 0))) {
     throw StateError('small order');
   }
+  homebrewSmoke();
   await clientSmoke();
+}
+
+/// Homebrew's checks: the folding that compares two paths (Unicode, no `dart:io`),
+/// a manifest's digest, and where a package writes.
+void homebrewSmoke() {
+  if (caselessKey('/a/Stra\u00dfe') != caselessKey('/A/STRASSE') ||
+      caselessKey('\u00e9') != caselessKey('e\u0301')) {
+    throw StateError('caselessKey');
+  }
+  final manifest = [
+    ManifestEntry(
+      path: '/switch/org.example.paperlamp/paperlamp.nro',
+      size: 10,
+      sha256: 'b' * 64,
+    ),
+  ];
+  final entry = Homebrew(
+    id: 'org.example.paperlamp',
+    platform: 'switch',
+    name: 'Paper lamp',
+    version: '1.0.0',
+    build: 1,
+    package: Package(
+      format: 'zip',
+      file: '/f',
+      size: 10,
+      sha256: 'a' * 64,
+      manifestSha256: manifestDigest(manifest),
+      manifest: manifest,
+    ),
+  );
+  if (installPlan(entry).free.length != 1) {
+    throw StateError('installPlan');
+  }
+  try {
+    checkManifest([
+      ...manifest,
+      ManifestEntry(
+        path: manifest.first.path.toUpperCase(),
+        size: 1,
+        sha256: 'c' * 64,
+      ),
+    ]);
+    throw StateError('two paths that differ by case');
+  } on DocumentException {
+    // refused, as it must be
+  }
 }
 
 /// A client over a transport that answers from memory: the handshake, a page

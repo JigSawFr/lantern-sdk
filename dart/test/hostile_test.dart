@@ -16,15 +16,9 @@ import 'package:test/test.dart';
 
 import 'support/servers.dart';
 
-/// What the scenarios of a later slice need (SPEC.md: homebrew, pairing,
-/// events, mirrors, the static library).
+/// What the scenarios of a later slice need (SPEC.md: events, mirrors, the
+/// static library).
 const Map<String, String> later = {
-  'manifest-dotdot': 'D4, homebrew',
-  'manifest-relative': 'D4, homebrew',
-  'manifest-outside': 'D4, homebrew',
-  'manifest-too-long': 'D4, homebrew',
-  'small-order-key': 'D4, homebrew',
-  'pairing-elsewhere': 'D4, pairing',
   'forged-grant': 'D5, peers',
   'expired-grant': 'D5, peers',
   'oversized-event': 'D5, events',
@@ -213,6 +207,76 @@ void main() {
         expect(await h.waitFor(2), hasLength(2));
       });
     }
+  }, skip: skipWithoutPython);
+
+  group('a homebrew entry that cannot be installed', () {
+    Future<(Client, Hostile, Homebrew)> entryOf(String name) async {
+      final h = await scenario(name);
+      final (client, _) = await clientOf(h);
+      final entry = await client.homebrewEntry(
+        'org.example.paperlamp',
+        platform: 'switch',
+      );
+      return (client, h, entry);
+    }
+
+    for (final name in [
+      'manifest-dotdot',
+      'manifest-relative',
+      'manifest-outside',
+    ]) {
+      test('$name: the install plan is refused', () async {
+        final (_, h, entry) = await entryOf(name);
+        expect(
+          () => installPlan(entry),
+          throwsA(isA<RefusedHomebrewException>()),
+          reason: h.expect,
+        );
+      });
+    }
+
+    test('manifest-too-long: refused as a document', () async {
+      final h = await scenario('manifest-too-long');
+      final (client, _) = await clientOf(h);
+      await expectLater(
+        client.homebrewEntry('org.example.paperlamp', platform: 'switch'),
+        throwsA(isA<DocumentException>()),
+        reason: h.expect,
+      );
+    });
+
+    test('small-order-key: the signature does not verify', () async {
+      final (_, h, entry) = await entryOf('small-order-key');
+      final signature = entry.signature;
+      expect(signature, isNotNull, reason: h.expect);
+      expect(
+        await signatureOk(entry, entry.package, signature!),
+        isFalse,
+        reason: h.expect,
+      );
+      await expectLater(
+        checkPackage(entry, entry.package),
+        throwsA(isA<IntegrityException>()),
+        reason: h.expect,
+      );
+    });
+  }, skip: skipWithoutPython);
+
+  group('a pairing code that points elsewhere', () {
+    test('pairing-elsewhere: shows nothing, polls nothing', () async {
+      final h = await scenario('pairing-elsewhere');
+      final (client, _) = await clientOf(h);
+      await expectLater(
+        client.pair('Lea\'s console', ['library']),
+        throwsA(isA<DocumentException>()),
+        reason: h.expect,
+      );
+      final seen = await h.waitFor(2);
+      expect(seen.map((r) => '${r.method} ${r.path}'), [
+        'GET /.well-known/lantern',
+        'POST /api/lantern/v1/pairing',
+      ]);
+    });
   }, skip: skipWithoutPython);
 
   test(
