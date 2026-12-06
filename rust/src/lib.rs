@@ -18,6 +18,7 @@ pub mod download;
 pub mod e2e;
 pub mod error;
 pub mod events;
+mod fsafe;
 pub mod generated;
 pub mod homebrew;
 pub mod http;

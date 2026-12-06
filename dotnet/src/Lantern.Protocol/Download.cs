@@ -149,7 +149,7 @@ public sealed class FileSink(string path) : IDownloadSink
         try
         {
             // on disk before the next chunk: a cut connection resumes from it
-            await using var file = new FileStream(_part, FileMode.Append, FileAccess.Write, FileShare.None, 1, useAsync: true);
+            await using var file = SafeFiles.AppendPart(_part);
             await file.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
         }
         catch (IOException error)
@@ -177,7 +177,7 @@ public sealed class FileSink(string path) : IDownloadSink
     {
         try
         {
-            File.Move(_part, _path, overwrite: true);
+            SafeFiles.Commit(_part, _path);
             return ValueTask.CompletedTask;
         }
         catch (IOException error)

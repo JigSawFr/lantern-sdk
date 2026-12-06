@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from lantern import _files
 from lantern._base import SCHEMA, DocumentError, JSONObject, JSONValue
 from lantern._files import replace_file
 from lantern._generated.models import Save
@@ -350,7 +351,7 @@ class FileSaveStore:
             self._check_writable()
             part = self._part(session.id)
             part.parent.mkdir(parents=True, exist_ok=True)
-            part.write_bytes(b"")
+            _files.open_part(part, resume=False).close()
             self._sessions()[session.id] = {
                 "user": session.user,
                 "save": _public(session.save).to_json(),
@@ -375,7 +376,7 @@ class FileSaveStore:
         with self._lock:
             self._check_writable()
             part = self._part(upload_id)
-            with part.open("ab") as f:
+            with _files.open_part(part, resume=True) as f:
                 f.write(data)
             return part.stat().st_size
 
@@ -402,7 +403,7 @@ class FileSaveStore:
                 raise KeyError(upload_id)
             target = self._archive_path(save.save_id)
             target.parent.mkdir(parents=True, exist_ok=True)
-            self._part(upload_id).replace(target)
+            _files.commit_part(self._part(upload_id), target)
             self._sessions().pop(upload_id, None)
             self._record(session.user, save)
             self._write()

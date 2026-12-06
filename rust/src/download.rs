@@ -2,7 +2,7 @@
 //! sink already holds, hashed as it arrives, and committed only once its size
 //! and SHA-256 are right (SPEC.md § 6.6).
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -137,11 +137,7 @@ impl DownloadSink for FileSink {
         Ok(Box::new(File::open(&self.part).map_err(|e| io(&e))?))
     }
     fn append(&mut self, chunk: &[u8]) -> Result<()> {
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.part)
-            .map_err(|e| io(&e))?;
+        let mut file = crate::fsafe::open_part(&self.part, 0o600).map_err(|e| io(&e))?;
         file.seek(SeekFrom::End(0)).map_err(|e| io(&e))?;
         file.write_all(chunk).map_err(|e| io(&e))
     }
@@ -153,7 +149,7 @@ impl DownloadSink for FileSink {
         }
     }
     fn commit(&mut self) -> Result<()> {
-        std::fs::rename(&self.part, &self.path).map_err(|e| io(&e))
+        crate::fsafe::commit(&self.part, &self.path).map_err(|e| io(&e))
     }
 }
 

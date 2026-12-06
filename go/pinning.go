@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 )
 
 // ErrNewerOnDisk is a file of a newer schema than this library reads: it is read as absent and
@@ -293,30 +295,13 @@ func (s *FileServerStore) Save(record *ServerRecord) error { return s.update(rec
 // Forget implements ServerStore.
 func (s *FileServerStore) Forget(uid string) error { return s.update(uid, nil) }
 
-// writeAtomic writes a file through a temporary one, readable by its owner alone.
+// writeAtomic writes a file through a temporary one, readable by its owner alone, synced before the
+// rename that publishes it.
 func writeAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".lantern-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name) // after a rename, there is nothing left to remove
-	if err := tmp.Chmod(0o600); err != nil && !errors.Is(err, os.ErrInvalid) {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return fsx.WriteFile(path, data, 0o600)
 }
 
 // InvitationLink is what an invitation's link carries (SPEC.md § 5.5): the server's origin, the

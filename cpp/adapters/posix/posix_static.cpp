@@ -141,7 +141,11 @@ Result<void> DirectoryStaticSink::begin(std::string_view path)
     if (ec)
         return fail(Category::storage, "a folder of the static library cannot be made");
     temporary_ = target_ + ".part";
-    fd_        = ::open(temporary_.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    // What an earlier run left under this name (or a link someone put there) goes first: unlink removes a
+    // link, never what it points to. Then the name is made, and only if it is free, without following a link.
+    if (::unlink(temporary_.c_str()) != 0 && errno != ENOENT)
+        return std::unexpected(system_error("a file of the static library"));
+    fd_ = ::open(temporary_.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
     if (fd_ < 0)
         return std::unexpected(system_error("a file of the static library"));
     return {};
@@ -182,6 +186,14 @@ Result<void> DirectoryStaticSink::end(bool keep)
         const Error error = system_error("a file of the static library");
         ::unlink(temporary_.c_str());
         return std::unexpected(error);
+    }
+    // The rename itself must outlive a power cut: the folder that holds the name is synced too (best effort,
+    // the file is already whole)
+    const std::string folder = std::filesystem::path(target_).parent_path().string();
+    if (const int dir = ::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC); dir >= 0)
+    {
+        (void)::fsync(dir);
+        ::close(dir);
     }
     return {};
 }

@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -564,7 +566,7 @@ func (l *Library) Download(ctx context.Context, rel string, size int64, sha256, 
 	}
 	defer f.Close()
 	part := dest + ".part"
-	out, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	out, err := fsx.OpenPart(part, 0o600, true)
 	if err != nil {
 		return err
 	}
@@ -597,8 +599,5 @@ func (l *Library) Download(ctx context.Context, rel string, size int64, sha256, 
 			return cerr
 		}
 	}
-	if err = out.Close(); err != nil {
-		return err
-	}
-	return os.Rename(part, dest)
+	return fsx.Commit(out, part, dest)
 }

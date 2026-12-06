@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 	"strconv"
 	"strings"
 	"time"
@@ -264,11 +266,7 @@ func download(ctx context.Context, size int64, sha, path string, progress func(d
 		return err
 	}
 	defer file.Close()
-	flags := os.O_WRONLY | os.O_CREATE
-	if file.Restarted || offset == 0 {
-		flags |= os.O_TRUNC
-	}
-	out, err := os.OpenFile(part, flags, 0o600)
+	out, err := fsx.OpenPart(part, 0o600, file.Restarted || offset == 0)
 	if err != nil {
 		return err
 	}
@@ -303,14 +301,7 @@ func download(ctx context.Context, size int64, sha, path string, progress func(d
 			return rerr
 		}
 	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	return os.Rename(part, path)
+	return fsx.Commit(out, part, path)
 }
 
 func hashFile(path string, size int64) (*lantern.Sha256, error) {

@@ -184,9 +184,7 @@ public sealed class StaticWriter
         };
 
         // The handshake last, through a temporary file: a reader never sees one before its pages
-        var temp = At("." + StaticLayout.HandshakeFile + ".part");
-        await File.WriteAllBytesAsync(temp, Encoding.UTF8.GetBytes(hello.ToJsonString(Plain)), cancellationToken).ConfigureAwait(false);
-        File.Move(temp, At(StaticLayout.Handshake()), overwrite: true);
+        await SafeFiles.WriteAtomicAsync(At(StaticLayout.Handshake()), Encoding.UTF8.GetBytes(hello.ToJsonString(Plain)), published: true, cancellationToken).ConfigureAwait(false);
         _documents++;
         return new StaticSummary(_documents, _files, _indexes.Count, platforms);
     }
@@ -271,7 +269,7 @@ public sealed class StaticWriter
     {
         var target = At(rel);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        await File.WriteAllBytesAsync(target, Encoding.UTF8.GetBytes(doc.ToJsonString(Plain)), cancellationToken).ConfigureAwait(false);
+        await SafeFiles.WriteAtomicAsync(target, Encoding.UTF8.GetBytes(doc.ToJsonString(Plain)), published: true, cancellationToken).ConfigureAwait(false);
         _documents++;
     }
 
@@ -312,7 +310,7 @@ public sealed class StaticWriter
 
             var target = At(StaticLayout.Chunks(sha));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            await File.WriteAllBytesAsync(target, raw, cancellationToken).ConfigureAwait(false);
+            await SafeFiles.WriteAtomicAsync(target, raw, published: true, cancellationToken).ConfigureAwait(false);
             _indexes.Add(sha);
         }
 
@@ -503,7 +501,7 @@ public static partial class StaticExport
     {
         using var hash = new Sha256();
         await using (var source = reference.Open(0, reference.Size))
-        await using (var target = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        await using (var target = SafeFiles.CreateReplacing(dest, published: true))
         {
             var buffer = new byte[81920];
             int read;

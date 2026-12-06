@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -255,6 +256,23 @@ func TestRoundTrip(t *testing.T) {
 		var last int64
 		if err := lib.DownloadApp(ctx, chunked, dest, func(done, total int64) { last = done }); err != nil {
 			t.Fatal(err)
+		}
+		if st, _ := os.Stat(dest); runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
+			t.Errorf("an app downloaded with mode %o: it is the owner's alone", st.Mode().Perm())
+		}
+		if runtime.GOOS != "windows" {
+			victim := filepath.Join(t.TempDir(), "victim")
+			os.WriteFile(victim, []byte("keep"), 0o600)
+			target := filepath.Join(t.TempDir(), "app2.bin")
+			if err := os.Symlink(victim, target+".part"); err != nil {
+				t.Fatal(err)
+			}
+			if err := lib.DownloadApp(ctx, chunked, target, nil); err == nil {
+				t.Error("a download went through a symlinked .part")
+			}
+			if b, _ := os.ReadFile(victim); string(b) != "keep" {
+				t.Error("the file behind the symlink was written")
+			}
 		}
 		data, _ := os.ReadFile(dest)
 		if int64(len(data)) != chunked.Size || last != chunked.Size || lantern.SHA256Hex(data) != chunked.SHA256 {

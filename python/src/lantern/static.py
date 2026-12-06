@@ -71,6 +71,7 @@ from typing import TypeVar
 from urllib.parse import quote, urljoin, urlsplit
 from urllib.request import url2pathname
 
+from lantern import _files
 from lantern._base import SCHEMA, DocumentError, JSONObject, JSONValue, LanternError
 from lantern._generated.models import (
     App,
@@ -393,7 +394,7 @@ class StaticLibrary:
         chunks, close = opened
         hasher = Sha256()
         try:
-            with part.open("wb") as f:
+            with _files.open_part(part, resume=False) as f:
                 for piece in chunks:
                     verifier.feed(hasher, piece)
                     f.write(piece)
@@ -403,7 +404,7 @@ class StaticLibrary:
             raise
         finally:
             close()
-        part.replace(target)
+        _files.commit_part(part, target)
         return target
 
 
@@ -682,19 +683,18 @@ def export(
     for rel, data in docs.items():
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        _files.replace_file(target, data, mode=0o644)
     for sha, index in indexes.items():
         target = root / layout_path("chunks", ident=sha)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(index)  # its bytes as kept: those whose size and SHA-256 `chunks` gives (SPEC.md § 22.1)
+        # its bytes as kept: those whose size and SHA-256 `chunks` gives (SPEC.md § 22.1)
+        _files.replace_file(target, index, mode=0o644)
     for sha, ref in blobs.items():
         _copy(ref, root / layout_path("blob", ident=sha))
     for cid, ref in texts.items():
         _copy(ref, root / layout_path("cheat", ident=cid))
     root.mkdir(parents=True, exist_ok=True)
-    tmp = root / (HANDSHAKE + ".tmp")
-    tmp.write_bytes(_dump(hello))
-    tmp.replace(root / HANDSHAKE)
+    _files.replace_file(root / HANDSHAKE, _dump(hello), mode=0o644)
     return {
         "documents": len(docs) + 1,
         "files": len(blobs) + len(texts),
@@ -706,8 +706,9 @@ def export(
 def _copy(ref: object, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     data = getattr(ref, "data", None)
+    target.unlink(missing_ok=True)  # a link goes, not its target
     if data is not None:
-        target.write_bytes(data)
+        _files.replace_file(target, data, mode=0o644)
     else:
         shutil.copyfile(str(getattr(ref, "path", "")), target)
     # A file copied wrong is never served: checked again, as a reader will.

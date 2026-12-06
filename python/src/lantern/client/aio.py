@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import BinaryIO, TypeVar
 from urllib.parse import quote
 
-from lantern import e2e
+from lantern import _files, e2e
 from lantern import sync as syncing
 from lantern._base import LanternError
 from lantern._generated.models import (
@@ -977,13 +977,13 @@ class AsyncLanternClient:
             hasher = await asyncio.to_thread(sha256_file, part, offset) if offset else Sha256()
             if offset == size:
                 if not await asyncio.to_thread(part.exists):  # an empty file: nothing was ever written
-                    await asyncio.to_thread(part.touch)
+                    await asyncio.to_thread(lambda: _files.open_part(part, resume=True).close())
                 try:
                     verifier.finish(hasher)
                 except IntegrityError:
                     await asyncio.to_thread(part.unlink)
                     continue
-                await asyncio.to_thread(part.replace, target)
+                await asyncio.to_thread(_files.commit_part, part, target)
                 return target
             headers = {"Accept": "*/*"} | ({"Range": f"bytes={offset}-"} if offset else {})
             request = self.core.prepare("GET", self.core.url(url), headers=headers)
@@ -1015,7 +1015,7 @@ class AsyncLanternClient:
             except IntegrityError:
                 await asyncio.to_thread(part.unlink, missing_ok=True)
                 raise
-            await asyncio.to_thread(part.replace, target)
+            await asyncio.to_thread(_files.commit_part, part, target)
             return target
         raise LanternError(f"{url}: the download could not be resumed")
 
@@ -1333,7 +1333,7 @@ def _part_size(part: Path, resume: bool) -> int:
 
 
 def _open(path: Path, mode: str) -> BinaryIO:
-    return path.open(mode)  # type: ignore[return-value]
+    return _files.open_part(path, resume=mode == "ab")
 
 
 async def _error_body(response: AsyncResponse) -> bytes:

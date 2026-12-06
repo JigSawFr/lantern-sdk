@@ -7,6 +7,8 @@
 import 'dart:io';
 
 import 'package:lantern_protocol/io.dart';
+import 'package:lantern_protocol/lantern_protocol.dart' show TransportException;
+import 'package:lantern_protocol/src/safe_files.dart' show writeAtomic;
 import 'package:test/test.dart';
 
 void main() {
@@ -54,5 +56,27 @@ void main() {
     ]);
     await next.reset();
     expect(File('${dir.path}/game.nsp.part').existsSync(), isFalse);
+  });
+
+  test('never appends through a link planted at the part', () async {
+    final victim = File('${dir.path}/victim')..writeAsStringSync('keep');
+    Link('${dir.path}/game.nsp.part').createSync(victim.path);
+    final sink = FileSink('${dir.path}/game.nsp');
+    await expectLater(
+      sink.append([1, 2, 3]),
+      throwsA(isA<TransportException>()),
+    );
+    expect(victim.readAsStringSync(), 'keep');
+  });
+
+  test('writeAtomic replaces a link instead of following it', () async {
+    final victim = File('${dir.path}/victim')..writeAsStringSync('keep');
+    final target = File('${dir.path}/site/page.json');
+    target.parent.createSync();
+    Link(target.path).createSync(victim.path);
+    await writeAtomic(target, [110, 101, 119]);
+    expect(victim.readAsStringSync(), 'keep');
+    expect(target.readAsStringSync(), 'new');
+    expect(target.parent.listSync().map((e) => e.path), [target.path]);
   });
 }
