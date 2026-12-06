@@ -295,6 +295,22 @@ public sealed class HostileTests : IDisposable
     }
 
     [Fact]
+    public async Task APeerAtAPublicAddressIsSentNoGrant()
+    {
+        var h = await Scenario("public-peer");
+        var client = ClientOf(h, baseRoute: "/api/lantern");
+        var app = (await All(client.AppsAsync())).First();
+        var hello = await client.HandshakeAsync();
+        var peers = new Silent();
+        var sink = new MemorySink();
+        var peer = new Peer("203.0.113.9", 47116, "/lantern", true, "p", "Noor's console", 2, [hello.Uid], "https://203.0.113.9:47116/lantern");
+        var from = await client.DownloadAppViaAsync(app, sink, new Sources { Peers = [peer], PeerTransport = peers });
+        Assert.Equal(Source.Server, from);
+        Assert.Equal(0, peers.Calls); // not a connection to the public address
+        Assert.Equal(app.Sha256, Digests.Sha256Hex(sink.Bytes));
+    }
+
+    [Fact]
     public async Task AMirrorThatServesOtherBytesIsRefusedAndSeesNoToken()
     {
         var h = await Scenario("mirror-wrong-bytes");
@@ -350,7 +366,7 @@ public sealed class HostileTests : IDisposable
             "redirect", "bad-digest", "wrong-bytes", "extra-bytes", "truncated", "wrong-content-range", "expired-challenge",
             "replayed-challenge", "manifest-dotdot", "manifest-relative", "manifest-outside", "manifest-too-long",
             "small-order-key", "pairing-elsewhere", "oversized-event", "forged-grant", "expired-grant", "mirror-wrong-bytes",
-            "mirror-url-injection", "static-newer-schema",
+            "mirror-url-injection", "static-newer-schema", "public-peer",
         ];
         var missing = listed.Where(n => !tested.Contains(n) && !Later.ContainsKey(n)).ToList();
         Assert.True(missing.Count == 0, "a scenario without a test: " + string.Join(", ", missing));

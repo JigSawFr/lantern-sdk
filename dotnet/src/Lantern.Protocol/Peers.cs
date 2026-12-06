@@ -430,10 +430,10 @@ public static class PeerRules
 
     /// <summary>
     /// The address of a file on a peer: <c>&lt;peer base&gt;/v1/blobs/sha256/&lt;hex&gt;</c>. The peer's own address is
-    /// checked again: a grant never goes over plain HTTP to an address outside a private network (L-19.4-6).
+    /// checked again: a grant never goes to an address outside a private network, <c>https</c> or not (L-19.4-6, § 19.5).
     /// </summary>
     /// <exception cref="DocumentException">A <paramref name="sha256"/> that is not 64 lower-case hex digits or an address that is not a peer's.</exception>
-    /// <exception cref="InsecureTransportException">Plain HTTP to a public address.</exception>
+    /// <exception cref="InsecureTransportException">An address that is not of a private network.</exception>
     public static string BlobUrl(string peer, string sha256)
     {
         ArgumentNullException.ThrowIfNull(peer);
@@ -450,19 +450,15 @@ public static class PeerRules
             throw new DocumentException("peer", "not a peer's address");
         }
 
-        switch (parsed.Scheme)
+        if (parsed.Scheme is not ("https" or "http"))
         {
-            case "https":
-                break;
-            case "http":
-                if (!PlainHttpToPeer(parsed.Host))
-                {
-                    throw new InsecureTransportException(parsed.Host + ": a grant goes over plain HTTP only to a private network (SPEC.md § 19.4)");
-                }
+            throw new DocumentException("peer", "not a peer's address");
+        }
 
-                break;
-            default:
-                throw new DocumentException("peer", "not a peer's address");
+        // A peer is on the LAN (SPEC.md § 19.5): the grant goes to no name and no public address, `tls=1` or not.
+        if (!PlainHttpToPeer(parsed.Host))
+        {
+            throw new InsecureTransportException(parsed.Host + ": a grant goes only to an address of a private network (SPEC.md § 19.5)");
         }
 
         return peer.TrimEnd('/') + "/v1/blobs/sha256/" + sha256;

@@ -2,7 +2,16 @@ import { LanternError } from "../base.ts";
 import { IntegrityError, UnexpectedResponse, Unsupported } from "../errors.ts";
 import type { App, Grant, Package } from "../generated/models.ts";
 import * as models from "../generated/models.ts";
-import { blobUrl, GRANT_HEADER, type GrantPayload, grantKey, type Peer, usableMirrors, verifyGrant } from "../peers.ts";
+import {
+  blobUrl,
+  GRANT_HEADER,
+  type GrantPayload,
+  grantKey,
+  type Peer,
+  peerOnLan,
+  usableMirrors,
+  verifyGrant,
+} from "../peers.ts";
 import type { DownloadOptions, SourceOptions } from "./client_common.ts";
 import { ClientEvents } from "./client_events.ts";
 import { type DownloadSink, Verifier } from "./download.ts";
@@ -43,6 +52,7 @@ export abstract class ClientPeers extends ClientEvents {
    * as any answer of a peer. No credential of the server goes to it (L-19.1-2).
    */
   async peerHolds(peer: Peer, sha256: string, grant: string): Promise<boolean> {
+    if (!peerOnLan(peer)) return false; // the grant goes to no public address
     const transport = this.elsewhere({ verify: false });
     const request = this.elsewhereRequest("HEAD", blobUrl(peer.url, sha256), { [GRANT_HEADER]: grant });
     const response = await transport.send(request, { timeout: Math.min(this.timeout, 10) });
@@ -116,7 +126,7 @@ export abstract class ClientPeers extends ClientEvents {
     const progress = options.progress !== undefined ? { progress: options.progress } : {};
     if (options.peers !== undefined && options.peers.length > 0) {
       const hello = this.hello ?? (await this.handshake());
-      const asked = options.peers.filter((p) => p.servers.includes(hello.uid)).slice(0, 2);
+      const asked = options.peers.filter((p) => p.servers.includes(hello.uid) && peerOnLan(p)).slice(0, 2);
       if (asked.length > 0) {
         let granted: string | undefined;
         try {

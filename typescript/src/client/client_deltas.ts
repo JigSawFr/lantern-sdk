@@ -4,7 +4,7 @@ import { digestSha256 } from "../digest.ts";
 import { IntegrityError, NewerSchema, ProblemError, UnexpectedResponse } from "../errors.ts";
 import type { App, ChunksRef, Package } from "../generated/models.ts";
 import { JSON_TYPE } from "../http.ts";
-import { blobUrl, GRANT_HEADER, usableMirrors } from "../peers.ts";
+import { blobUrl, GRANT_HEADER, peerOnLan, usableMirrors } from "../peers.ts";
 import {
   type DeltaFileArg,
   type DeltaOptions,
@@ -142,7 +142,7 @@ export abstract class ClientDeltas extends ClientPeers {
     };
     if (options.peers !== undefined && options.peers.length > 0) {
       const hello = this.hello ?? (await this.handshake());
-      const asked = options.peers.filter((p) => p.servers.includes(hello.uid)).slice(0, 2);
+      const asked = options.peers.filter((p) => p.servers.includes(hello.uid) && peerOnLan(p)).slice(0, 2);
       if (asked.length > 0) {
         try {
           const granted = (await this.grant(file.sha256)).grant;

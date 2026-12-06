@@ -545,8 +545,11 @@ TEST_CASE("peers: a grant asked and checked by peers.key, then the file from a p
     // L-19.4-6: no grant over plain HTTP outside a private network
     PeerEndpoint outside { "203.0.113.5", 47116, "/lantern", false };
     CHECK_FALSE(setup.client->peer_holds(outside, held));
+    // A peer is on the LAN (§ 19.5): no grant to a public address either, `tls=1` or not
     PeerEndpoint tls { "203.0.113.5", 47116, "/lantern", true };
-    CHECK(peer_blob_url(tls, sha));
+    CHECK_FALSE(peer_blob_url(tls, sha));
+    CHECK_FALSE(setup.client->peer_holds(tls, held));
+    CHECK(peer_blob_url({ "192.168.1.30", 47116, "/lantern", true }, sha));
     CHECK(grant_key_of(*setup.client->server()));
 }
 

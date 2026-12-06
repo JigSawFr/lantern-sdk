@@ -73,6 +73,7 @@ COVERED = {
     "mirror-wrong-bytes",
     "mirror-url-injection",
     "static-newer-schema",
+    "public-peer",
 }
 
 
@@ -224,6 +225,17 @@ def test_a_grant_that_does_not_verify(hostile: HostileServer, tmp_path: Path) ->
         got = c.download_from(the_app(c), tmp_path / "frost.nsp", peers=[peer])  # the server's file, then
         assert hashlib.sha256(got.read_bytes()).hexdigest() == FILE_SHA256
     assert peer_requests.requests == []  # the grant went to no peer
+
+
+@pytest.mark.parametrize("hostile", ["public-peer"], indirect=True)
+def test_a_peer_at_a_public_address(hostile: HostileServer, tmp_path: Path) -> None:
+    peer_requests = FakeTransport(lambda r: (200, {}, FILE))
+    peer = FoundPeer("203.0.113.9", 47116, "/lantern", True, "a-peer", "Noor's console", 2, (hostile_uid(),))
+    with client(hostile, peer_transport=peer_requests) as c:
+        got = c.download_from(the_app(c), tmp_path / "frost.nsp", peers=[peer])  # the server's file
+        assert hashlib.sha256(got.read_bytes()).hexdigest() == FILE_SHA256
+    assert peer_requests.requests == []  # the grant went to no public address
+    assert not any(r["grant"] for r in hostile.requests)
 
 
 def hostile_uid() -> str:

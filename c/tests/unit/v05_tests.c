@@ -396,6 +396,9 @@ static void peers_and_their_datagrams(void)
     lantern_string_free(url);
     peer.host = "203.0.113.5";
     CHECK(lantern_peer_blob_url(&peer, sha, NULL, &url, &error) < 0);
+    /* a peer is on the LAN (§ 19.5): no grant to a public address, tls=1 or not */
+    peer.tls = true;
+    CHECK(lantern_peer_blob_url(&peer, sha, NULL, &url, &error) < 0);
 }
 
 /* A console that shares one file. */

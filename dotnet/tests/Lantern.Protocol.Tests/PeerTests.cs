@@ -165,6 +165,9 @@ public sealed class PeerTests
             "http://192.168.1.5:8080/lantern/v1/blobs/sha256/" + Sha,
             PeerRules.BlobUrl("http://192.168.1.5:8080/lantern/", Sha));
         Assert.Throws<InsecureTransportException>(() => PeerRules.BlobUrl("http://8.8.8.8/x", Sha));
+        Assert.Throws<InsecureTransportException>(() => PeerRules.BlobUrl("https://203.0.113.9:47116/lantern", Sha));
+        Assert.Throws<InsecureTransportException>(() => PeerRules.BlobUrl("https://peer.example.org/lantern", Sha));
+        Assert.StartsWith("https://192.168.1.5", PeerRules.BlobUrl("https://192.168.1.5:8080/lantern", Sha), StringComparison.Ordinal);
         foreach (var bad in new[] { "ftp://192.168.1.5/x", "https://u:p@h/x", "https://h/x?q=1", "https://h/x#f", "nothing" })
         {
             Assert.Throws<DocumentException>(() => PeerRules.BlobUrl(bad, Sha));
