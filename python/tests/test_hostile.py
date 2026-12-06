@@ -72,6 +72,7 @@ COVERED = {
     "oversized-event",
     "mirror-wrong-bytes",
     "mirror-url-injection",
+    "file-url-injection",
     "static-newer-schema",
     "public-peer",
 }
@@ -280,6 +281,19 @@ def test_a_mirror_url_with_a_control_character(hostile: HostileServer, tmp_path:
     assert not any(r["injected"] for r in hostile.requests)  # no header smuggled into a request
     paths = [r["path"] for r in hostile.requests if r["method"] == "GET"]
     assert paths[-1] == "/api/lantern/v1/files/f_frost"  # the server's file, in the end
+
+
+@pytest.mark.parametrize("hostile", ["file-url-injection"], indirect=True)
+def test_a_file_path_with_a_control_character(hostile: HostileServer, tmp_path: Path) -> None:
+    with client(hostile) as c:
+        apps = c.apps().items
+        assert len(apps) == 5
+        for i, a in enumerate(apps):
+            with pytest.raises(lantern.LanternError):
+                c.download_from(a, tmp_path / f"f{i}.nsp", mirrors=False)
+    assert not any(r["injected"] for r in hostile.requests)  # no header smuggled into a request
+    assert all(" " not in r["path"] and all(0x20 < ord(ch) < 0x7F for ch in r["path"]) for r in hostile.requests)
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("hostile", ["static-newer-schema"], indirect=True)

@@ -339,7 +339,10 @@ class ClientCore:
 
     def url(self, path: str) -> str:
         """An absolute URL for a path or URL a document gave (`file`, `poll`…), on the server's origin
-        unless it names another."""
+        unless it names another. A space or a control character (CR, LF, NUL, DEL) would end the request line
+        it goes into, so it is refused (and `urljoin` would drop a CR or LF without a word)."""
+        if any(ch <= " " or ch == "\x7f" for ch in path):
+            raise UnexpectedResponse(f"an address the server gave is malformed: {path[:100]!r}")
         return urljoin(self.root + "/", path)
 
     def on_origin(self, address: str, what: str) -> str:

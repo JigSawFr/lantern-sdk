@@ -315,6 +315,11 @@ func (c *Client) v1(path string) (string, error) {
 // alone the client's token and signatures go.
 func (c *Client) onOrigin(address, what string) (string, error) {
 	base, _ := url.Parse(c.root + "/")
+	// A space or a control character (CR, LF, NUL, DEL) would end the request line it goes into: refused as is,
+	// not left to the parser to drop or to escape.
+	if strings.IndexFunc(address, func(r rune) bool { return r <= ' ' || r == 0x7f }) >= 0 {
+		return "", fmt.Errorf("%w: %s: %q is not an address", lantern.ErrUnexpectedResponse, what, lantern.Clip(address, 100))
+	}
 	ref, err := url.Parse(address)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %q is not an address", lantern.ErrUnexpectedResponse, what, lantern.Clip(address, 100))

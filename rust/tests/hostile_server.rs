@@ -233,6 +233,7 @@ fn case(name: &str) -> Option<fn(&str)> {
         "oversized-event" => oversized_event,
         "mirror-wrong-bytes" => mirror_wrong_bytes,
         "mirror-url-injection" => mirror_url_injection,
+        "file-url-injection" => file_url_injection,
         "public-peer" => public_peer,
         "static-newer-schema" => static_newer_schema,
         _ => return None,
@@ -520,6 +521,26 @@ fn mirror_url_injection(name: &str) {
     assert_eq!(from, Source::Server, "{}", h.expect());
     for r in h.wait_for(1) {
         assert!(!r.injected, "a header was smuggled into {r:?}");
+    }
+}
+
+fn file_url_injection(name: &str) {
+    let h = Hostile::start(name);
+    let mut c = h.client();
+    let apps = c.apps(&AppsOptions::default()).unwrap().items;
+    assert_eq!(apps.len(), 5, "{apps:?}");
+    for (i, app) in apps.iter().enumerate() {
+        let dest = dir(name).join(format!("frost{i}.nsp"));
+        // a file path with a space or a control character is refused before anything is sent
+        let got = c.download_app(app, &mut FileSink::new(&dest));
+        assert!(got.is_err(), "{:?} was taken: {}", app.file, h.expect());
+    }
+    for r in h.wait_for(1) {
+        assert!(!r.injected, "a header was smuggled into {r:?}");
+        assert!(
+            r.path.bytes().all(|b| b > b' ' && b != 0x7f),
+            "a bad path was sent: {r:?}"
+        );
     }
 }
 

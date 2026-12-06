@@ -188,6 +188,13 @@ public sealed partial class LanternClient
 
     internal string Join(string address, string what)
     {
+        // A space or a control character (CR, LF, NUL, DEL) would end the request line it goes into: refused as it
+        // is, not left to Uri to escape.
+        if (address.Any(c => c <= ' ' || c == '\u007f'))
+        {
+            throw new UnexpectedResponseException(Text.Format($"{what}: \"{Text.Clip(address, 100)}\" is not an address"));
+        }
+
         if (!Uri.TryCreate(new Uri(_root + "/"), address, out var joined))
         {
             throw new UnexpectedResponseException(Text.Format($"{what}: \"{Text.Clip(address, 100)}\" is not an address"));

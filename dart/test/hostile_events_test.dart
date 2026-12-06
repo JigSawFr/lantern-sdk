@@ -20,6 +20,7 @@ const List<String> scenarios = [
   'oversized-event',
   'mirror-wrong-bytes',
   'mirror-url-injection',
+  'file-url-injection',
   'public-peer',
 ];
 
@@ -197,6 +198,32 @@ void main() {
         expect(sha256Hex(sink.bytes), app.sha256);
         final seen = await h.waitFor(3);
         expect(seen.any((r) => r.injected), isFalse);
+      },
+      skip: skipWithoutPython,
+    );
+  });
+
+  group('file paths with a control character', () {
+    test(
+      'file-url-injection: refused before anything is sent, no header smuggled',
+      () async {
+        final (client, h) = await hostileClient('file-url-injection');
+        final apps = await client.allApps();
+        expect(apps, hasLength(5));
+        for (final app in apps) {
+          final sink = MemorySink();
+          await expectLater(
+            client.downloadApp(app, sink),
+            throwsA(isA<UnexpectedResponseException>()),
+            reason: h.expect,
+          );
+        }
+        final seen = await h.waitFor(2);
+        expect(seen.any((r) => r.injected), isFalse);
+        expect(
+          seen.any((r) => r.path.codeUnits.any((c) => c <= 0x20 || c == 0x7f)),
+          isFalse,
+        );
       },
       skip: skipWithoutPython,
     );

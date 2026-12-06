@@ -535,6 +535,33 @@ func TestReferenceHostileMirrorURL(t *testing.T) {
 	}
 }
 
+func TestReferenceHostileFileURL(t *testing.T) {
+	covers("file-url-injection")
+	c, h := hostileClient(t, "file-url-injection")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	n := 0
+	for a, err := range c.Apps(ctx, client.ListOptions{}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		n++
+		path := filepath.Join(t.TempDir(), "frost.nsp")
+		// a file path with a space or a control character is refused before anything is sent
+		if _, err := c.DownloadVia(ctx, a, path, client.Sources{}, nil); err == nil {
+			t.Fatalf("%q was taken: %s", a.File, h.Expect)
+		}
+	}
+	if n != 5 {
+		t.Fatalf("%d apps", n)
+	}
+	for _, r := range h.log() {
+		if r.Injected || strings.ContainsAny(r.Path, " \x00\r\n\x7f") {
+			t.Fatalf("a bad path was sent: %+v", r)
+		}
+	}
+}
+
 func TestReferenceHostilePublicPeer(t *testing.T) {
 	covers("public-peer")
 	c, h := hostileClient(t, "public-peer")
