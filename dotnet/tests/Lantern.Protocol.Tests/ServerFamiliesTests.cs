@@ -136,4 +136,16 @@ public sealed class ServerFamiliesTests
         Assert.Equal("[Coins]\n04000000 00001000 0000FFFF\n", System.Text.Encoding.UTF8.GetString(await client.CheatTextAsync(set)));
         await client.CheatDeleteAsync(set.Id);
     }
+
+    [Fact]
+    public async Task ACheatLineOfBlanksThenAStrayCharacterIsRefusedAtOnce()
+    {
+        var (served, client, transport) = await StartAsync();
+        await using var _ = served;
+        using var __ = transport;
+        var text = "[Coins]\n" + new string(' ', (1 << 20) - 100) + "x\n";
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.ThrowsAnyAsync<Exception>(() => client.CheatAddAsync(new CheatWrite { Schema = 1, Platform = "switch", TitleId = Title, BuildId = "5B1B2C3D4E5F6071", Source = "Slow", Text = text }));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"refusal took {clock.Elapsed}");
+    }
 }

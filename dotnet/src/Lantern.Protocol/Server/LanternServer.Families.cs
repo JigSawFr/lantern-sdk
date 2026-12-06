@@ -24,7 +24,8 @@ public sealed partial class LanternServer
         "events", "sync", "peers", "deltas",
     ];
 
-    [GeneratedRegex(@"^\s*(?:\[[^\]]{0,255}\]|\{[^}]{0,255}\}|[0-9A-Fa-f]{8}(?:\s+[0-9A-Fa-f]{8})*)?\s*\z", RegexOptions.CultureInvariant)]
+    // One run of blanks is read by one \s* only: two that share it cost O(N^2) on a line of N blanks then a stray character.
+    [GeneratedRegex(@"^\s*(?:(?:\[[^\]]{0,255}\]|\{[^}]{0,255}\}|[0-9A-Fa-f]{8}(?:\s+[0-9A-Fa-f]{8})*)\s*)?\z", RegexOptions.CultureInvariant)]
     private static partial Regex CheatLinePattern();
 
     [GeneratedRegex(@"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?\z", RegexOptions.CultureInvariant)]
