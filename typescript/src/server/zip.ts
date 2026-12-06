@@ -12,6 +12,14 @@ export interface ZipFile {
 }
 
 const MAX_ENTRIES = 65535;
+/** The most bytes all the entries of one archive may hold once read (a zip bomb stays under this). */
+const MAX_TOTAL = 1 << 30;
+
+/** A name that stays inside the archive: no `..` or empty segment, no leading `/`, no `\`, no NUL. */
+function safeName(name: string): boolean {
+  if (name.length === 0 || name.startsWith("/") || name.includes("\\") || name.includes("\0")) return false;
+  return !name.split("/").some((part) => part === ".." || part === "");
+}
 
 /** The files of an archive (folders left out); a RangeError for one this reader cannot read. */
 export function readZip(archive: Uint8Array): ZipFile[] {
@@ -28,6 +36,7 @@ export function readZip(archive: Uint8Array): ZipFile[] {
   let at = view.getUint32(end + 16, true);
   if (count > MAX_ENTRIES) throw new RangeError("too many entries");
   const out: ZipFile[] = [];
+  let total = 0;
   const decoder = new TextDecoder();
   for (let i = 0; i < count; i++) {
     if (at + 46 > archive.length || view.getUint32(at, true) !== 0x02014b50)
@@ -42,6 +51,9 @@ export function readZip(archive: Uint8Array): ZipFile[] {
     const name = decoder.decode(archive.subarray(at + 46, at + 46 + nameLength));
     at += 46 + nameLength + extra + comment;
     if (name.endsWith("/")) continue;
+    if (!safeName(name)) throw new RangeError(`${JSON.stringify(name)}: a name that leaves the archive`);
+    total += size;
+    if (total > MAX_TOTAL) throw new RangeError("the entries hold too much once read");
     if (local + 30 > archive.length || view.getUint32(local, true) !== 0x04034b50)
       throw new RangeError("a broken local header");
     const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);

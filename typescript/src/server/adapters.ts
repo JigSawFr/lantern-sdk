@@ -21,7 +21,7 @@ import type { LanternApp } from "./app.ts";
 import { HSTS, HttpProblem, isStream, problemResponse, ServerRequest, type ServerResponse } from "./http.ts";
 
 export interface AdapterOptions {
-  /** The largest body read; above it the request is answered 413 (its body read and dropped). */
+  /** The largest body read; above it the request is answered 413 (its body not read further). */
   bodyLimit?: number;
   /** The scheme clients reach the server by, when a proxy in front of it ends TLS. */
   scheme?: string;
@@ -44,12 +44,10 @@ export function nodeHandler(
     }
     const chunks: Buffer[] = [];
     let size = 0;
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size <= limit) chunks.push(chunk);
-    });
-    req.on("error", () => res.destroy());
-    req.on("end", () => {
+    let answered = false;
+    const reply = (body: Uint8Array, refuse: boolean): void => {
+      if (answered) return;
+      answered = true;
       const headers = new Headers();
       for (const [k, v] of Object.entries(req.headers)) {
         if (v === undefined) continue;
@@ -58,29 +56,74 @@ export function nodeHandler(
       const scheme = options.scheme ?? ((req.socket as TLSSocket).encrypted ? "https" : "http");
       const request = ServerRequest.fromTarget(req.method ?? "GET", target, {
         headers,
-        body: new Uint8Array(Buffer.concat(chunks)),
+        body,
         scheme,
         remote: req.socket.remoteAddress ?? "",
       });
-      const answer: Promise<ServerResponse> =
-        size > limit
-          ? Promise.resolve(
-              app.withCors(
-                request,
-                problemResponse(request, new HttpProblem(413, "too_large", `At most ${limit} bytes here.`)),
-              ),
-            )
-          : app.handle(request);
+      const answer: Promise<ServerResponse> = refuse
+        ? Promise.resolve(
+            app.withCors(
+              request,
+              problemResponse(request, new HttpProblem(413, "too_large", `At most ${limit} bytes here.`)),
+            ),
+          )
+        : app.handle(request);
       answer.then(
         (response) => {
           if ((req.socket as TLSSocket).encrypted && options.hsts !== false)
             response.headers.set("Strict-Transport-Security", HSTS);
+          if (refuse) {
+            // The rest of the body is not read: close once the refusal is out, not after the client sent it all.
+            response.headers.set("Connection", "close");
+            res.once("finish", () => req.destroy());
+          }
           send(res, response);
         },
         () => res.destroy(),
       );
+    };
+    // A declared length above the limit is refused at once; an undeclared or false one, when the limit is crossed.
+    if (Number(req.headers["content-length"] ?? 0) > limit) {
+      reply(new Uint8Array(), true);
+      return;
+    }
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        chunks.length = 0;
+        reply(new Uint8Array(), true);
+      } else if (!answered) chunks.push(chunk);
     });
+    req.on("error", () => res.destroy());
+    req.on("end", () => reply(Buffer.concat(chunks), false));
   };
+}
+
+/** Reads a web stream to its end, or gives undefined (and cancels it) as soon as it holds more than `limit` bytes. */
+async function readUpTo(
+  stream: ReadableStream<Uint8Array>,
+  limit: number,
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
 }
 
 function safeDecode(path: string): string {
@@ -114,7 +157,18 @@ function send(res: http.ServerResponse, response: ServerResponse): void {
       try {
         for await (const chunk of body.stream) {
           if (gone) break;
-          if (!res.write(chunk)) await new Promise((r) => res.once("drain", r));
+          if (!res.write(chunk)) {
+            // A client that closes while the buffer is full never drains: stop waiting then.
+            await new Promise<void>((r) => {
+              const done = (): void => {
+                res.off("drain", done);
+                res.off("close", done);
+                r();
+              };
+              res.once("drain", done);
+              res.once("close", done);
+            });
+          }
         }
       } finally {
         res.end();
@@ -132,6 +186,12 @@ export async function listen(
   app: LanternApp,
   options: AdapterOptions & {
     port?: number;
+    /** Milliseconds to receive the request headers (15 000 by default). */
+    headersTimeout?: number;
+    /** Milliseconds to receive a whole request, body included (300 000 by default): a body sent drop by drop is cut. */
+    requestTimeout?: number;
+    /** The most connections at once (no limit by default). */
+    maxConnections?: number;
     host?: string;
     /** key, cert… : serves TLS itself, never older than TLS 1.2 (SPEC.md § 2, L-2-10, RFC 8996). */
     tls?: SecureContextOptions;
@@ -143,6 +203,10 @@ export async function listen(
       ? http.createServer(handler)
       : https.createServer({ ...options.tls, minVersion: "TLSv1.2" }, handler);
   server.keepAliveTimeout = 5000;
+  // A body or a header sent drop by drop must not hold a connection for ever (Node's defaults, kept explicit).
+  server.headersTimeout = options.headersTimeout ?? 15_000;
+  server.requestTimeout = options.requestTimeout ?? 300_000;
+  if (options.maxConnections !== undefined) server.maxConnections = options.maxConnections;
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(options.port ?? 0, options.host ?? "127.0.0.1", () => resolve());
@@ -177,8 +241,10 @@ export function fetchHandler(
     let body = new Uint8Array();
     let tooLarge = Number(request.headers.get("Content-Length") ?? 0) > limit;
     if (!tooLarge && request.body !== null) {
-      body = new Uint8Array(await request.arrayBuffer());
-      tooLarge = body.length > limit;
+      // Counted as it comes: a chunked body or a false Content-Length is cut at the limit, not read whole first.
+      const read = await readUpTo(request.body, limit);
+      tooLarge = read === undefined;
+      if (read !== undefined) body = read;
     }
     const headers = new Headers(request.headers);
     if (!headers.has("Host")) headers.set("Host", url.host);

@@ -5,6 +5,7 @@
  */
 
 import assert from "node:assert/strict";
+import * as http from "node:http";
 import { after, before, describe, test } from "node:test";
 import { type App, discovery } from "../../src/index.ts";
 import { discover } from "../../src/node/index.ts";
@@ -123,6 +124,12 @@ describe("files and documents", () => {
     assert.deepEqual(readZip(writeZip(files)), files);
     assert.throws(() => readZip(new Uint8Array(30)), RangeError);
   });
+
+  test("a name that leaves the archive is refused", () => {
+    for (const name of ["../x", "a/../../x", "/etc/x", "a\\b", "a//b", "a\0b"]) {
+      assert.throws(() => readZip(writeZip([{ name, data: new Uint8Array(1) }])), RangeError, name);
+    }
+  });
 });
 
 describe("the node:http adapter", () => {
@@ -140,6 +147,29 @@ describe("the node:http adapter", () => {
     });
     assert.equal(response.status, 413);
     assert.equal(response.headers.get("Content-Type"), "application/problem+json");
+  });
+
+  test("a declared length above the limit is refused before the body is sent", async () => {
+    const url = new URL(served.url);
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: url.hostname,
+          port: url.port,
+          method: "POST",
+          path: "/api/lantern/v1/requests",
+          headers: { "Content-Length": "100000", "User-Agent": AGENT },
+        },
+        (res) => {
+          resolve(res.statusCode ?? 0);
+          res.resume();
+        },
+      );
+      req.on("error", reject);
+      req.write("{");
+      // The rest is never sent: the answer must not wait for it.
+    });
+    assert.equal(status, 413);
   });
 
   test("every response carries Date, and an unknown route 404", async () => {

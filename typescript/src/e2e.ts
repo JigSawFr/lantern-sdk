@@ -434,8 +434,9 @@ export async function* decrypt(
   let fileKey: Uint8Array | undefined;
   let i = 0;
   const take = (n: number): Uint8Array => {
-    const out = buffer.slice(0, n);
-    buffer = buffer.slice(n);
+    // Views, not copies: a copy of the rest at each record made a whole backup in one piece quadratic.
+    const out = buffer.subarray(0, n);
+    buffer = buffer.subarray(n);
     return out;
   };
   try {
