@@ -72,19 +72,17 @@ export function nodeHandler(
         (response) => {
           if ((req.socket as TLSSocket).encrypted && options.hsts !== false)
             response.headers.set("Strict-Transport-Security", HSTS);
-          if (refuse) {
-            // The rest of the body is not read: close once the refusal is out, not after the client sent it all.
-            response.headers.set("Connection", "close");
-            res.once("finish", () => req.destroy());
-          }
           send(res, response);
         },
         () => res.destroy(),
       );
     };
     // A declared length above the limit is refused at once; an undeclared or false one, when the limit is crossed.
+    // The rest of the body is read and dropped, not kept: closing on a client still sending resets its connection
+    // before it reads the answer (seen on Windows), and requestTimeout bounds how long a slow one can hold on.
     if (Number(req.headers["content-length"] ?? 0) > limit) {
       reply(new Uint8Array(), true);
+      req.resume();
       return;
     }
     req.on("data", (chunk: Buffer) => {
