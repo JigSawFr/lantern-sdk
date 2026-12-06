@@ -18,6 +18,7 @@
 //! vectors (`vectors/encrypted-saves.json`).
 
 use std::fmt;
+use std::io::{Read, Write};
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
@@ -406,35 +407,162 @@ pub fn open_header(key: &SaveKey, header: &[u8]) -> Result<Vec<u8>> {
         .ok_or_else(|| refused("the file key does not open: another key, or a header changed"))
 }
 
+/// Reads into `buffer` until it is full or the source ends; how many bytes.
+fn fill(reader: &mut dyn Read, buffer: &mut [u8]) -> Result<usize> {
+    let mut have = 0;
+    while have < buffer.len() {
+        let Some(rest) = buffer.get_mut(have..) else {
+            break;
+        };
+        match reader.read(rest) {
+            Ok(0) => break,
+            Ok(n) => have += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(Error::Io(error.to_string())),
+        }
+    }
+    Ok(have)
+}
+
+fn write_all(writer: &mut dyn Write, bytes: &[u8]) -> Result<()> {
+    writer
+        .write_all(bytes)
+        .map_err(|error| Error::Io(error.to_string()))
+}
+
+/// The encrypted backup of what `reader` yields, under `header` (from
+/// [`new_header`]), written to `writer` one chunk at a time: the archive and
+/// the backup are never both held whole. Returns the bytes written.
+///
+/// # Errors
+///
+/// [`Error::RefusedBackup`] when the header is not `key`'s; [`Error::Io`] when
+/// reading or writing fails.
+pub fn encrypt_stream(
+    key: &SaveKey,
+    header: &[u8],
+    reader: &mut dyn Read,
+    writer: &mut dyn Write,
+) -> Result<u64> {
+    let head = header
+        .get(..HEADER)
+        .ok_or_else(|| refused("the header is cut"))?;
+    let file_key = Zeroizing::new(open_header(key, head)?);
+    write_all(writer, head)?;
+    let mut written = HEADER as u64;
+    let mut current = vec![0_u8; CHUNK];
+    let mut next = vec![0_u8; CHUNK];
+    let mut have = fill(reader, &mut current)?;
+    let mut index = 0_u64;
+    loop {
+        // A full chunk is last only when nothing follows it: look one ahead.
+        let ahead = if have == CHUNK {
+            fill(reader, &mut next)?
+        } else {
+            0
+        };
+        let piece = current.get(..have).unwrap_or_default();
+        let sealed =
+            xchacha20poly1305_seal(&file_key, &chunk_nonce(index, ahead == 0), piece, head)?;
+        write_all(writer, &sealed)?;
+        written += sealed.len() as u64;
+        if ahead == 0 {
+            return Ok(written);
+        }
+        std::mem::swap(&mut current, &mut next);
+        have = ahead;
+        index += 1;
+    }
+}
+
 /// The encrypted backup of `archive`, under `header` (from [`new_header`]).
 ///
 /// # Errors
 ///
 /// [`Error::RefusedBackup`] when the header is not `key`'s.
 pub fn encrypt(key: &SaveKey, archive: &[u8], header: &[u8]) -> Result<Vec<u8>> {
-    let head = header
-        .get(..HEADER)
-        .ok_or_else(|| refused("the header is cut"))?;
-    let file_key = open_header(key, head)?;
     let mut out =
         Vec::with_capacity(usize::try_from(encrypted_size(archive.len() as u64)).unwrap_or(0));
-    out.extend_from_slice(head);
-    let pieces: Vec<&[u8]> = if archive.is_empty() {
-        vec![&[][..]]
-    } else {
-        archive.chunks(CHUNK).collect()
-    };
-    let count = pieces.len();
-    for (index, piece) in pieces.into_iter().enumerate() {
-        let last = index + 1 == count;
-        out.extend(xchacha20poly1305_seal(
-            &file_key,
-            &chunk_nonce(index as u64, last),
-            piece,
-            head,
-        )?);
-    }
+    let mut source = archive;
+    encrypt_stream(key, header, &mut source, &mut out)?;
     Ok(out)
+}
+
+/// Opens one chunk, or says why it does not (§ 9.4).
+fn open_chunk(
+    file_key: &[u8],
+    head: &[u8],
+    index: u64,
+    last: bool,
+    sealed: &[u8],
+) -> Result<Vec<u8>> {
+    if sealed.len() < TAG {
+        return Err(refused(format!(
+            "chunk {index} is cut, or missing: no last chunk"
+        )));
+    }
+    if let Some(piece) = xchacha20poly1305_open(file_key, &chunk_nonce(index, last), sealed, head)?
+    {
+        return Ok(piece);
+    }
+    let marked_otherwise =
+        xchacha20poly1305_open(file_key, &chunk_nonce(index, !last), sealed, head)?.is_some();
+    Err(refused(match (marked_otherwise, last) {
+        (true, true) => {
+            format!("chunk {index} ends the backup but is not marked last: chunks were dropped")
+        }
+        (true, false) => format!("chunk {index} is marked last, but more follows"),
+        (false, _) => format!("chunk {index} does not open: changed, moved, or of another backup"),
+    }))
+}
+
+/// The archive of the encrypted backup `reader` yields, written to `writer`
+/// one chunk at a time. Returns the bytes written.
+///
+/// A chunk is written once it opens: when this fails, what was already written
+/// is not an archive. Restore nothing of it (L-9.4-1): write to a temporary
+/// file and keep it only on success.
+///
+/// # Errors
+///
+/// [`Error::RefusedBackup`] for anything § 9.4 refuses; [`Error::Io`] when
+/// reading or writing fails.
+pub fn decrypt_stream(key: &SaveKey, reader: &mut dyn Read, writer: &mut dyn Write) -> Result<u64> {
+    let mut head = Vec::with_capacity(HEADER);
+    (&mut *reader)
+        .take(HEADER as u64)
+        .read_to_end(&mut head)
+        .map_err(|error| Error::Io(error.to_string()))?;
+    let got = head.len();
+    let head = head.as_slice();
+    if got < HEADER {
+        key_id_of(head)?;
+        return Err(refused("the header is cut"));
+    }
+    let file_key = Zeroizing::new(open_header(key, head)?);
+    let size = CHUNK + TAG;
+    let mut current = vec![0_u8; size];
+    let mut next = vec![0_u8; size];
+    let mut have = fill(reader, &mut current)?;
+    let mut index = 0_u64;
+    let mut written = 0_u64;
+    loop {
+        let ahead = if have == size {
+            fill(reader, &mut next)?
+        } else {
+            0
+        };
+        let sealed = current.get(..have).unwrap_or_default();
+        let piece = open_chunk(&file_key, head, index, ahead == 0, sealed)?;
+        write_all(writer, &piece)?;
+        written += piece.len() as u64;
+        if ahead == 0 {
+            return Ok(written);
+        }
+        std::mem::swap(&mut current, &mut next);
+        have = ahead;
+        index += 1;
+    }
 }
 
 /// The archive of an encrypted backup.
@@ -445,41 +573,9 @@ pub fn encrypt(key: &SaveKey, archive: &[u8], header: &[u8]) -> Result<Vec<u8>> 
 /// or a chunk that does not open, a last chunk not marked last, bytes after
 /// it. Restore nothing of it (L-9.4-1).
 pub fn decrypt(key: &SaveKey, data: &[u8]) -> Result<Vec<u8>> {
-    let Some(head) = data.get(..HEADER) else {
-        key_id_of(data)?;
-        return Err(refused("the header is cut"));
-    };
-    let file_key = open_header(key, head)?;
-    let body = data.get(HEADER..).unwrap_or_default();
-    let size = CHUNK + TAG;
-    let count = body.len().div_ceil(size).max(1);
-    let mut out = Vec::with_capacity(body.len());
-    for index in 0..count {
-        let sealed = body.get(index * size..).unwrap_or_default();
-        let sealed = sealed.get(..size.min(sealed.len())).unwrap_or_default();
-        if sealed.len() < TAG {
-            return Err(refused(format!(
-                "chunk {index} is cut, or missing: no last chunk"
-            )));
-        }
-        let last = index + 1 == count;
-        let n = index as u64;
-        let opened = xchacha20poly1305_open(&file_key, &chunk_nonce(n, last), sealed, head)?;
-        let Some(piece) = opened else {
-            let marked_otherwise =
-                xchacha20poly1305_open(&file_key, &chunk_nonce(n, !last), sealed, head)?.is_some();
-            return Err(refused(match (marked_otherwise, last) {
-                (true, true) => format!(
-                    "chunk {index} ends the backup but is not marked last: chunks were dropped"
-                ),
-                (true, false) => format!("chunk {index} is marked last, but more follows"),
-                (false, _) => {
-                    format!("chunk {index} does not open: changed, moved, or of another backup")
-                }
-            }));
-        };
-        out.extend(piece);
-    }
+    let mut out = Vec::with_capacity(data.len());
+    let mut source = data;
+    decrypt_stream(key, &mut source, &mut out)?;
     Ok(out)
 }
 

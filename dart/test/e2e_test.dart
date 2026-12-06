@@ -254,4 +254,87 @@ void main() {
       'lantern-save-e2e-1; key_id=15d65cfba86a1bce',
     );
   });
+
+  group('streams', () {
+    Stream<List<int>> trickle(List<int> data, int step) async* {
+      for (var at = 0; at < data.length; at += step) {
+        yield data.sublist(
+          at,
+          at + step > data.length ? data.length : at + step,
+        );
+      }
+    }
+
+    test('give the same backup in chunks, and open', () async {
+      final key = await SaveKey.fromBytes(List.filled(32, 3));
+      final header = await newHeader(key, (b) => b.fillRange(0, b.length, 5));
+      for (final size in [
+        0,
+        1,
+        e2eChunk - 1,
+        e2eChunk,
+        e2eChunk + 1,
+        3 * e2eChunk,
+      ]) {
+        final archive = Uint8List.fromList([
+          for (var i = 0; i < size; i++) i % 249,
+        ]);
+        final whole = await encryptBackup(key, archive, header);
+        final parts = await encryptStream(
+          key,
+          trickle(archive, 1000),
+          header,
+        ).toList();
+        expect(parts.expand((p) => p).toList(), whole, reason: '$size');
+        expect(
+          parts.every(
+            (p) => p.length <= e2eChunk + e2eTag || p.length == e2eHeader,
+          ),
+          isTrue,
+        );
+        final opened = await decryptStream(key, trickle(whole, 777)).toList();
+        expect(opened.expand((p) => p).toList(), archive, reason: '$size');
+        expect(opened.every((p) => p.length <= e2eChunk), isTrue);
+      }
+    });
+
+    test('refuse what the buffers refuse', () async {
+      final key = await SaveKey.fromBytes(List.filled(32, 3));
+      final header = await newHeader(key, (b) => b.fillRange(0, b.length, 5));
+      final whole = await encryptBackup(
+        key,
+        Uint8List(2 * e2eChunk + 5),
+        header,
+      );
+      const chunk = e2eChunk + e2eTag;
+      final cases = {
+        'cut': whole.sublist(0, whole.length - 3),
+        'dropped last': whole.sublist(0, e2eHeader + 2 * chunk),
+        'header only': whole.sublist(0, e2eHeader),
+        'header cut': whole.sublist(0, 40),
+        'empty': Uint8List(0),
+        'extra': [
+          ...whole.sublist(0, e2eHeader + chunk),
+          ...whole.sublist(e2eHeader + 2 * chunk),
+        ],
+        'trailing': [...whole, 1, 1, 1, 1],
+      };
+      for (final entry in cases.entries) {
+        Object? streamed;
+        Object? buffered;
+        try {
+          await decryptStream(key, trickle(entry.value, 999)).drain<void>();
+        } on Object catch (e) {
+          streamed = e;
+        }
+        try {
+          await decryptBackup(key, entry.value);
+        } on Object catch (e) {
+          buffered = e;
+        }
+        expect(streamed, isNotNull, reason: entry.key);
+        expect(streamed.toString(), buffered.toString(), reason: entry.key);
+      }
+    });
+  });
 }
