@@ -133,10 +133,16 @@ impl DeviceKey {
     ///
     /// When `seed` is not 32 bytes in base64.
     pub fn from_base64(seed: &str) -> Result<Self> {
-        let raw = from_base64(seed)
-            .and_then(|v| <[u8; 32]>::try_from(v).ok())
-            .ok_or_else(|| Error::field("a device key is its 32-byte seed, in base64", "seed"))?;
-        Ok(Self::from_seed(raw))
+        let bytes = zeroize::Zeroizing::new(from_base64(seed).unwrap_or_default());
+        let mut raw = zeroize::Zeroizing::new([0u8; 32]);
+        if bytes.len() != 32 {
+            return Err(Error::field(
+                "a device key is its 32-byte seed, in base64",
+                "seed",
+            ));
+        }
+        raw.copy_from_slice(&bytes);
+        Ok(Self::from_seed(*raw))
     }
 
     /// The public key's 32 bytes.

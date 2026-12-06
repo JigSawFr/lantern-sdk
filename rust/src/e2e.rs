@@ -23,6 +23,8 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::bytes::to_hex;
 use crate::client::Entropy;
@@ -140,10 +142,18 @@ fn check_bytes(raw: &[u8]) -> [u8; 3] {
 /// A user's save key: 32 random bytes, made once by their first device that
 /// encrypts, carried to the others by its phrase or QR code, never sent to a
 /// server or a peer (L-9.4-2).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct SaveKey {
     raw: [u8; KEY],
 }
+
+impl PartialEq for SaveKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.raw.ct_eq(&other.raw).into()
+    }
+}
+
+impl Eq for SaveKey {}
 
 impl fmt::Debug for SaveKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -201,7 +211,7 @@ impl SaveKey {
     /// screen (L-9.4-8).
     #[must_use]
     pub fn phrase(&self) -> String {
-        let mut data = [0u8; KEY + 3];
+        let mut data = Zeroizing::new([0u8; KEY + 3]);
         for (slot, byte) in data
             .iter_mut()
             .zip(self.raw.iter().chain(&check_bytes(&self.raw)))
@@ -238,11 +248,12 @@ impl SaveKey {
     /// When it is not 56 symbols of the alphabet or its check does not match
     /// (L-9.4-7): say so before anything else.
     pub fn from_phrase(text: &str) -> Result<Self> {
-        let symbols: Vec<char> = text
-            .chars()
-            .filter(|c| !matches!(c, ' ' | '-' | '\t' | '\r' | '\n'))
-            .map(|c| c.to_ascii_uppercase())
-            .collect();
+        let symbols: Zeroizing<Vec<char>> = Zeroizing::new(
+            text.chars()
+                .filter(|c| !matches!(c, ' ' | '-' | '\t' | '\r' | '\n'))
+                .map(|c| c.to_ascii_uppercase())
+                .collect(),
+        );
         let bad = || {
             Error::field(
                 format!("a recovery phrase is {SYMBOLS} symbols of {ALPHABET}"),
@@ -252,7 +263,7 @@ impl SaveKey {
         if symbols.len() != SYMBOLS {
             return Err(bad());
         }
-        let mut data = [0u8; KEY + 3];
+        let mut data = Zeroizing::new([0u8; KEY + 3]);
         for (symbol, c) in symbols.iter().enumerate() {
             let value = ALPHABET.find(*c).ok_or_else(bad)?;
             for bit in 0..5 {

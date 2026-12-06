@@ -13,6 +13,8 @@
 //!   (`Response::spki`) so that a client pins it (pairing, § 5.3).
 
 use std::fmt::Write as _;
+use std::io::Read;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -128,10 +130,15 @@ pub struct HttpOptions {
     /// CA certificates to trust beyond the Mozilla roots (DER).
     pub ca: Vec<Vec<u8>>,
     /// The wait to connect, and the TCP keep-alive that ends a connection
-    /// the server stopped answering. (`reqwest`'s blocking client has no
-    /// timeout between two reads of a body, and a total one would cut a
-    /// large download.)
+    /// the server stopped answering. `send` bounds the wait for the headers,
+    /// and the wait between two reads of the body, by the `timeout` it is
+    /// given (`reqwest`'s blocking client has neither, so the response is read
+    /// by a thread that hands it over in chunks).
     pub timeout: Duration,
+    /// A deadline for a whole request, body included: a server that drips a
+    /// byte at a time never idles, and a thread a muted server holds ends
+    /// here. `None`: none (a download of any length).
+    pub total: Option<Duration>,
 }
 
 impl Default for HttpOptions {
@@ -141,6 +148,7 @@ impl Default for HttpOptions {
             pin: None,
             ca: Vec::new(),
             timeout: Duration::from_secs(30),
+            total: Some(Duration::from_secs(3600)),
         }
     }
 }
@@ -201,7 +209,7 @@ impl HttpTransport {
             .redirect(Policy::none())
             .connect_timeout(options.timeout)
             .tcp_keepalive(options.timeout)
-            .timeout(None)
+            .timeout(options.total)
             .build()
             .map_err(|e| Error::Transport(format!("HTTP client: {e}")))?;
         Ok(Self {
@@ -245,8 +253,92 @@ fn failure(url: &str, error: &reqwest::Error) -> Error {
     Error::Transport(format!("{url}: {}", clip(text.trim_end_matches(": "), 300)))
 }
 
+const CHUNK: usize = 64 * 1024;
+
+/// A body read by a thread, so that a wait for the next bytes can end:
+/// `reqwest`'s blocking response has no timeout between two reads.
+struct IdleBody {
+    chunks: Receiver<std::io::Result<Vec<u8>>>,
+    current: Vec<u8>,
+    at: usize,
+    timeout: Duration,
+    done: bool,
+}
+
+impl IdleBody {
+    fn new(mut source: reqwest::blocking::Response, timeout: Duration) -> Self {
+        let (send, chunks): (SyncSender<_>, _) = sync_channel(2);
+        std::thread::spawn(move || {
+            loop {
+                let mut buffer = vec![0u8; CHUNK];
+                match source.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        buffer.truncate(n);
+                        if send.send(Ok(buffer)).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = send.send(Err(e));
+                        break;
+                    }
+                }
+            }
+        });
+        Self {
+            chunks,
+            current: Vec::new(),
+            at: 0,
+            timeout,
+            done: false,
+        }
+    }
+}
+
+impl Read for IdleBody {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        while self.at >= self.current.len() {
+            if self.done {
+                return Ok(0);
+            }
+            match self.chunks.recv_timeout(self.timeout) {
+                Ok(Ok(chunk)) => {
+                    self.current = chunk;
+                    self.at = 0;
+                }
+                Ok(Err(e)) => {
+                    self.done = true;
+                    return Err(e);
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    self.done = true;
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "the server stopped sending",
+                    ));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.done = true;
+                    return Ok(0);
+                }
+            }
+        }
+        let rest = self.current.get(self.at..).unwrap_or_default();
+        let n = rest.len().min(out.len());
+        if let (Some(to), Some(from)) = (out.get_mut(..n), rest.get(..n)) {
+            to.copy_from_slice(from);
+        }
+        self.at += n;
+        Ok(n)
+    }
+}
+
 impl Transport for HttpTransport {
-    fn send(&self, request: &Request, _timeout: Duration) -> Result<Response> {
+    fn send(&self, request: &Request, timeout: Duration) -> Result<Response> {
         let method = reqwest::Method::from_bytes(request.method.as_bytes())
             .map_err(|_| Error::field("not an HTTP method", "method"))?;
         let mut builder = self.http.request(method, &request.url);
@@ -261,7 +353,27 @@ impl Transport for HttpTransport {
             .seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
-        let sent = builder.send().map_err(|e| failure(&request.url, &e))?;
+        let url = request.url.clone();
+        let (answer, wait) = sync_channel(1);
+        std::thread::spawn(move || {
+            let _ = answer.send(builder.send().map_err(|e| failure(&url, &e)));
+        });
+        let sent = match wait.recv_timeout(timeout) {
+            Ok(result) => result?,
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(Error::Transport(format!(
+                    "{}: no answer within {}s",
+                    request.url,
+                    timeout.as_secs_f32()
+                )));
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(Error::Transport(format!(
+                    "{}: request aborted",
+                    request.url
+                )));
+            }
+        };
         let mut headers = Headers::new();
         for (name, value) in sent.headers() {
             if let Ok(v) = value.to_str() {
@@ -283,7 +395,7 @@ impl Transport for HttpTransport {
             status: sent.status().as_u16(),
             headers,
             spki,
-            body: Box::new(sent),
+            body: Box::new(IdleBody::new(sent, timeout)),
         })
     }
 

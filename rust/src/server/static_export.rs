@@ -491,7 +491,11 @@ impl Exporter<'_> {
         }
         let mut bytes = Vec::new();
         (index.open)()
-            .and_then(|mut source| source.read_to_end(&mut bytes))
+            .and_then(|source| {
+                source
+                    .take(index.size.saturating_add(1))
+                    .read_to_end(&mut bytes)
+            })
             .map_err(|e| io_error(&e))?;
         // The bytes whose size and SHA-256 `chunks` gives (§ 22.1)
         if i64::try_from(bytes.len()).ok() != Some(reference.size)
