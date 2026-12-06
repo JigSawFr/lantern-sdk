@@ -27,6 +27,7 @@ import re
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -226,28 +227,40 @@ class Refused(Exception):
         self.code, self.detail = code, detail
 
 
+class NonceCacheFull(Exception):
+    """The nonce cache holds `limit` live nonces: this one is not taken (a nonce
+    never goes before its time, so none is taken twice); the server answers
+    429 `slow_down` and the client tries again."""
+
+
 class NonceCache:
     """The nonces taken, per key, kept `keep` seconds (twice auth.skew at
     least, SPEC.md § 5.4): a nonce is never taken twice within them. Bounded:
-    past `limit` entries the expired go first, then the oldest."""
+    the expired go first, and past `limit` live ones a new nonce is refused
+    (NonceCacheFull), never one evicted before its time."""
 
     def __init__(self, keep: float = 2 * SKEW, limit: int = 200_000, clock: Callable[[], float] = time.monotonic):
         self.keep, self.limit, self.clock = keep, limit, clock
-        self._seen: dict[tuple[str, str], float] = {}
+        # Oldest first: every nonce is kept as long as another, so the order of
+        # insertion is the order of expiry and the expired are at the front.
+        self._seen: OrderedDict[tuple[str, str], float] = OrderedDict()
         self._lock = threading.Lock()
 
     def take(self, key_id: str, nonce: str) -> bool:
-        """True the first time; False when it was taken within the window."""
+        """True the first time; False when it was taken within the window.
+        Raises NonceCacheFull when `limit` nonces are still live."""
         now = self.clock()
         with self._lock:
-            if len(self._seen) >= self.limit:
-                self._seen = {k: t for k, t in self._seen.items() if t > now}
-                if len(self._seen) >= self.limit:
-                    for k in sorted(self._seen, key=self._seen.__getitem__)[: max(1, self.limit // 10)]:
-                        del self._seen[k]
+            while self._seen:
+                oldest = next(iter(self._seen))
+                if self._seen[oldest] > now:
+                    break
+                del self._seen[oldest]
             entry = (key_id, nonce)
-            if self._seen.get(entry, 0.0) > now:
+            if entry in self._seen:
                 return False
+            if len(self._seen) >= self.limit:
+                raise NonceCacheFull
             self._seen[entry] = now + self.keep
             return True
 

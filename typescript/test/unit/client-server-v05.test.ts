@@ -29,7 +29,9 @@ import {
   type Peer,
   PreconditionFailed,
   type ServerEvent,
+  SlowDown,
   StaticLibrary,
+  signatures,
   sync,
   Unauthorized,
 } from "../../src/index.ts";
@@ -80,6 +82,23 @@ async function take(stream: AsyncIterable<ServerEvent>, n: number, seconds = 5):
   }
   return out;
 }
+
+describe("signed requests with a full nonce cache", () => {
+  test("a full cache answers 429 slow_down and takes no nonce", async () => {
+    const real = app.nonces.take;
+    app.nonces.take = () => {
+      throw new signatures.NonceCacheFull();
+    };
+    try {
+      await assert.rejects(admin().poll("0", 0), (e: unknown) => e instanceof SlowDown);
+    } finally {
+      app.nonces.take = real;
+    }
+    const stream = await admin().events(); // and works again
+    assert.equal(((await stream[Symbol.asyncIterator]().next()).value as ServerEvent).event, "ready");
+    await stream.close();
+  });
+});
 
 describe("events (SPEC.md § 18)", () => {
   test("ready, then a pairing waiting, to an admin; again after Last-Event-ID; in a long poll", async () => {

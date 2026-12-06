@@ -29,40 +29,57 @@ var (
 )
 
 // nonces are the nonces taken, per key, for twice the window: none is taken twice within it (L-5.4-9).
+// Bounded: the expired go first, and past limit live ones a new nonce is refused, never one evicted
+// before its time.
 type nonces struct {
 	mu    sync.Mutex
 	keep  time.Duration
 	limit int
 	seen  map[[2]string]time.Time
+	order []nonceEntry // oldest first: every nonce is kept as long as another, so the expired are at the front
+	head  int
+}
+
+type nonceEntry struct {
+	key   [2]string
+	until time.Time
 }
 
 func newNonces(skew time.Duration) *nonces {
 	return &nonces{keep: 2 * skew, limit: 200000, seen: map[[2]string]time.Time{}}
 }
 
-// take reports true the first time, false when the nonce was taken within the window.
-func (n *nonces) take(keyID, nonce string, now time.Time) bool {
+type nonceTake int
+
+const (
+	nonceTaken    nonceTake = iota // the first time
+	nonceReplayed                  // taken within the window already
+	nonceFull                      // limit live nonces are kept: this one is not taken, the caller says 429
+)
+
+func (n *nonces) take(keyID, nonce string, now time.Time) nonceTake {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if len(n.seen) >= n.limit {
-		for k, until := range n.seen {
-			if !until.After(now) {
-				delete(n.seen, k)
-			}
-		}
-		for k := range n.seen { // a flood: some go before their time, whichever; the window is still kept for the rest
-			if len(n.seen) < n.limit-n.limit/10 {
-				break
-			}
-			delete(n.seen, k)
-		}
+	for n.head < len(n.order) && !n.order[n.head].until.After(now) {
+		delete(n.seen, n.order[n.head].key)
+		n.order[n.head] = nonceEntry{}
+		n.head++
+	}
+	if n.head > 1024 && n.head*2 > len(n.order) { // give the front back
+		n.order = append([]nonceEntry(nil), n.order[n.head:]...)
+		n.head = 0
 	}
 	key := [2]string{keyID, nonce}
-	if until, ok := n.seen[key]; ok && until.After(now) {
-		return false
+	if _, ok := n.seen[key]; ok {
+		return nonceReplayed
 	}
-	n.seen[key] = now.Add(n.keep)
-	return true
+	if len(n.seen) >= n.limit {
+		return nonceFull
+	}
+	until := now.Add(n.keep)
+	n.seen[key] = until
+	n.order = append(n.order, nonceEntry{key, until})
+	return nonceTaken
 }
 
 // signatureProblem is the 401 of a signature (SPEC.md § 5.4), with the challenge and Accept-Signature
@@ -203,8 +220,11 @@ func (s *Server) verifySignature(r *http.Request, public []byte, withToken bool)
 		return refuse("signature_expired", "created is "+strconv.FormatInt(diff, 10)+" s from this server's clock; take its Date, and sign within "+
 			strconv.FormatInt(int64(s.skew/time.Second), 10)+" s of it.")
 	}
-	if !s.nonces.take(in[4], in[3], now) {
+	switch s.nonces.take(in[4], in[3], now) {
+	case nonceReplayed:
 		return refuse("signature_replayed", "This nonce was taken already: a new one for each request.")
+	case nonceFull:
+		return slowDown(time.Second, "Too many signed requests are being tracked; try again in a moment.")
 	}
 	if withBody {
 		announced := lantern.DigestSHA256(digest)

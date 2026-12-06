@@ -511,11 +511,16 @@ public sealed record AcceptSignature(IReadOnlyList<string> Components, string? K
 
 /// <summary>
 /// The nonces a server took, per key, kept for twice the skew (SPEC.md § 5.4): a request is taken once, within its
-/// window, whatever the network replays. Bounded: when it is full the expired go first, then the oldest tenth.
+/// window, whatever the network replays. Bounded: the expired go first, and past the limit of live ones a new nonce is
+/// refused (<see cref="NonceCacheFullException"/>), never one evicted before its time.
 /// </summary>
 public sealed class NonceCache
 {
     private readonly Dictionary<string, double> _seen = [];
+
+    // Oldest first: every nonce is kept as long as another, so the order of insertion is the order of expiry
+    // and the expired are at the front.
+    private readonly Queue<(double Until, string Entry)> _order = new();
     private readonly Lock _lock = new();
     private readonly double _keep;
     private readonly int _limit;
@@ -527,35 +532,34 @@ public sealed class NonceCache
         _limit = Math.Max(limit, 1);
     }
 
-    /// <summary>Takes a nonce: <c>true</c> the first time within the window, <c>false</c> for a replay.</summary>
+    /// <summary>
+    /// Takes a nonce: <c>true</c> the first time within the window, <c>false</c> for a replay.
+    /// </summary>
+    /// <exception cref="NonceCacheFullException">The limit of live nonces is kept: this one is not taken.</exception>
     public bool Take(string keyId, string nonce, double now)
     {
         lock (_lock)
         {
-            if (_seen.Count >= _limit)
+            while (_order.TryPeek(out var oldest) && oldest.Until <= now)
             {
-                foreach (var key in _seen.Where(e => e.Value <= now).Select(e => e.Key).ToList())
-                {
-                    _seen.Remove(key);
-                }
-
-                if (_seen.Count >= _limit)
-                {
-                    var drop = Math.Max(_limit / 10, 1);
-                    foreach (var key in _seen.OrderBy(e => e.Value).Take(drop).Select(e => e.Key).ToList())
-                    {
-                        _seen.Remove(key);
-                    }
-                }
+                _order.Dequeue();
+                _seen.Remove(oldest.Entry);
             }
 
             var entry = keyId + " " + nonce;
-            if (_seen.TryGetValue(entry, out var until) && until > now)
+            if (_seen.ContainsKey(entry))
             {
                 return false;
             }
 
-            _seen[entry] = now + _keep;
+            if (_seen.Count >= _limit)
+            {
+                throw new NonceCacheFullException();
+            }
+
+            var until = now + _keep;
+            _seen[entry] = until;
+            _order.Enqueue((until, entry));
             return true;
         }
     }

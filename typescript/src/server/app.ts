@@ -1077,6 +1077,8 @@ export class LanternApp {
     } catch (e) {
       if (e instanceof sig.Refused)
         throw this.signatureProblem(request, e.code, e.detail, withToken, sig.keyid(publicKey));
+      if (e instanceof sig.NonceCacheFull)
+        throw slowDown(1, "Too many signed requests are being tracked; try again in a moment.");
       throw e;
     }
     if (request.body.length > 0) checkContentDigest(request);

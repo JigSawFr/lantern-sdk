@@ -241,17 +241,22 @@ void main() {
     },
   );
 
-  test('the nonce cache keeps its bound', () {
+  test('the nonce cache refuses rather than evicts', () {
     final cache = NonceCache(keep: 10, limit: 3);
     expect(cache.take('k', 'a', 0), isTrue);
     expect(cache.take('k', 'a', 1), isFalse);
     expect(cache.take('k', 'b', 2), isTrue);
     expect(cache.take('k', 'c', 3), isTrue);
-    // Full: the expired go first, a nonce still kept stays refused
-    expect(cache.take('k', 'd', 11), isTrue);
-    expect(cache.take('k', 'a', 11), isTrue);
-    expect(cache.length, lessThanOrEqualTo(3));
-    expect(cache.isEmpty, isFalse);
+    // Full of live nonces: a new one is refused, none goes before its time
+    expect(() => cache.take('k', 'd', 4), throwsA(isA<NonceCacheFull>()));
+    expect(cache.length, 3);
+    expect(cache.take('k', 'a', 9), isFalse);
+    expect(cache.take('k', 'c', 9), isFalse);
+    // The window is over: they go, and room is made
+    expect(cache.take('k', 'd', 11), isTrue); // a went at 10
+    expect(cache.length, 3);
+    expect(cache.take('k', 'a', 13), isTrue); // b and c went at 12 and 13
+    expect(cache.length, 2);
     // Another key's nonce is another nonce
     expect(NonceCache().take('k2', 'a', 0), isTrue);
   });
