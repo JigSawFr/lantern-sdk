@@ -708,6 +708,8 @@ class LanternApp:
             )
         except sig.Refused as e:
             raise self.signature_problem(request, e.code, e.detail, with_token, sig.keyid(public)) from None
+        except sig.NonceCacheFull:
+            raise slow_down(1, "Too many signed requests are being tracked; try again in a moment.") from None
         if request.body:
             check_content_digest(request)
 

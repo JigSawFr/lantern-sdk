@@ -5,7 +5,7 @@
 
 use lantern_protocol::bytes::{from_base64, from_hex};
 use lantern_protocol::signatures::{
-    DeviceKey, NonceCache, RequestHeaders, VerifyOptions, accept_signature, ed25519_verify,
+    DeviceKey, NonceCache, RequestHeaders, Take, VerifyOptions, accept_signature, ed25519_verify,
     parse_accept_signature, received_uri, target_uri, verify_request,
 };
 use serde_json::Value;
@@ -190,4 +190,24 @@ fn target_uris_and_accept_signature() {
     assert_eq!(parsed.alg.as_deref(), Some("ed25519"));
     assert!(parse_accept_signature(Some("sig=()")).is_none());
     let _ = from_base64("AA==");
+}
+
+#[test]
+fn a_full_nonce_cache_refuses_rather_than_evicts() {
+    let mut cache = NonceCache::new(10.0, 10);
+    assert_eq!(cache.take("k", "n", 0.0), Take::Taken);
+    assert_eq!(cache.take("k", "n", 0.0), Take::Replayed);
+    assert_eq!(cache.take("other", "n", 0.0), Take::Taken);
+    for i in 0..8 {
+        assert_eq!(cache.take("k", &format!("n{i}"), 0.0), Take::Taken);
+    }
+    assert_eq!(cache.len(), 10);
+    assert_eq!(cache.take("k", "late", 0.0), Take::Full);
+    assert_eq!(cache.len(), 10);
+    // None went before its time.
+    assert_eq!(cache.take("k", "n", 9.0), Take::Replayed);
+    assert_eq!(cache.take("k", "n7", 9.0), Take::Replayed);
+    // The window is over: they go, and room is made.
+    assert_eq!(cache.take("k", "n", 11.0), Take::Taken);
+    assert_eq!(cache.len(), 1);
 }

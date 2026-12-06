@@ -101,15 +101,21 @@ def test_the_window_and_the_nonces() -> None:
     assert code_of(h, nonces=nonces) == "signature_replayed"
 
 
-def test_the_nonce_cache_is_bounded_and_forgets() -> None:
+def test_the_nonce_cache_is_bounded_and_refuses_rather_than_evicts() -> None:
     clock = [0.0]
     nonces = sig.NonceCache(keep=10, limit=10, clock=lambda: clock[0])
     assert nonces.take("k", "n") and not nonces.take("k", "n") and nonces.take("other", "n")
-    for i in range(20):
-        nonces.take("k", f"n{i}")
-    assert len(nonces) <= 10
-    clock[0] = 11
-    assert nonces.take("k", "n")  # out of the window: a server takes it, and refuses it by its created
+    for i in range(8):
+        assert nonces.take("k", f"n{i}")
+    assert len(nonces) == 10
+    with pytest.raises(sig.NonceCacheFull):
+        nonces.take("k", "late")
+    assert len(nonces) == 10
+    assert not nonces.take("k", "n")  # still taken: nothing went before its time
+    assert not nonces.take("k", "n7")
+    clock[0] = 11  # the window is over: they go, and room is made
+    assert nonces.take("k", "n")
+    assert len(nonces) == 1
 
 
 def test_nonces_are_new_and_of_their_form() -> None:

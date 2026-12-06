@@ -425,6 +425,11 @@ mixin _AuthPart on _Core {
         request,
         key,
       );
+    } on NonceCacheFull {
+      throw ServerProblem.slowDown(
+        1,
+        'Too many signed requests are being tracked; try again in a moment.',
+      );
     }
   }
 

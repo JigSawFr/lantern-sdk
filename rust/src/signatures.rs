@@ -17,7 +17,7 @@
 //! The library draws no random bytes and reads no clock: the caller gives the
 //! seed, the nonce's bytes, the time.
 
-use std::collections::HashMap;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -366,11 +366,12 @@ pub fn signature_base(
     lines.join("\n")
 }
 
-/// A signature refused (SPEC.md § 5.4): the server answers 401 with `code`.
+/// A signature refused (SPEC.md § 5.4): the server answers 401 with `code`, or 429 for `slow_down`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
     /// `signature_required`, `signature_invalid`, `signature_expired` or
-    /// `signature_replayed`.
+    /// `signature_replayed` (401); `slow_down` (429) when the nonce cache is
+    /// full.
     pub code: &'static str,
     /// Why, for the person who reads the answer.
     pub detail: String,
@@ -391,14 +392,31 @@ fn refuse(code: &'static str, detail: impl Into<String>) -> Refused {
     }
 }
 
+/// What [`NonceCache::take`] says of a nonce.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Take {
+    /// The first time: it is kept now.
+    Taken,
+    /// Taken within the window already.
+    Replayed,
+    /// `limit` live nonces are kept: this one is not taken (none goes before
+    /// its time, so none is taken twice), and the server answers 429
+    /// `slow_down`.
+    Full,
+}
+
 /// The nonces taken, per key, kept `keep` seconds (twice `auth.skew` at
 /// least, SPEC.md § 5.4): a nonce is never taken twice within them. Bounded:
-/// past `limit` entries the expired go first, then the oldest.
+/// the expired go first, and past `limit` live ones a new nonce is refused
+/// ([`Take::Full`]), never one evicted before its time.
 #[derive(Debug)]
 pub struct NonceCache {
     keep: f64,
     limit: usize,
-    seen: HashMap<String, f64>,
+    seen: HashSet<String>,
+    /// Oldest first: every nonce is kept as long as another, so the order of
+    /// insertion is the order of expiry and the expired are at the front.
+    order: VecDeque<(f64, String)>,
 }
 
 impl Default for NonceCache {
@@ -415,30 +433,31 @@ impl NonceCache {
         Self {
             keep,
             limit: limit.max(1),
-            seen: HashMap::new(),
+            seen: HashSet::new(),
+            order: VecDeque::new(),
         }
     }
 
-    /// True the first time; false when it was taken within the window. `now`
-    /// is the server's clock, in seconds.
-    pub fn take(&mut self, key_id: &str, nonce: &str, now: f64) -> bool {
-        if self.seen.len() >= self.limit {
-            self.seen.retain(|_, until| *until > now);
-            if self.seen.len() >= self.limit {
-                let mut entries: Vec<(String, f64)> =
-                    self.seen.iter().map(|(k, t)| (k.clone(), *t)).collect();
-                entries.sort_by(|a, b| a.1.total_cmp(&b.1));
-                for (k, _) in entries.into_iter().take((self.limit / 10).max(1)) {
-                    self.seen.remove(&k);
-                }
+    /// Takes a nonce. `now` is the server's clock, in seconds.
+    pub fn take(&mut self, key_id: &str, nonce: &str, now: f64) -> Take {
+        while let Some((until, _)) = self.order.front() {
+            if *until > now {
+                break;
+            }
+            if let Some((_, entry)) = self.order.pop_front() {
+                self.seen.remove(&entry);
             }
         }
         let entry = format!("{key_id} {nonce}");
-        if self.seen.get(&entry).is_some_and(|until| *until > now) {
-            return false;
+        if self.seen.contains(&entry) {
+            return Take::Replayed;
         }
-        self.seen.insert(entry, now + self.keep);
-        true
+        if self.seen.len() >= self.limit {
+            return Take::Full;
+        }
+        self.seen.insert(entry.clone());
+        self.order.push_back((now + self.keep, entry));
+        Take::Taken
     }
 
     /// How many nonces are kept.
@@ -603,11 +622,20 @@ pub fn verify_request(
         ));
     }
     let nonce = group(&m, 3);
-    if !options.nonces.take(&kid, &nonce, options.now) {
-        return Err(refuse(
-            "signature_replayed",
-            "This nonce was taken already: a new one for each request.",
-        ));
+    match options.nonces.take(&kid, &nonce, options.now) {
+        Take::Taken => {}
+        Take::Replayed => {
+            return Err(refuse(
+                "signature_replayed",
+                "This nonce was taken already: a new one for each request.",
+            ));
+        }
+        Take::Full => {
+            return Err(refuse(
+                "slow_down",
+                "Too many signed requests are being tracked; try again in a moment.",
+            ));
+        }
     }
     Ok(Verified {
         keyid: kid,

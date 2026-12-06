@@ -129,6 +129,17 @@ def test_pairing_with_a_key() -> None:
     assert call(app, "GET", BASE + "/apps", token=granted["token"], key=KEY).status == 200
 
 
+def test_a_full_nonce_cache_answers_429_and_forgets_none() -> None:
+    app = lantern()
+    poll = start(app)["poll"]
+    first = call(app, "GET", poll, key=KEY)
+    assert first.status == 202
+    app.nonces.limit = len(app.nonces)  # as if the cache were full of live nonces
+    refused = call(app, "GET", poll, key=KEY)
+    assert refused.status == 429 and code(refused) == "slow_down" and refused.headers["Retry-After"]
+    assert len(app.nonces) == app.nonces.limit  # none went before its time
+
+
 def test_pairing_requests_that_are_refused() -> None:
     app = lantern()
     for public in ("AAAA", base64.b64encode(bytes([1]) + bytes(31)).decode()):

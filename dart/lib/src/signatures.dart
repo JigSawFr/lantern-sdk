@@ -453,9 +453,21 @@ final class SignatureRefused extends LanternException {
   String toString() => '$code: $message';
 }
 
+/// The cache holds as many live nonces as it may: this one is not taken (a
+/// nonce never goes before its time, so none is taken twice); the server
+/// answers 429 `slow_down` and the client tries again.
+final class NonceCacheFull extends LanternException {
+  /// The refusal.
+  const NonceCacheFull();
+
+  @override
+  String get message => 'The nonce cache is full of live nonces.';
+}
+
 /// The nonces taken, per key, kept [keep] seconds (twice `auth.skew` at least,
-/// SPEC.md § 5.4): a nonce is never taken twice within them. Bounded: past
-/// [limit] entries the expired go first, then the oldest.
+/// SPEC.md § 5.4): a nonce is never taken twice within them. Bounded: the
+/// expired go first, and past [limit] live ones a new nonce is refused
+/// ([NonceCacheFull]), never one evicted before its time.
 final class NonceCache {
   /// How long a nonce is kept, in seconds.
   final double keep;
@@ -463,6 +475,9 @@ final class NonceCache {
   /// How many nonces are kept at most.
   final int limit;
 
+  // Oldest first: every nonce is kept as long as another, so the order of
+  // insertion is the order of expiry and the expired are at the front (a map
+  // keeps its order of insertion).
   final Map<String, double> _seen = {};
 
   /// A cache keeping nonces [keep] seconds, at most [limit] of them.
@@ -470,24 +485,17 @@ final class NonceCache {
     : limit = limit < 1 ? 1 : limit;
 
   /// True the first time; false when it was taken within the window. [now] is
-  /// the server's clock, in seconds.
+  /// the server's clock, in seconds. Throws [NonceCacheFull] when [limit]
+  /// nonces are still live.
   bool take(String keyId, String nonce, double now) {
-    if (_seen.length >= limit) {
-      _seen.removeWhere((_, until) => until <= now);
-      if (_seen.length >= limit) {
-        final oldest = _seen.entries.toList()
-          ..sort((a, b) => a.value.compareTo(b.value));
-        final drop = limit ~/ 10 < 1 ? 1 : limit ~/ 10;
-        for (final e in oldest.take(drop)) {
-          _seen.remove(e.key);
-        }
-      }
+    while (_seen.isNotEmpty) {
+      final oldest = _seen.entries.first;
+      if (oldest.value > now) break;
+      _seen.remove(oldest.key);
     }
     final entry = '$keyId $nonce';
-    final until = _seen[entry];
-    if (until != null && until > now) {
-      return false;
-    }
+    if (_seen.containsKey(entry)) return false;
+    if (_seen.length >= limit) throw const NonceCacheFull();
     _seen[entry] = now + keep;
     return true;
   }

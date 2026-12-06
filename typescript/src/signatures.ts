@@ -235,14 +235,30 @@ export class Refused extends Error {
 }
 
 /**
+ * The cache holds `limit` live nonces: this one is not taken (a nonce never
+ * goes before its time, so none is taken twice); the server answers 429
+ * `slow_down` and the client tries again.
+ */
+export class NonceCacheFull extends Error {
+  override name = "NonceCacheFull";
+
+  constructor() {
+    super("The nonce cache is full of live nonces.");
+  }
+}
+
+/**
  * The nonces taken, per key, kept `keep` seconds (twice auth.skew at least,
- * SPEC.md § 5.4): a nonce is never taken twice within them. Bounded: past
- * `limit` entries the expired go first, then the oldest.
+ * SPEC.md § 5.4): a nonce is never taken twice within them. Bounded: the
+ * expired go first, and past `limit` live ones a new nonce is refused
+ * (NonceCacheFull), never one evicted before its time.
  */
 export class NonceCache {
   readonly keep: number;
   readonly limit: number;
   readonly clock: () => number;
+  // Oldest first: every nonce is kept as long as another, so the order of
+  // insertion is the order of expiry and the expired are at the front.
   #seen = new Map<string, number>();
 
   constructor(keep: number = 2 * SKEW, limit = 200_000, clock: () => number = () => performance.now() / 1000) {
@@ -251,18 +267,16 @@ export class NonceCache {
     this.clock = clock;
   }
 
-  /** True the first time; false when it was taken within the window. */
+  /** True the first time; false when it was taken within the window. Throws NonceCacheFull when `limit` nonces are still live. */
   take(keyId: string, nonce: string): boolean {
     const now = this.clock();
-    if (this.#seen.size >= this.limit) {
-      for (const [k, t] of this.#seen) if (t <= now) this.#seen.delete(k);
-      if (this.#seen.size >= this.limit) {
-        const oldest = [...this.#seen.entries()].sort((a, b) => a[1] - b[1]);
-        for (const [k] of oldest.slice(0, Math.max(1, Math.floor(this.limit / 10)))) this.#seen.delete(k);
-      }
+    for (const [k, until] of this.#seen) {
+      if (until > now) break;
+      this.#seen.delete(k);
     }
     const entry = `${keyId} ${nonce}`;
-    if ((this.#seen.get(entry) ?? 0) > now) return false;
+    if (this.#seen.has(entry)) return false;
+    if (this.#seen.size >= this.limit) throw new NonceCacheFull();
     this.#seen.set(entry, now + this.keep);
     return true;
   }

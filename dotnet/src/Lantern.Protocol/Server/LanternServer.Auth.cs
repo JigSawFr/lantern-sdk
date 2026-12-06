@@ -199,6 +199,10 @@ public sealed partial class LanternServer
         {
             throw SignatureProblem(refused.Code, refused.Message[(refused.Code.Length + 2)..], withToken, request, key);
         }
+        catch (NonceCacheFullException)
+        {
+            throw ServerProblemException.SlowDown(1, "Too many signed requests are being tracked; try again in a moment.");
+        }
     }
 
     /// <summary>A body with a <c>Content-Digest</c> that does not match it is a 422 (SPEC.md § 2.2).</summary>

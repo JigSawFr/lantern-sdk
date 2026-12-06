@@ -113,16 +113,21 @@ describe("target URIs (SPEC.md § 5.4)", () => {
     });
     assert.equal(sig.parseAcceptSignature('other=("@method")'), undefined);
   });
-  test("the replay cache", () => {
+  test("the replay cache is bounded and refuses rather than evicts", () => {
     let now = 0;
     const cache = new sig.NonceCache(10, 4, () => now);
     assert.ok(cache.take("k", "n1"));
     assert.ok(!cache.take("k", "n1"));
     assert.ok(cache.take("other", "n1"));
-    now = 11;
+    assert.ok(cache.take("k", "n2"));
+    assert.ok(cache.take("k", "n3"));
+    assert.equal(cache.size, 4);
+    assert.throws(() => cache.take("k", "late"), sig.NonceCacheFull);
+    assert.equal(cache.size, 4);
+    assert.ok(!cache.take("k", "n1")); // still taken: nothing went before its time
+    now = 11; // the window is over: they go, and room is made
     assert.ok(cache.take("k", "n1"));
-    for (let i = 0; i < 10; i++) cache.take("k", `m${i}`);
-    assert.ok(cache.size <= 4);
+    assert.equal(cache.size, 1);
   });
 });
 

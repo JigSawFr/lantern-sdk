@@ -613,6 +613,9 @@ impl Server {
         )
         .map(|_| ())
         .map_err(|refused| {
+            if refused.code == "slow_down" {
+                return super::pairing::slow_down(1, &refused.detail);
+            }
             Self::signature_problem(
                 refused.code,
                 &refused.detail,

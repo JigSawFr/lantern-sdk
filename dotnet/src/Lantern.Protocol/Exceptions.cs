@@ -85,6 +85,19 @@ public sealed class SignatureRefusedException : LanternException
 }
 
 /// <summary>
+/// The server's nonce cache holds as many live nonces as it may (SPEC.md § 5.4): this request is not taken, since no
+/// nonce goes before its time. The server answers 429 <c>slow_down</c>; try again in a moment.
+/// </summary>
+public sealed class NonceCacheFullException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public NonceCacheFullException()
+        : base("The nonce cache is full of live nonces.")
+    {
+    }
+}
+
+/// <summary>
 /// A download that is not what its document says (its SHA-256 or its size, or a <c>Repr-Digest</c> that
 /// contradicts the document): nothing of it may be installed.
 /// </summary>

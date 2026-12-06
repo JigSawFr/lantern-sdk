@@ -195,7 +195,7 @@ public sealed class SignatureTests
     }
 
     [Fact]
-    public void TheNonceCacheKeepsItsBound()
+    public void TheNonceCacheRefusesRatherThanEvicts()
     {
         var cache = new NonceCache(keep: 10, limit: 3);
         Assert.True(cache.Take("k", "a", 0));
@@ -203,10 +203,17 @@ public sealed class SignatureTests
         Assert.True(cache.Take("k", "b", 2));
         Assert.True(cache.Take("k", "c", 3));
 
-        // Full: the expired go first, a nonce still kept stays refused
-        Assert.True(cache.Take("k", "d", 11));
-        Assert.True(cache.Take("k", "a", 11));
-        Assert.True(cache.Count <= 3);
+        // Full of live nonces: a new one is refused, none goes before its time
+        Assert.Throws<NonceCacheFullException>(() => cache.Take("k", "d", 4));
+        Assert.Equal(3, cache.Count);
+        Assert.False(cache.Take("k", "a", 9));
+        Assert.False(cache.Take("k", "c", 9));
+
+        // The window is over: they go, and room is made
+        Assert.True(cache.Take("k", "d", 11)); // a went at 10
+        Assert.Equal(3, cache.Count);
+        Assert.True(cache.Take("k", "a", 13)); // b and c went at 12 and 13
+        Assert.Equal(2, cache.Count);
 
         // Another key's nonce is another nonce
         Assert.True(new NonceCache().Take("k2", "a", 0));
