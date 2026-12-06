@@ -659,6 +659,36 @@ fn a_token_holds_a_few_streams_and_gets_a_slow_down_beyond() {
 }
 
 #[test]
+fn a_token_written_another_way_shares_the_same_slots() {
+    let r = rig();
+    let lea = r.token("lea", None);
+    let a = r.stream(Some(&lea), "", &[]);
+    let b = r.stream(Some(&lea), "", &[]);
+    for spelling in [
+        format!("bearer {lea}"),
+        format!("Bearer  {lea}"),
+        format!("BEARER {lea} "),
+    ] {
+        let again = r.raw(
+            "GET",
+            &format!("{V1}/events"),
+            None,
+            &[("Authorization", &spelling)],
+            b"",
+        );
+        assert_eq!(
+            (again.status, again.code().as_str()),
+            (429, "slow_down"),
+            "{spelling}"
+        );
+    }
+    r.server.shutdown();
+    for feed in [a, b] {
+        feed.rest();
+    }
+}
+
+#[test]
 fn a_stream_nobody_reads_any_more_frees_its_slot_at_once() {
     let r = rig();
     let lea = r.token("lea", None);

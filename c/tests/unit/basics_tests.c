@@ -7,6 +7,46 @@
 #include "support.h"
 #include "tests.h"
 
+static lantern_status null_write(void* user, const uint8_t* bytes, size_t size)
+{
+    (void)user, (void)bytes, (void)size;
+    return LANTERN_OK;
+}
+
+static lantern_status null_restart(void* user)
+{
+    (void)user;
+    return LANTERN_OK;
+}
+
+static lantern_status null_read(void* user, uint64_t offset, uint8_t* out, size_t size)
+{
+    (void)user, (void)offset, (void)out, (void)size;
+    return LANTERN_OK;
+}
+
+static lantern_status null_send(
+    void* user, const lantern_request* request, lantern_response* response, lantern_error* error)
+{
+    (void)user, (void)request, (void)response, (void)error;
+    return LANTERN_OK;
+}
+
+/* Valid callbacks and a NULL `out` are a usage error, not a write through NULL. */
+static void callback_objects_need_an_out(void)
+{
+    lantern_download_callbacks download = LANTERN_INIT(lantern_download_callbacks);
+    download.write                      = null_write;
+    download.restart                    = null_restart;
+    CHECK_STATUS(lantern_download_sink_create(&download, NULL, NULL, NULL), LANTERN_ERROR_USAGE);
+    lantern_upload_callbacks upload = LANTERN_INIT(lantern_upload_callbacks);
+    upload.read                     = null_read;
+    CHECK_STATUS(lantern_upload_source_create(&upload, NULL, NULL, NULL), LANTERN_ERROR_USAGE);
+    lantern_transport_callbacks transport = LANTERN_INIT(lantern_transport_callbacks);
+    transport.send                        = null_send;
+    CHECK_STATUS(lantern_transport_create(&transport, NULL, NULL, NULL), LANTERN_ERROR_USAGE);
+}
+
 static void versions(void)
 {
     CHECK(lantern_version() == LANTERN_C_API_VERSION);
@@ -358,6 +398,7 @@ const test_case basics_tests[] = {
     { "basics: the app's allocator, counted", allocator_counts_everything },
     { "basics: documents outlive their client", documents_outlive_their_client },
     { "basics: a struct of an older header", struct_size_rule },
+    { "basics: a callback object needs an out", callback_objects_need_an_out },
     { "basics: callbacks objects", callbacks_objects },
     { "basics: NULL arguments", null_arguments },
 };

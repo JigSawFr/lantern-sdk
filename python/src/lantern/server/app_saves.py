@@ -49,6 +49,7 @@ from lantern.server.saves import (
 from lantern.vocabulary import (
     CORE_ID,
     SHA256,
+    decimal_text,
 )
 
 
@@ -194,7 +195,7 @@ class SaveRoutes(AppBase):
         if announced is None:
             raise bad_request("Content-Digest gives no sha-256 this server reads.")
         version = request.header("Lantern-Game-Version")
-        if version is not None and not version.strip().isdigit():
+        if version is not None and not decimal_text(version.strip()):
             raise bad_request("Lantern-Game-Version is an integer.")
         text = request.header("Lantern-Save-Encryption")
         encryption = None
@@ -327,7 +328,7 @@ class SaveRoutes(AppBase):
         if media_type(request.header("Content-Type")) != "application/offset+octet-stream":
             raise bad_request("A chunk is application/offset+octet-stream (SPEC.md § 9.3).")
         offset = (request.header("Upload-Offset") or "").strip()
-        if not offset.isdigit():
+        if not decimal_text(offset):
             raise bad_request("Upload-Offset is the chunk's offset, an integer.")
         if len(request.body) > self.save_limits.chunk:
             raise ProblemError(413, "too_large", f"A chunk is {self.save_limits.chunk} bytes at most here.")

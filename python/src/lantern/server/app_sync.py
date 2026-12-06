@@ -27,6 +27,7 @@ from lantern.server.paging import SortKey
 from lantern.vocabulary import (
     CORE_ID,
     PLATFORM,
+    decimal_text,
 )
 
 
@@ -70,7 +71,7 @@ class SyncRoutes(AppBase):
         assert account.name is not None
         name = self._collection(args[0])
         text = request.query.get("since")
-        if text is not None and not text.isdigit():
+        if text is not None and not decimal_text(text):
             raise bad_request("since is a revision, an integer.")
         since = int(text) if text is not None else None
         generation, rev, items = self.sync.read(account.name, name, since)

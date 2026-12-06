@@ -89,6 +89,7 @@ from lantern.vocabulary import (
     REQUIRES_TOKEN,
     SHA256,
     WORD,
+    decimal_text,
 )
 
 
@@ -861,7 +862,7 @@ class AppBase:
     def long_poll(self, request: ServerRequest, account: Account) -> ServerResponse:
         assert self.hub is not None
         wait, since = request.query.get("wait") or "", request.query.get("since")
-        if not wait.isdigit() or since is None:
+        if not decimal_text(wait) or since is None:
             raise bad_request("wait is a number of seconds, from 0, with since (SPEC.md § 18.3).")
         platform = platform_of(request)
         start = self._event_start(since)

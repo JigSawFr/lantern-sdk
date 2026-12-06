@@ -50,7 +50,7 @@ GEAR: tuple[int, ...] = tuple(
     int.from_bytes(hashlib.sha256(ALG.encode() + bytes([i])).digest()[:8], "big") for i in range(256)
 )
 _MASK64 = (1 << 64) - 1
-_HEX = re.compile(r"^[0-9a-f]{64}$")
+_HEX = re.compile(r"^[0-9a-f]{64}\Z")
 
 #: What a seed is: bytes the client holds, or the path of a file.
 Seed = bytes | bytearray | memoryview | str | os.PathLike[str]

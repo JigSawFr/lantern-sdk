@@ -94,16 +94,16 @@ IMMUTABLE = "max-age=31536000, immutable"
 #: The shortest `max-age` of Strict-Transport-Security (SPEC.md § 2, L-2-11): six months.
 HSTS_MIN = 15552000
 #: An origin as a browser writes it: a scheme, a host and a port, without a path.
-ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$|^https?://\[[0-9A-Fa-f:.]+\](?::[0-9]{1,5})?$")
+ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?\Z|^https?://\[[0-9A-Fa-f:.]+\](?::[0-9]{1,5})?\Z")
 #: A cheat set's document: its text (1 MiB at most), escaped in JSON.
 CHEAT_BODY = 3 << 20
 #: A cheat set's source (SPEC.md § 10): a name of 1 to 64 letters, digits, spaces and . ' ( ) -.
-CHEAT_SOURCE = re.compile(r"^[^\W_](?:[^\W_]|[ .'()-]){0,63}(?<! )$")
+CHEAT_SOURCE = re.compile(r"^[^\W_](?:[^\W_]|[ .'()-]){0,63}(?<! )\Z")
 #: A line of a cheat set in Atmosphère's or Luma3DS's format: a [name], a {master}, or hex words (Annex A).
-CHEAT_LINE = re.compile(r"^\s*(?:\[[^\]]{0,255}\]|\{[^}]{0,255}\}|[0-9A-Fa-f]{8}(?:\s+[0-9A-Fa-f]{8})*)?\s*$")
+CHEAT_LINE = re.compile(r"^\s*(?:(?:\[[^\]]{0,255}\]|\{[^}]{0,255}\}|[0-9A-Fa-f]{8}(?:\s+[0-9A-Fa-f]{8})*)\s*)?\Z")
 CHEAT_HEX_FORMATS = ("atmosphere", "gateshark")
 #: A key id of lantern-save-e2e-1 (SPEC.md § 9.4).
-KEY_ID = re.compile(r"^[0-9a-f]{16}$")
+KEY_ID = re.compile(r"^[0-9a-f]{16}\Z")
 T = TypeVar("T")
 #: The families that keep an account's own data: never offered without a token.
 ACCOUNT_FAMILIES = ("admin", "sync", "sync.write", "saves", "encrypted_saves", "requests")

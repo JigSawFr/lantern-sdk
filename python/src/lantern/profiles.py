@@ -107,21 +107,21 @@ def _re(pattern: str) -> re.Pattern[str]:
     return re.compile(pattern)
 
 
-_SWITCH_ID = _re(r"^[0-9A-F]{16}$")
-_SWITCH_TITLE = _re(r"^[0-9A-F]{12}[02468ACE]000$")
-_3DS_TITLE = _re(r"^0004000[02][0-9A-F]{8}$")
-_VITA_TITLE = _re(r"^[A-Z0-9]{9}$")
-_VITA_CONTENT = _re(r"^[A-Z]{2}[0-9]{4}-[A-Z0-9]{9}_[0-9]{2}-[A-Z0-9]{16}$")
-_PS4_TITLE = _re(r"^[A-Z]{4}[0-9]{5}$")
-_PS4_CONTENT = _re(r"^[A-Z]{2}[0-9]{4}-[A-Z]{4}[0-9]{5}_[0-9]{2}-[A-Z0-9]{16}$")
-_ANDROID = _re(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$")
+_SWITCH_ID = _re(r"^[0-9A-F]{16}\Z")
+_SWITCH_TITLE = _re(r"^[0-9A-F]{12}[02468ACE]000\Z")
+_3DS_TITLE = _re(r"^0004000[02][0-9A-F]{8}\Z")
+_VITA_TITLE = _re(r"^[A-Z0-9]{9}\Z")
+_VITA_CONTENT = _re(r"^[A-Z]{2}[0-9]{4}-[A-Z0-9]{9}_[0-9]{2}-[A-Z0-9]{16}\Z")
+_PS4_TITLE = _re(r"^[A-Z]{4}[0-9]{5}\Z")
+_PS4_CONTENT = _re(r"^[A-Z]{2}[0-9]{4}-[A-Z]{4}[0-9]{5}_[0-9]{2}-[A-Z0-9]{16}\Z")
+_ANDROID = _re(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+\Z")
 _BASE_TYPES = ("base", "update", "dlc")
 
 SWITCH = Profile(
     platform="switch",
     draft=False,
     title_id=_SWITCH_TITLE,
-    app_ids={None: _SWITCH_ID, "base": _SWITCH_TITLE, "update": _re(r"^[0-9A-F]{12}[02468ACE]800$")},
+    app_ids={None: _SWITCH_ID, "base": _SWITCH_TITLE, "update": _re(r"^[0-9A-F]{12}[02468ACE]800\Z")},
     types=_BASE_TYPES,
     formats=("nsp", "nsz", "xci", "xcz"),
     homebrew_formats={"nro": "/switch/{id}/{id}.nro", "ovl": "/switch/.overlays/{file}", "zip": ARCHIVE},
@@ -130,17 +130,17 @@ SWITCH = Profile(
     data_areas=("/switch/", "/config/"),
     requires_min=("firmware", "atmosphere"),
     save_kinds=("account", "device", "bcat", "cache", "other"),
-    cheats=Cheats("atmosphere", "/atmosphere/contents/{title_id}/cheats/{build_id}.txt", _re(r"^[0-9A-F]{1,64}$")),
+    cheats=Cheats("atmosphere", "/atmosphere/contents/{title_id}/cheats/{build_id}.txt", _re(r"^[0-9A-F]{1,64}\Z")),
 )
 N3DS = Profile(
     platform="3ds",
     draft=True,
     title_id=_3DS_TITLE,
     app_ids={
-        None: _re(r"^0004(0000|0002|000E|008C)[0-9A-F]{8}$"),
+        None: _re(r"^0004(0000|0002|000E|008C)[0-9A-F]{8}\Z"),
         "base": _3DS_TITLE,
-        "update": _re(r"^0004000E[0-9A-F]{8}$"),
-        "dlc": _re(r"^0004008C[0-9A-F]{8}$"),
+        "update": _re(r"^0004000E[0-9A-F]{8}\Z"),
+        "dlc": _re(r"^0004008C[0-9A-F]{8}\Z"),
     },
     types=_BASE_TYPES,
     formats=("cia",),
@@ -193,7 +193,7 @@ PS4 = Profile(
     system_id=True,
     save_kinds=("account",),
     cheats=Cheats(
-        "json", "/data/GoldHEN/cheats/{format}/{title_id}_{build_id}.{format}", _re(r"^[0-9]{2}\.[0-9]{2}(_.+)?$")
+        "json", "/data/GoldHEN/cheats/{format}/{title_id}_{build_id}.{format}", _re(r"^[0-9]{2}\.[0-9]{2}(_.+)?\Z")
     ),
 )
 ANDROID = Profile(

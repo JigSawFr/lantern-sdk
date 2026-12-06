@@ -30,7 +30,7 @@ from lantern._generated.models import RatingCap
 #: The pairing alphabet (SPEC.md § 5.2): no 0, O, 1 or I.
 CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 #: An account's name (SPEC.md § 5.7).
-ACCOUNT_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+ACCOUNT_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")
 #: The scopes, in the order the handshake lists them (SPEC.md § 4.2).
 SCOPES = ("library", "saves", "cheats", "cheats.write", "requests", "admin", "sync.read", "sync.write")
 INVITATION_SYMBOLS = 16  # 80 bits (SPEC.md § 5.5)
