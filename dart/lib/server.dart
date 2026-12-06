@@ -12,7 +12,7 @@
 library;
 
 export 'src/server/auth.dart';
-export 'src/server/body.dart' show readLimited;
+export 'src/server/body.dart' show readLimited, readRequestBody;
 export 'src/server/events.dart'
     show EventAudience, EventHub, EventOptions, HubEvent, eventScopes;
 export 'src/server/library.dart';

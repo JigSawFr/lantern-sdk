@@ -50,7 +50,12 @@ Future<void> _handle(
         headers.add(name, value);
       }
     });
-    final body = await readLimited(request, server.requestBodyLimit);
+    final length = request.contentLength;
+    final (body, fault) = await readRequestBody(
+      server,
+      request,
+      declared: length < 0 ? null : length,
+    );
     final reply = await server.handle(
       ServerRequest(
         method: request.method,
@@ -58,11 +63,16 @@ Future<void> _handle(
         query: request.uri.query,
         headers: headers,
         body: body,
+        bodyFault: fault,
         secure: secure,
         remote: request.connectionInfo?.remoteAddress.address,
       ),
     );
     final response = request.response..statusCode = reply.status;
+    if (fault != null) {
+      // Part of the body is still on the wire: answer, then hang up
+      response.persistentConnection = false;
+    }
     for (final (name, value) in reply.headers.entries) {
       response.headers.set(name, value, preserveHeaderCase: true);
     }
@@ -90,8 +100,17 @@ Future<void> _handle(
           }
         }
 
+        // One chunk at a time on the wire: a caller that reads slowly slows
+        // the stream down instead of piling it up in memory
         subscription = stream.listen(
-          socket.add,
+          (chunk) {
+            socket.add(chunk);
+            subscription.pause();
+            socket.flush().then<void>(
+              (_) => subscription.resume(),
+              onError: (Object _) => end(),
+            );
+          },
           onDone: end,
           onError: (Object _) => end(),
           cancelOnError: true,

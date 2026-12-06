@@ -6,10 +6,12 @@ analyzer:
     strict-inference: true
     strict-raw-types: true
   errors:
-    # A document read from the network is never trusted: no `!`, no `as`
-    # on received data (the generated readers check what they take)
     unused_import: error
 
+# A document read from the network is never trusted: no `as` on received data
+# (the generated readers check what they take; `!` is only on the library's
+# own state). No lint says so: test/source_policy_test.dart lists the few `as`
+# of lib/, each read, and fails on any other.
 linter:
   rules:
     - always_declare_return_types

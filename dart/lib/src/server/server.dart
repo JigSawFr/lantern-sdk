@@ -143,6 +143,14 @@ final class ServerOptions {
   /// Its `max-age` in seconds (31536000 by default, six months at least).
   final int hstsMaxAge;
 
+  /// How long a request body may take in all before the server gives up on
+  /// it (408), however slowly it drips: 5 minutes by default.
+  final Duration bodyTimeout;
+
+  /// How long a request body may stall, with no byte coming, before the
+  /// server gives up on it (408): 30 seconds by default.
+  final Duration bodyIdleTimeout;
+
   /// Told of what fails in the server (a library's error), before it answers
   /// 500.
   final ErrorHook? onError;
@@ -201,6 +209,8 @@ final class ServerOptions {
     this.corsOrigins = const <String>[],
     this.hsts = false,
     this.hstsMaxAge = 31536000,
+    this.bodyTimeout = const Duration(minutes: 5),
+    this.bodyIdleTimeout = const Duration(seconds: 30),
     this.onError,
     this.auth,
     this.saves,
@@ -344,6 +354,8 @@ final class LanternServer extends _Core
   @override
   final int _hstsAge;
   final ErrorHook? _onError;
+  final Duration _bodyTimeout;
+  final Duration _bodyIdle;
   @override
   final _Gate? _gate;
   final int Function() _clock;
@@ -379,6 +391,8 @@ final class LanternServer extends _Core
       _hsts = o.hsts,
       _hstsAge = o.hstsMaxAge,
       _onError = o.onError,
+      _bodyTimeout = o.bodyTimeout,
+      _bodyIdle = o.bodyIdleTimeout,
       _gate = o.auth == null ? null : _Gate(o.auth!),
       _saves = o.saves,
       _requests = o.requests,
@@ -562,6 +576,12 @@ final class LanternServer extends _Core
   /// in one request may make it longer than [bodyLimit].
   int get requestBodyLimit => _bodyMax;
 
+  /// The most a request body may take in all ([ServerOptions.bodyTimeout]).
+  Duration get requestBodyTimeout => _bodyTimeout;
+
+  /// The most a request body may stall ([ServerOptions.bodyIdleTimeout]).
+  Duration get requestBodyIdleTimeout => _bodyIdle;
+
   @override
   int get _bodyMax {
     final body = _saves?.limits.body ?? 0;
@@ -606,6 +626,22 @@ final class LanternServer extends _Core
       return _preflight(request);
     }
     try {
+      final fault = request.bodyFault;
+      if (fault != null && owns(request.path)) {
+        throw switch (fault) {
+          BodyFault.tooLarge => ServerProblem(
+            413,
+            'too_large',
+            'At most $_bodyMax bytes in a request.',
+          ),
+          BodyFault.timedOut => ServerProblem(
+            408,
+            'bad_request',
+            'The request body did not arrive in time.',
+            title: 'Request timeout',
+          ),
+        };
+      }
       return await _route(request);
     } on ServerProblem catch (problem) {
       return _problemReply(request, problem);
