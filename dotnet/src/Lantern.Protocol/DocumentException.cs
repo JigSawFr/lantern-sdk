@@ -6,7 +6,7 @@ namespace Lantern;
 /// A document that breaks the specification: malformed JSON, a missing field, a field of the wrong
 /// type, or one beyond the limits of SPEC.md § 13.
 /// </summary>
-public sealed class DocumentException : Exception
+public sealed class DocumentException : LanternException
 {
     /// <summary>Makes the error for a document (or a field of it, as a path) and what is wrong with it.</summary>
     public DocumentException(string where, string reason, Exception? inner = null)
