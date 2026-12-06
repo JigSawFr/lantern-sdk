@@ -35,6 +35,21 @@ public sealed record Expected(string Sha256, long Size);
 public sealed class MemorySink : IDownloadSink
 {
     private readonly List<byte> _data = [];
+    private readonly long _max;
+
+    /// <summary>A sink that takes what it is given, up to the size of an array.</summary>
+    public MemorySink()
+        : this(Array.MaxLength)
+    {
+    }
+
+    /// <summary>A sink that holds <paramref name="maxSize"/> bytes at most.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxSize"/> is negative.</exception>
+    public MemorySink(long maxSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxSize);
+        _max = maxSize;
+    }
 
     /// <summary>What it holds.</summary>
     public byte[] Bytes => [.. _data];
@@ -43,7 +58,12 @@ public sealed class MemorySink : IDownloadSink
     public bool Committed { get; private set; }
 
     /// <summary>Puts bytes in without a download (a part left by an earlier try).</summary>
-    public void Preload(ReadOnlySpan<byte> bytes) => _data.AddRange(bytes);
+    /// <exception cref="IntegrityException">It would hold more than its limit.</exception>
+    public void Preload(ReadOnlySpan<byte> bytes)
+    {
+        Reserve(bytes.Length);
+        _data.AddRange(bytes);
+    }
 
     /// <inheritdoc />
     public ValueTask<long> HeldSizeAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult((long)_data.Count);
@@ -55,8 +75,17 @@ public sealed class MemorySink : IDownloadSink
     /// <inheritdoc />
     public ValueTask AppendAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken = default)
     {
+        Reserve(chunk.Length);
         _data.AddRange(chunk.Span);
         return ValueTask.CompletedTask;
+    }
+
+    private void Reserve(int more)
+    {
+        if (_data.Count + (long)more > _max)
+        {
+            throw new IntegrityException(Text.Format($"more than the {_max} bytes this sink holds"));
+        }
     }
 
     /// <inheritdoc />

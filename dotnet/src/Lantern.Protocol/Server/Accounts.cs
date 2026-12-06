@@ -63,6 +63,14 @@ public sealed record AccountInvitation
 
     /// <summary>Whether it can still pair a device at <paramref name="now"/> (Unix seconds).</summary>
     public bool Redeemable(long now) => Used < Devices && Expires > now;
+
+    // The code redeems the invitation: it is kept out of logs and debugger output.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"Id = {Id}, Code = ***, User = {User}, Devices = {Devices}, Used = {Used}, Expires = {Expires}, Created = {Created}");
+        return true;
+    }
 }
 
 /// <summary>Why an administration of accounts refuses.</summary>

@@ -136,6 +136,12 @@ public sealed class HttpTransport : ITransport, IDisposable
         var key = KeyOf(uri.Host, uri.Port);
         _mismatches.TryRemove(key, out _);
         using var message = new HttpRequestMessage(new HttpMethod(request.Method), uri) { Version = HttpVersion.Version11 };
+        if (uri.Scheme == Uri.UriSchemeHttps && (!_verify || _pin is not null))
+        {
+            // The key seen belongs to the handshake of this request: a connection kept for the next one, or shared
+            // with a request that runs at the same time, would report a key that was not checked for this one.
+            message.Headers.ConnectionClose = true;
+        }
         HttpContent? content = null;
         if (!request.Body.IsEmpty)
         {

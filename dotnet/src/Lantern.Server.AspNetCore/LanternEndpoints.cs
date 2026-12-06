@@ -76,11 +76,12 @@ public static class LanternEndpoints
             }
         }
 
-        var limit = server.RequestBodyLimit;
+        // Read no more than the server will look at, and less before it knows who sends it
+        var limit = server.BodyLimitBeforeAuth(headers);
         byte[] body = [];
         if (http.ContentLength is null or > 0)
         {
-            using var memory = new MemoryStream();
+            using var memory = new MemoryStream(http.ContentLength is { } announced ? (int)Math.Min(announced, limit + 1L) : 0);
             var buffer = new byte[1 << 14];
             while (memory.Length <= limit)
             {

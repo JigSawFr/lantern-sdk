@@ -37,8 +37,12 @@ public sealed partial class LanternClient
     }
 
     /// <summary>Downloads a backup and decrypts it with <paramref name="key"/>: the save's zip archive.</summary>
-    /// <exception cref="RefusedBackupException">It is not an encrypted backup of this key, or it was changed.</exception>
-    public async Task<byte[]> SaveDownloadEncryptedAsync(Save save, SaveKey key, CancellationToken cancellationToken = default)
+    /// <param name="save">The backup.</param>
+    /// <param name="key">Its key.</param>
+    /// <param name="maxSize">The most the backup may weigh, in bytes: it is held in memory, and its size is what the server says.</param>
+    /// <param name="cancellationToken">Cancels the download.</param>
+    /// <exception cref="RefusedBackupException">It is not an encrypted backup of this key, was changed, or weighs more than <paramref name="maxSize"/>.</exception>
+    public async Task<byte[]> SaveDownloadEncryptedAsync(Save save, SaveKey key, long maxSize = Limits.MaxEncryptedSave, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(save);
         ArgumentNullException.ThrowIfNull(key);
@@ -54,7 +58,12 @@ public sealed partial class LanternClient
             throw new RefusedBackupException(Text.Format($"a backup of the key {encryption.KeyId}, not of {key.KeyId}"));
         }
 
-        var sink = new MemorySink();
+        if (save.Size > maxSize)
+        {
+            throw new RefusedBackupException(Text.Format($"a backup of {save.Size} bytes, more than the {maxSize} the caller allows in memory"));
+        }
+
+        var sink = new MemorySink(maxSize);
         await SaveDownloadAsync(save, sink, false, cancellationToken).ConfigureAwait(false);
         return E2e.Decrypt(key, sink.Bytes);
     }
