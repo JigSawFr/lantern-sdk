@@ -42,7 +42,14 @@ public sealed partial class ServerConformanceTests
 
     private static async Task<string> RunAsync(IEnumerable<string> arguments)
     {
-        var info = new ProcessStartInfo(Python!) { RedirectStandardOutput = true, RedirectStandardError = true };
+        var info = new ProcessStartInfo(Python!)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,   // the suite writes "§", and Windows reads the console's code page
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
+        };
+        info.Environment["PYTHONUTF8"] = "1";
         info.ArgumentList.Add(Suite());
         foreach (var argument in arguments)
         {
