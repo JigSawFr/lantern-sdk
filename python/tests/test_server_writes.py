@@ -23,7 +23,7 @@ from lantern._base import DocumentError
 from lantern.digest import format_digest
 from lantern.models import RatingCap
 from lantern.server import FileSaveStore, LanternApp, MemoryLibrary, MemorySaveStore, SaveLimits, ServerResponse
-from lantern.server import app as app_module
+from lantern.server import app_requests as app_requests_module
 from test_server import problem
 from test_server_auth import call, doc
 from test_server_v05 import Reader, device
@@ -627,7 +627,7 @@ def test_answering_requests_and_their_events(app: LanternApp) -> None:
 
 
 def test_open_requests_are_bounded(app: LanternApp, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(app_module, "OPEN_LIMIT", 1)
+    monkeypatch.setattr(app_requests_module, "OPEN_LIMIT", 1)
     assert (
         mira(app, "POST", V1 + "/requests", body={"schema": 1, "platform": "switch", "title_id": TITLE}).status == 201
     )
