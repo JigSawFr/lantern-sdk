@@ -195,19 +195,24 @@ fn target_uris_and_accept_signature() {
 #[test]
 fn a_full_nonce_cache_refuses_rather_than_evicts() {
     let mut cache = NonceCache::new(10.0, 10);
-    assert_eq!(cache.take("k", "n", 0.0), Take::Taken);
-    assert_eq!(cache.take("k", "n", 0.0), Take::Replayed);
-    assert_eq!(cache.take("other", "n", 0.0), Take::Taken);
+    assert_eq!(cache.take("k", &nonce("n"), 0.0), Take::Taken);
+    assert_eq!(cache.take("k", &nonce("n"), 0.0), Take::Replayed);
+    assert_eq!(cache.take("other", &nonce("n"), 0.0), Take::Taken);
     for i in 0..8 {
-        assert_eq!(cache.take("k", &format!("n{i}"), 0.0), Take::Taken);
+        assert_eq!(cache.take("k", &nonce(&format!("n{i}")), 0.0), Take::Taken);
     }
     assert_eq!(cache.len(), 10);
-    assert_eq!(cache.take("k", "late", 0.0), Take::Full);
+    assert_eq!(cache.take("k", &nonce("late"), 0.0), Take::Full);
     assert_eq!(cache.len(), 10);
     // None went before its time.
-    assert_eq!(cache.take("k", "n", 9.0), Take::Replayed);
-    assert_eq!(cache.take("k", "n7", 9.0), Take::Replayed);
+    assert_eq!(cache.take("k", &nonce("n"), 9.0), Take::Replayed);
+    assert_eq!(cache.take("k", &nonce("n7"), 9.0), Take::Replayed);
     // The window is over: they go, and room is made.
-    assert_eq!(cache.take("k", "n", 11.0), Take::Taken);
+    assert_eq!(cache.take("k", &nonce("n"), 11.0), Take::Taken);
     assert_eq!(cache.len(), 1);
+}
+
+/// A nonce made at run time, as a server's clients make theirs.
+fn nonce(name: &str) -> String {
+    format!("{name}-{}", name.len())
 }
