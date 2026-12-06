@@ -54,7 +54,7 @@ declare -A pattern=(
   [typescript]="^typescript/|^python/tools/hostile_server\.py$|^python/src/lantern/|^\.github/workflows/typescript\.yml$|$shared"
   [go]="^go/|^python/tools/hostile_server\.py$|^\.github/workflows/go\.yml$|$shared"
   [rust]="^rust/|^python/tools/hostile_server\.py$|^python/tools/generate\.py$|^\.github/workflows/rust\.yml$|$shared"
-  [dart]="^dart/|^python/tools/generate\.py$|^\.github/workflows/dart\.yml$|$shared"
+  [dart]="^dart/|^python/tools/(generate|hostile_server)\.py$|^python/src/lantern/|^typescript/test/fixtures/reference\.py$|^\.github/workflows/dart\.yml$|$shared"
   [release]="^(cpp|c|python|typescript|go|rust|dart|tools)/|^(release-please-config|\.release-please-manifest)\.json$|^\.github/workflows/release[^/]*\.yml$"
   [workflows]='^\.github/'
 )

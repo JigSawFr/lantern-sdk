@@ -71,10 +71,10 @@ LANGUAGES: list[dict[str, Any]] = [
     },
 ]
 #: Where each language's calls are looked for.
-SOURCES = {"cpp": "cpp/include", "c": "c/include", "python": "python/src", "typescript": "typescript/src"}
-SUFFIXES = {"cpp": {".hpp"}, "c": {".h"}, "python": {".py"}, "typescript": {".ts"}}
+SOURCES = {"cpp": "cpp/include", "c": "c/include", "python": "python/src", "typescript": "typescript/src", "dart": "dart/lib"}
+SUFFIXES = {"cpp": {".hpp"}, "c": {".h"}, "python": {".py"}, "typescript": {".ts"}, "dart": {".dart"}}
 EXAMPLES = {"cpp": ("cpp/examples", {".cpp"}), "c": ("c/examples", {".c"}), "python": ("python/examples", {".py"}),
-            "typescript": ("typescript/examples", {".ts"})}
+            "typescript": ("typescript/examples", {".ts"}), "dart": ("dart/example", {".dart"})}
 LEVEL_FILES = {
     "python": ("python/tests/test_conformance.py", r'^LEVELS = "(.*)"$'),
     "typescript": ("typescript/test/integration/conformance.test.ts", r'^const LEVELS =\s*"(.*)";$'),

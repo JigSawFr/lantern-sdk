@@ -16,10 +16,14 @@ library;
 
 export 'src/bytes.dart';
 export 'src/canonical.dart';
+export 'src/client.dart';
 export 'src/digest.dart';
 export 'src/documents.dart';
+export 'src/download.dart';
 export 'src/error.dart';
 export 'src/generated/generated.dart';
+export 'src/http.dart'
+    show Origin, isLoopback, jsonType, onOrigin, originOf, plainHttpAllowed;
 export 'src/json.dart' show JsonObject;
 export 'src/limits.dart'
     show clip, ijsonProblem, jsonDepth, loadJson, printable, utf8Length;
@@ -27,6 +31,7 @@ export 'src/problem.dart';
 export 'src/ratings.dart';
 export 'src/signatures.dart';
 export 'src/spki.dart';
+export 'src/transport.dart';
 export 'src/uid.dart';
 export 'src/vocabulary.dart'
     show
