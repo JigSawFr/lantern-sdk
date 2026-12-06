@@ -882,6 +882,14 @@ struct SaveLimits
     std::uint64_t chunk = std::uint64_t { 1 } << 20U;
     // How long an upload may take before it is gone.
     std::uint32_t upload_hours = 24;
+    // The uploads one account holds open at once, and the bytes they announce (their `size`) together;
+    // past either, opening another is a 429 until one is finished, dropped or expired. A single upload
+    // above `upload_bytes` is a 413. A 1 GiB `size` costs nothing to announce, so the memory or the disk
+    // an open upload may take is bounded by these, not by what the client sends.
+    std::uint32_t uploads_per_account = 8;
+    std::uint64_t upload_bytes        = std::uint64_t { 4 } << 30U;
+    // The uploads open on the whole server, accounts together.
+    std::uint32_t uploads_total = 256;
 };
 
 struct ServerOptions

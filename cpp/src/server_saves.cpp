@@ -399,19 +399,86 @@ std::expected<Digest, ProblemError> announced_digest(const ServerState& state, s
     return parsed.sha256;
 }
 
-// Drops the uploads not finished in time (§ 9.3). Under the lock of saves.
-bool purge_uploads(const ServerState& state)
+enum class Admission : std::uint8_t
 {
+    opened,
+    too_big,
+    full,
+    failed,
+};
+
+// Drops the uploads not finished in time (§ 9.3), then opens `upload` if its account and the server hold
+// room for it (SaveLimits): the quotas are counted in the one pass over the open uploads. `wait` is, when
+// full, the seconds until one of the account's uploads (or any, when it is the server's quota) expires.
+// Under the lock of saves.
+Admission admit_upload(const ServerState& state, const StoredUpload& upload, std::int64_t& wait)
+{
+    const SaveLimits& limits = state.save_limits;
+    if (upload.save.size > limits.upload_bytes)
+        return Admission::too_big;
     auto open = state.saves->uploads(state.allocator);
     if (!open)
-        return false;
-    const std::int64_t now = state.clock->unix_seconds();
-    for (const StoredUpload& upload : *open)
+        return Admission::failed;
+    const std::int64_t now    = state.clock->unix_seconds();
+    std::uint64_t held        = 0;
+    std::uint64_t mine        = 0;
+    std::uint64_t mine_bytes  = 0;
+    std::int64_t soonest_mine = 0;
+    std::int64_t soonest_any  = 0;
+    for (const StoredUpload& other : *open)
     {
-        if (upload.expires <= now && !state.saves->abandon(upload.id))
-            return false;
+        if (other.expires <= now)
+        {
+            if (!state.saves->abandon(other.id))
+                return Admission::failed;
+            continue;
+        }
+        ++held;
+        soonest_any = soonest_any == 0 ? other.expires : std::min(soonest_any, other.expires);
+        if (other.user == upload.user)
+        {
+            ++mine;
+            mine_bytes += other.save.size;
+            soonest_mine = soonest_mine == 0 ? other.expires : std::min(soonest_mine, other.expires);
+        }
     }
-    return true;
+    const bool account_full
+        = mine >= limits.uploads_per_account || mine_bytes + upload.save.size > limits.upload_bytes;
+    if (account_full || held >= limits.uploads_total)
+    {
+        wait = (account_full ? soonest_mine : soonest_any) - now;
+        return Admission::full;
+    }
+    return state.saves->open_upload(upload) ? Admission::opened : Admission::failed;
+}
+
+// The answer to an upload that could not be opened, or nothing when it was.
+std::optional<ProblemError> admission_problem(
+    const ServerState& state, Admission admission, std::int64_t wait)
+{
+    switch (admission)
+    {
+        case Admission::opened:
+            return std::nullopt;
+        case Admission::too_big:
+        {
+            String why("An upload is ", state.allocator);
+            why.append(number_text(state.save_limits.upload_bytes, state.allocator));
+            why.append(" bytes at most here.");
+            return make_problem(state, 413, Code::too_large, why);
+        }
+        case Admission::full:
+        {
+            ProblemError error = make_problem(state, 429, Code::slow_down,
+                "Too many uploads are open: finish or drop one, or wait for one to expire.");
+            error.headers.set("Retry-After",
+                number_text(static_cast<std::uint64_t>(std::max<std::int64_t>(wait, 1)), state.allocator));
+            return error;
+        }
+        case Admission::failed:
+            break;
+    }
+    return internal_error(state);
 }
 
 // A backup was kept: the oldest beyond saves_kept_per_title dropped (§ 9.1), then its event (§ 18.2).
@@ -686,8 +753,10 @@ Answer save_post_route(
     upload.expires = state.clock->unix_seconds() + std::int64_t { state.save_limits.upload_hours } * 3600;
     {
         const std::scoped_lock lock(state.saves_mutex);
-        if (!purge_uploads(state) || !state.saves->open_upload(upload))
-            return std::unexpected(internal_error(state));
+        std::int64_t wait         = 0;
+        const Admission admission = admit_upload(state, upload, wait);
+        if (auto refused = admission_problem(state, admission, wait))
+            return std::unexpected(std::move(*refused));
     }
     Tally tally;
     const Pumped pumped = pump(state, request,
@@ -762,8 +831,10 @@ Answer upload_open_route(
     upload.expires = state.clock->unix_seconds() + std::int64_t { state.save_limits.upload_hours } * 3600;
     {
         const std::scoped_lock lock(state.saves_mutex);
-        if (!purge_uploads(state) || !state.saves->open_upload(upload))
-            return std::unexpected(internal_error(state));
+        std::int64_t wait         = 0;
+        const Admission admission = admit_upload(state, upload, wait);
+        if (auto refused = admission_problem(state, admission, wait))
+            return std::unexpected(std::move(*refused));
     }
     const String address = upload_address(state, *id);
     String out(state.allocator);

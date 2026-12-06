@@ -664,6 +664,51 @@ TEST_CASE("saves: an upload above limits.save_size is a 413; one is abandoned, o
     CHECK(f.upload_call("HEAD", kept).status == 404);
 }
 
+TEST_CASE("saves: the uploads an account holds open are counted, and a full quota is a 429 that lifts")
+{
+    SaveLimits limits;
+    limits.uploads_per_account = 2;
+    limits.upload_hours        = 1;
+    Fixture f(limits);
+    const std::string first(f.opened(f.open("a")).upload);
+    CHECK(f.open("b").status == 201);
+    const ServerResponse full = f.open("c");
+    refused(full, 429, "slow_down");
+    // The wait is until the oldest of its uploads expires
+    CHECK(header(full, "Retry-After") == "3600");
+    // Another account has its own quota
+    CHECK(f.open("d", {}, kim).status == 201);
+    // An upload that is dropped, then one that expires, make room
+    CHECK(f.upload_call("DELETE", first).status == 204);
+    CHECK(f.open("e").status == 201);
+    refused(f.open("f"), 429, "slow_down");
+    f.clock.now += 3600 + 1;
+    CHECK(f.open("g").status == 201);
+}
+
+TEST_CASE("saves: the bytes the open uploads announce are counted per account, and the server holds a few")
+{
+    SaveLimits limits;
+    limits.upload_bytes = 2500;
+    Fixture f(limits);
+    // One alone that cannot fit, ever
+    refused(f.open(zip_of(2501)), 413, "too_large");
+    CHECK(f.open(zip_of(1000)).status == 201);
+    CHECK(f.open(zip_of(1000)).status == 201);
+    refused(f.open(zip_of(1000)), 429, "slow_down");
+    CHECK(f.open(zip_of(500)).status == 201);
+    refused(f.open(zip_of(1)), 429, "slow_down");
+    CHECK(f.open(zip_of(1000), {}, kim).status == 201);
+
+    SaveLimits few;
+    few.uploads_total = 2;
+    Fixture g(few);
+    CHECK(g.open("a").status == 201);
+    CHECK(g.open("b", {}, kim).status == 201);
+    refused(g.open("c"), 429, "slow_down");
+    refused(g.open("c", {}, kim), 429, "slow_down");
+}
+
 TEST_CASE("saves: a chunk cut by a lost connection keeps what came, and the upload resumes from the offset")
 {
     SaveLimits limits;
@@ -875,6 +920,15 @@ TEST_CASE("saves: the limits are checked when the server is made")
     CHECK_FALSE(Server::create(library, options, random, clock));
     options.save_limits      = {};
     options.save_limits.kept = 0;
+    CHECK_FALSE(Server::create(library, options, random, clock));
+    options.save_limits                     = {};
+    options.save_limits.uploads_per_account = 0;
+    CHECK_FALSE(Server::create(library, options, random, clock));
+    options.save_limits               = {};
+    options.save_limits.uploads_total = 0;
+    CHECK_FALSE(Server::create(library, options, random, clock));
+    options.save_limits              = {};
+    options.save_limits.upload_bytes = 0;
     CHECK_FALSE(Server::create(library, options, random, clock));
     options.save_limits = {};
     options.accounts    = nullptr;

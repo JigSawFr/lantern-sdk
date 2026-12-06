@@ -1278,9 +1278,12 @@ Result<Server> Server::create(Library& library, const ServerOptions& options, Ra
         if (options.accounts == nullptr)
             return fail(Category::usage, "saves need accounts: a backup belongs to one");
         if (limits.body < 1 || limits.body > limits.size || limits.size > max_safe_integer || limits.kept < 1
-            || limits.chunk < 1 || limits.upload_hours < 1)
-            return fail(
-                Category::usage, "save_limits: 1 <= body <= size, chunk, kept and upload_hours at least 1");
+            || limits.chunk < 1 || limits.upload_hours < 1 || limits.uploads_per_account < 1
+            || limits.uploads_total < 1 || limits.upload_bytes < 1)
+            return fail(Category::usage,
+                "save_limits: 1 <= body <= size; chunk, kept, upload_hours, uploads_per_account, "
+                "uploads_total "
+                "and upload_bytes at least 1");
     }
 
     if (options.requests != nullptr && options.accounts == nullptr)

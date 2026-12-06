@@ -77,13 +77,19 @@ bool has_control(std::string_view text) noexcept
 
 // The seconds to wait before `key` has another event, or 0 when it may, and
 // then the event is recorded when `record`. A fixed number of events in a
-// window of seconds, per address. The caller holds the mutex.
-std::int64_t limit(std::pmr::unordered_map<String, Vector<std::int64_t>>& hits, std::string_view key,
-    std::uint32_t count, std::uint32_t window, std::int64_t now, bool record, const Allocator& allocator)
+// window of seconds, per address. The table is bounded: it is swept of the
+// addresses whose events are over at most once a second, and while it still
+// holds `max_addresses` live ones, an address it has not seen waits the time
+// the oldest event takes to leave the window (nothing live is evicted, as
+// with the nonces). The caller holds the mutex.
+std::int64_t limit(std::pmr::unordered_map<String, Vector<std::int64_t>>& hits, std::int64_t& swept,
+    std::string_view key, std::uint32_t count, std::uint32_t window, std::int64_t now, bool record,
+    const Allocator& allocator)
 {
     const std::int64_t since = now - static_cast<std::int64_t>(window);
-    if (hits.size() > max_addresses)
+    if (hits.size() >= max_addresses && now != swept)
     {
+        swept = now;
         std::erase_if(
             hits, [&](const auto& entry) { return entry.second.empty() || entry.second.back() <= since; });
     }
@@ -92,6 +98,16 @@ std::int64_t limit(std::pmr::unordered_map<String, Vector<std::int64_t>>& hits, 
     {
         if (!record)
             return 0;
+        if (hits.size() >= max_addresses)
+        {
+            std::int64_t oldest = now;
+            for (const auto& entry : hits)
+            {
+                if (!entry.second.empty())
+                    oldest = std::min(oldest, entry.second.front());
+            }
+            return std::max<std::int64_t>(oldest + static_cast<std::int64_t>(window) - now, 1);
+        }
         found = hits.emplace(String(key, allocator), Vector<std::int64_t>(allocator)).first;
     }
     Vector<std::int64_t>& list = found->second;
@@ -465,16 +481,17 @@ Answer pairing_start(const ServerState& state, const ServerRequest& request)
     std::optional<StoredAccount> account;
     {
         const std::scoped_lock lock(state.runtime.mutex);
-        const std::int64_t wait = limit(state.runtime.pairing_hits, request.remote, state.pairing_requests,
-            state.pairing_window, now, true, state.allocator);
+        const std::int64_t wait = limit(state.runtime.pairing_hits, state.runtime.pairing_swept,
+            request.remote, state.pairing_requests, state.pairing_window, now, true, state.allocator);
         if (wait != 0)
             return std::unexpected(slow_down(state, wait, "Too many pairing requests from this address."));
         // An invitation (§ 5.5) is counted when it is redeemed, even when devices redeem it at once; the
         // attempts that fail are limited per address, as pairing codes are
         if (!doc.invitation.empty())
         {
-            const std::int64_t attempts = limit(state.runtime.invitation_hits, request.remote,
-                state.invitation_attempts, state.invitation_window, now, false, state.allocator);
+            const std::int64_t attempts
+                = limit(state.runtime.invitation_hits, state.runtime.invitation_swept, request.remote,
+                    state.invitation_attempts, state.invitation_window, now, false, state.allocator);
             if (attempts != 0)
                 return std::unexpected(
                     slow_down(state, attempts, "Too many attempts at invitations from this address."));
@@ -494,8 +511,9 @@ Answer pairing_start(const ServerState& state, const ServerRequest& request)
             }
             if (!account)
             {
-                std::ignore = limit(state.runtime.invitation_hits, request.remote, state.invitation_attempts,
-                    state.invitation_window, now, true, state.allocator);
+                std::ignore
+                    = limit(state.runtime.invitation_hits, state.runtime.invitation_swept, request.remote,
+                        state.invitation_attempts, state.invitation_window, now, true, state.allocator);
                 return std::unexpected(make_problem(state, 410, Code::gone,
                     "This invitation is unknown, expired, revoked or used up.", "Invitation gone"));
             }

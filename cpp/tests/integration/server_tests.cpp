@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -35,7 +36,7 @@ class Running
   public:
     // `saves`: an account, `lea`, with the token `lea_token` and the scope saves, whose backups are kept
     // in memory; chunks of up to 2 MiB, streamed from the socket above 1 MiB.
-    explicit Running(bool saves = false)
+    explicit Running(bool saves = false, posix::ListenOptions listen = {})
         : library_(demo::base)
     {
         REQUIRE(demo::fill(library_));
@@ -43,7 +44,6 @@ class Running
         options_.name   = "Demo shelf";
         options_.base   = demo::base;
         options_.scheme = "http";
-        posix::ListenOptions listen;
         if (saves)
         {
             constexpr std::array<std::string_view, 2> scopes { "library", "saves" };
@@ -390,6 +390,85 @@ TEST_CASE("server over HTTP: the listener answers what is not a request of the p
     CHECK(status_of(raw_exchange(port, "GET /.well-known/lantern HTTP/1.1\r\n\r\n")) == "HTTP/1.1 200 OK");
 }
 
+namespace
+{
+// A connection that says `text` and then nothing, kept open.
+std::optional<http1::TcpSocket> stalled(std::uint16_t port, std::string_view text)
+{
+    auto socket = http1::TcpSocket::connect("127.0.0.1", port, std::chrono::seconds(5), true);
+    REQUIRE(socket);
+    REQUIRE(socket->write(std::span<const char>(text.data(), text.size())));
+    return std::move(*socket);
+}
+} // namespace
+
+TEST_CASE("server over HTTP: a client that stalls does not hold the others back")
+{
+    Running running;
+    const std::uint16_t port = running.port();
+    // Three clients that never finish their head
+    auto a = stalled(port, "GET /.well-known/lantern HTTP/1.1\r\nHost: x\r\n");
+    auto b = stalled(port, "GET /");
+    auto c = stalled(port, "POST /api/lantern/v1/apps/missing HTTP/1.1\r\nContent-Length: 10\r\n\r\n12");
+    const auto began  = std::chrono::steady_clock::now();
+    const auto answer = raw_exchange(port, "GET /.well-known/lantern HTTP/1.1\r\nHost: x\r\n\r\n");
+    CHECK(status_line(answer) == "HTTP/1.1 200 OK");
+    CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(2));
+}
+
+TEST_CASE("server over HTTP: a request has a deadline in all, however slowly it is sent")
+{
+    posix::ListenOptions listen;
+    listen.deadline = std::chrono::milliseconds(400);
+    Running running(false, listen);
+    auto socket = http1::TcpSocket::connect("127.0.0.1", running.port(), std::chrono::seconds(5), true);
+    REQUIRE(socket);
+    // One byte every 100 ms keeps each read alive, but not the request
+    const auto began       = std::chrono::steady_clock::now();
+    bool cut               = false;
+    const std::string head = "GET /.well-known/lantern HTTP/1.1\r\nX-Slow: ";
+    std::size_t sent       = 0;
+    while (std::chrono::steady_clock::now() - began < std::chrono::seconds(4))
+    {
+        const char byte = sent < head.size() ? head[sent] : 'a';
+        if (!socket->write(std::span<const char>(&byte, 1)))
+        {
+            cut = true;
+            break;
+        }
+        ++sent;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (!cut)
+    {
+        std::array<char, 64> sink {};
+        const auto got = socket->read(sink);
+        cut = !got || *got == 0 || std::chrono::steady_clock::now() - began < std::chrono::seconds(4);
+    }
+    CHECK(cut);
+    CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(3));
+}
+
+TEST_CASE("server over HTTP: past its connections the listener answers 429 at once and goes on")
+{
+    posix::ListenOptions listen;
+    listen.max_connections = 2;
+    Running running(false, listen);
+    const std::uint16_t port = running.port();
+    auto a                   = stalled(port, "GET / HTTP/1.1\r\n");
+    auto b                   = stalled(port, "GET / HTTP/1.1\r\n");
+    // Let the listener take both
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const auto answer = raw_exchange(port, "GET /.well-known/lantern HTTP/1.1\r\nHost: x\r\n\r\n");
+    CHECK(status_line(answer) == "HTTP/1.1 429 Too Many Requests");
+    CHECK(answer.contains("slow_down"));
+    // One leaves, and the next is served
+    a.reset();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(status_line(raw_exchange(port, "GET /.well-known/lantern HTTP/1.1\r\nHost: x\r\n\r\n"))
+        == "HTTP/1.1 200 OK");
+}
+
 TEST_CASE(
     "server over HTTP: a save above the listener's buffer is streamed to the store, and a cut chunk resumes")
 {
@@ -432,9 +511,17 @@ TEST_CASE(
     const std::string kept = whole.substr(0, cut);
     saves_exchange(port, "PATCH", upload,
         "Content-Type: application/offset+octet-stream\r\nUpload-Offset: 0\r\n", kept, whole.size());
-    answer = saves_exchange(port, "HEAD", upload, "", {});
+    // The connections are served at once: the cut one may still be taking its last bytes
+    const std::string at_cut = "Upload-Offset: " + std::to_string(cut) + "\r\n";
+    for (int tries = 0; tries < 50; ++tries)
+    {
+        answer = saves_exchange(port, "HEAD", upload, "", {});
+        if (answer.contains(at_cut))
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
     CHECK(status_line(answer) == "HTTP/1.1 204 No Content");
-    CHECK(answer.contains("Upload-Offset: " + std::to_string(cut) + "\r\n"));
+    CHECK(answer.contains(at_cut));
     // Resumed from there
     answer = saves_exchange(port, "PATCH", upload,
         "Content-Type: application/offset+octet-stream\r\nUpload-Offset: " + std::to_string(cut) + "\r\n",
