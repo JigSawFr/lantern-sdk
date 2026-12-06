@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import site_data  # noqa: E402
 
 DOC = json.loads(site_data.render())
-ID = {"cpp", "c", "python", "typescript", "go", "rust"}
+ID = {"cpp", "c", "python", "typescript", "go", "rust", "dotnet"}
 
 
 class Shape(unittest.TestCase):
@@ -22,7 +22,7 @@ class Shape(unittest.TestCase):
         self.assertIsNone(DOC["sdk"]["release"])  # nothing is published yet
 
     def test_every_language_is_listed_once(self) -> None:
-        self.assertEqual([lang["id"] for lang in DOC["languages"]], ["cpp", "c", "python", "typescript", "go", "rust"])
+        self.assertEqual([lang["id"] for lang in DOC["languages"]], ["cpp", "c", "python", "typescript", "go", "rust", "dotnet"])
         for lang in DOC["languages"]:
             self.assertIn(lang["status"], {"complete", "building", "planned"})
             self.assertEqual(lang["readme"] is None, lang["status"] == "planned")
