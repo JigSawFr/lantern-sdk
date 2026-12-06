@@ -80,6 +80,24 @@ public class ExampleRunTests
     }
 
     [Fact]
+    public async Task StaticLibraryWritesAFolderAndReadsItBack()
+    {
+        var folder = Directory.CreateTempSubdirectory("lantern-shelf-");
+        try
+        {
+            var (code, output, error) = await RunAsync("static_library", Path.Combine(folder.FullName, "shelf"));
+            Assert.True(code == 0, error);
+            Assert.Contains("Shelf on a stick: Frost Garden", output, StringComparison.Ordinal);
+            Assert.Contains("downloaded Frost Garden: 14 bytes", output, StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(folder.FullName, "shelf", "lantern.json")));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task WatchLibrarySeesTheServerSayItIsReady()
     {
         await using var served = await Served.StartAsync(Served.Options() with { Events = new EventOptions() });

@@ -13,11 +13,8 @@ namespace Lantern.Tests;
 /// </summary>
 public sealed class HostileTests : IDisposable
 {
-    // The scenarios whose features the C# client has not got yet, with the slice that owns each.
-    private static readonly Dictionary<string, string> Later = new()
-    {
-        ["static-newer-schema"] = "the static library (N6)",
-    };
+    // The scenarios whose features the C# client has not got yet, with the slice that owns each: none left.
+    private static readonly Dictionary<string, string> Later = [];
 
     private static readonly HashSet<string> Covered = [];
     private static readonly string[] Scopes = ["library"];
@@ -229,6 +226,21 @@ public sealed class HostileTests : IDisposable
         Assert.Equal(["GET /.well-known/lantern", "POST /api/lantern/v1/pairing"], seen.Select(r => r.Method + " " + r.Path));
     }
 
+    [Fact]
+    public async Task StaticNewerSchemaTheLibraryIsAbsentAndNoCredentialIsSent()
+    {
+        // SPEC.md § 21: a static library of schema 2 is absent to a reader of schema 1, not an error of the server.
+        var h = await Scenario("static-newer-schema");
+        using var transport = new HttpTransport();
+        var source = new HttpStaticSource(transport, h.Url + "static/");
+        var error = await Assert.ThrowsAsync<NewerSchemaException>(() => StaticLibrary.OpenAsync(source));
+        Assert.Equal(2, error.Schema);
+        var seen = await h.WaitForAsync(1);
+        Assert.Equal(["/static/lantern.json"], seen.Select(r => r.Path));
+        Assert.All(seen, r => Assert.Null(r.Authorization));
+        Assert.NotNull(await StaticLibrary.FindLibraryAsync(h.Url + "static/", transport));
+    }
+
     private sealed class Silent : ITransport
     {
         public int Calls { get; private set; }
@@ -321,6 +333,7 @@ public sealed class HostileTests : IDisposable
             "redirect", "bad-digest", "wrong-bytes", "extra-bytes", "truncated", "wrong-content-range", "expired-challenge",
             "replayed-challenge", "manifest-dotdot", "manifest-relative", "manifest-outside", "manifest-too-long",
             "small-order-key", "pairing-elsewhere", "oversized-event", "forged-grant", "expired-grant", "mirror-wrong-bytes",
+            "static-newer-schema",
         ];
         var missing = listed.Where(n => !tested.Contains(n) && !Later.ContainsKey(n)).ToList();
         Assert.True(missing.Count == 0, "a scenario without a test: " + string.Join(", ", missing));
