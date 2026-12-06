@@ -27,7 +27,7 @@ public sealed record ClientOptions
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary><c>User-Agent</c>.</summary>
-    public string UserAgent { get; init; } = "lantern-protocol/0.5.0 (dotnet)";
+    public string UserAgent { get; init; } = Release.UserAgent;
 
     /// <summary>The time, in Unix seconds; the system clock by default.</summary>
     public Func<double> Clock { get; init; } = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;

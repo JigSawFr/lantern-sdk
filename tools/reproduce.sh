@@ -8,7 +8,7 @@
 #                                      at that tag and compare each file with
 #                                      the release's SHA256SUMS
 #
-# PART: python npm dart source cpp c (tools/release_build.sh says what each needs).
+# PART: python npm dart dotnet source cpp c (tools/release_build.sh says what each needs).
 # REPRODUCE_KEEP=DIR keeps the first build's files there.
 # The Python package and the npm tarball are the same bytes from any
 # machine with the tools the release names in its build-info files (the

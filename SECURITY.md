@@ -71,9 +71,14 @@ package again from the tag before it uploads it, and fails unless it holds
 the same files), and `dart pub get` checks each downloaded package against
 the SHA-256 pub.dev states.
 
-The Python package, the npm tarball, the Dart archive and the source archive can also be
+nuget.org keeps no attestation either: the C# packages are `Lantern.Protocol.0.5.0.nupkg` and
+`Lantern.Server.AspNetCore.0.5.0.nupkg` of the release, attested on GitHub, and what nuget.org
+hosts is those files, published by the release (`dotnet nuget` compares the hashes the
+registry states). They carry no author signature of ours.
+
+The Python package, the npm tarball, the Dart archive, the NuGet packages and the source archive can also be
 built again, byte for byte, and compared with the release:
-`tools/reproduce.sh release v0.5.0 python npm dart source`.
+`tools/reproduce.sh release v0.5.0 python npm dart dotnet source`.
 
 A file that fails any of these checks is not ours: please report it as a
 flaw, as above.

@@ -4,6 +4,7 @@
     python3 tools/sbom.py native cpp --version 0.5.0 -o lantern-cpp.cdx.json
     python3 tools/sbom.py native c --version 0.5.0 -o lantern-c.cdx.json
     python3 tools/sbom.py dart --deps deps.json --lock pubspec.lock --version 0.5.0 -o lantern-dart.cdx.json
+    python3 tools/sbom.py dotnet Lantern.Protocol --version 0.5.0 -o Lantern.Protocol.0.5.0.cdx.json
     python3 tools/sbom.py normalize npm.cdx.json --name lantern-protocol --version 0.5.0 \
         --purl pkg:npm/lantern-protocol@0.5.0
     python3 tools/sbom.py validate dist/*.cdx.json
@@ -22,6 +23,11 @@ dependencies left out) and `pubspec.lock` (each one's SHA-256). The lock file
 is not committed (a library's consumers resolve for themselves), so this SBOM
 says what the release was built against, the day it was built.
 
+`dotnet` writes the SBOM of one NuGet package of the C# library, `Lantern.Protocol`
+or `Lantern.Server.AspNetCore`, from its committed `packages.lock.json` (what
+NuGet restores, with each package's SHA-512): the packages it needs to run,
+and for the ASP.NET Core one, `Lantern.Protocol` with its own.
+
 `normalize` makes another tool's SBOM reproducible: no random serial number,
 the timestamp of SOURCE_DATE_EPOCH, the package's own name and version on
 its main component (`npm sbom` names it after the folder).
@@ -36,6 +42,7 @@ its CycloneDX schema with cyclonedx-python-lib (tools/release-requirements.txt).
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
 import json
 import os
@@ -240,6 +247,62 @@ def dart(deps_path: Path, lock_path: Path, version: str) -> dict[str, object]:
     return document(main, components, dependencies)
 
 
+DOTNET_PACKAGES = {
+    "Lantern.Protocol": "The C# library of the Lantern protocol (dotnet/, NuGet package Lantern.Protocol)",
+    "Lantern.Server.AspNetCore": "Serves a Lantern library over ASP.NET Core (dotnet/, NuGet package Lantern.Server.AspNetCore)",
+}
+
+
+def dotnet(package: str, version: str) -> dict[str, object]:
+    """A NuGet package of the C# library and what NuGet restored for it, from its packages.lock.json."""
+    lock = json.loads((ROOT / "dotnet" / "src" / package / "packages.lock.json").read_text(encoding="utf-8"))
+    restored = lock["dependencies"]["net10.0"]
+    own = {name.lower(): name for name in DOTNET_PACKAGES}
+    components: dict[str, dict[str, object]] = {}
+    below: dict[str, list[str]] = {}
+    for key, entry in restored.items():
+        if entry["type"] == "Project":
+            name = own.get(key.lower(), key)
+            components[name] = {
+                "type": "library",
+                "bom-ref": f"{name}@{version}",
+                "name": name,
+                "version": version,
+                "scope": "required",
+                "purl": f"pkg:nuget/{name}@{version}",
+            }
+            below[name] = [own.get(d.lower(), d) for d in entry.get("dependencies", {})]
+            continue
+        digest = base64.b64decode(entry["contentHash"]).hex()
+        components[key] = {
+            "type": "library",
+            "bom-ref": f"{key}@{entry['resolved']}",
+            "name": key,
+            "version": entry["resolved"],
+            "scope": "required",
+            "purl": f"pkg:nuget/{key}@{entry['resolved']}",
+            "hashes": [{"alg": "SHA-512", "content": digest}],
+        }
+        below[key] = []
+    main = library(
+        package,
+        version,
+        DOTNET_PACKAGES[package],
+        {
+            "bom-ref": f"{package}@{version}",
+            "purl": f"pkg:nuget/{package}@{version}",
+            "properties": [{"name": "lantern:subpath", "value": f"dotnet/src/{package}"}],
+        },
+    )
+    direct = [name for name, entry in ((own.get(k.lower(), k), e) for k, e in restored.items()) if entry["type"] in ("Direct", "Project")]
+    ordered = [components[name] for name in sorted(components)]
+    refs = {name: component["bom-ref"] for name, component in components.items()}
+    dependencies = [{"ref": main["bom-ref"], "dependsOn": [refs[n] for n in sorted(direct)]}]
+    for name in sorted(components):
+        dependencies.append({"ref": refs[name], "dependsOn": [refs[n] for n in sorted(below[name]) if n in refs]})
+    return document(main, ordered, dependencies)
+
+
 def normalize(path: Path, name: str, version: str, purl: str | None) -> None:
     bom = json.loads(path.read_text(encoding="utf-8"))
     metadata = bom.setdefault("metadata", {})
@@ -285,6 +348,10 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--lock", type=Path, required=True, help="pubspec.lock")
     d.add_argument("--version", required=True)
     d.add_argument("-o", "--output", type=Path, required=True)
+    c = sub.add_parser("dotnet", help="the SBOM of a NuGet package of the C# library")
+    c.add_argument("package", choices=sorted(DOTNET_PACKAGES))
+    c.add_argument("--version", required=True)
+    c.add_argument("-o", "--output", type=Path, required=True)
     m = sub.add_parser("normalize", help="make another tool's SBOM reproducible")
     m.add_argument("path", type=Path)
     m.add_argument("--name", required=True)
@@ -297,6 +364,8 @@ def main(argv: list[str] | None = None) -> int:
         return validate(args.paths)
     if args.command == "dart":
         write(args.output, dart(args.deps, args.lock, args.version))
+    elif args.command == "dotnet":
+        write(args.output, dotnet(args.package, args.version))
     elif args.command == "native":
         write(args.output, native(args.part, args.version))
     else:

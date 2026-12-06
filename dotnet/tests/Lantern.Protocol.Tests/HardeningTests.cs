@@ -169,22 +169,16 @@ public sealed class HardeningTests
         bearer.Headers.TryAddWithoutValidation("Authorization", "Bearer nope");
         using var other = await http.SendAsync(bearer);
 
-        // The middleware notes its count after the answer is sent: the client may be back before it has.
-        for (var i = 0; i < 500; i++)
+        // The middleware records a request once its response is done, which the client can see first
+        Assert.True(SpinWait.SpinUntil(() => { lock (read) { return read.Count >= 2; } }, TimeSpan.FromSeconds(10)), "both requests were counted");
+        long[] counted;
+        lock (read)
         {
-            lock (read)
-            {
-                if (read.Count >= 2)
-                {
-                    break;
-                }
-            }
-
-            await Task.Delay(10);
+            counted = [.. read];
         }
 
-        Assert.True(read[0] <= 70_000, $"{read[0]} bytes read before a 413");
-        Assert.True(read[1] > 1 << 19, "a request with credentials is read as before");
+        Assert.True(counted[0] <= 70_000, $"{counted[0]} bytes read before a 413");
+        Assert.True(counted[1] > 1 << 19, "a request with credentials is read as before");
     }
 
     private sealed class CountingStream(Stream inner) : Stream
