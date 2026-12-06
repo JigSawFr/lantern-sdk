@@ -25,7 +25,8 @@ static lantern_status null_read(void* user, uint64_t offset, uint8_t* out, size_
     return LANTERN_OK;
 }
 
-static lantern_status null_send(void* user, const lantern_request* request, lantern_response* response, lantern_error* error)
+static lantern_status null_send(
+    void* user, const lantern_request* request, lantern_response* response, lantern_error* error)
 {
     (void)user, (void)request, (void)response, (void)error;
     return LANTERN_OK;
