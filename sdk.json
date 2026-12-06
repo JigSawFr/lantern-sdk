@@ -741,14 +741,16 @@
         "c": "lantern_client_handshake",
         "python": "handshake",
         "typescript": "handshake",
-        "dart": "handshake"
+        "dart": "handshake",
+        "dotnet": "HandshakeAsync"
       },
       "where": {
         "cpp": "cpp/include/lantern/accounts.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/_generated/models.py",
         "typescript": "typescript/src/client/client.ts",
-        "dart": "dart/lib/src/client.dart"
+        "dart": "dart/lib/src/client.dart",
+        "dotnet": "dotnet/src/Lantern.Protocol/Client.cs"
       }
     },
     {
@@ -759,14 +761,16 @@
         "c": "lantern_client_apps",
         "python": "iter_apps",
         "typescript": "iterApps",
-        "dart": "allApps"
+        "dart": "allApps",
+        "dotnet": "AppsAsync"
       },
       "where": {
         "cpp": "cpp/include/lantern/client.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/__init__.py",
         "typescript": "typescript/src/client/client.ts",
-        "dart": "dart/lib/src/client.dart"
+        "dart": "dart/lib/src/client.dart",
+        "dotnet": "dotnet/src/Lantern.Protocol/ClientLibrary.cs"
       }
     },
     {
@@ -777,14 +781,16 @@
         "c": "lantern_client_missing",
         "python": "missing",
         "typescript": "missing",
-        "dart": "missing"
+        "dart": "missing",
+        "dotnet": "MissingAsync"
       },
       "where": {
         "cpp": "cpp/include/lantern/client.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/_base.py",
         "typescript": "typescript/src/base.ts",
-        "dart": "dart/lib/lantern_protocol.dart"
+        "dart": "dart/lib/lantern_protocol.dart",
+        "dotnet": "dotnet/src/Lantern.Protocol/ClientLibrary.cs"
       }
     },
     {
@@ -795,14 +801,16 @@
         "c": "lantern_client_download",
         "python": "download_app",
         "typescript": "downloadAppTo",
-        "dart": "downloadApp"
+        "dart": "downloadApp",
+        "dotnet": "DownloadAppAsync"
       },
       "where": {
         "cpp": "cpp/include/lantern/chunks.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/client/aio.py",
         "typescript": "typescript/src/node/index.ts",
-        "dart": "dart/lib/src/client.dart"
+        "dart": "dart/lib/src/client.dart",
+        "dotnet": "dotnet/src/Lantern.Protocol/ClientSources.cs"
       }
     },
     {
@@ -813,14 +821,16 @@
         "c": "lantern_client_start_pairing",
         "python": "pair",
         "typescript": "pair",
-        "dart": "pair"
+        "dart": "pair",
+        "dotnet": "PairAsync"
       },
       "where": {
         "cpp": "cpp/include/lantern/client.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/client/aio.py",
         "typescript": "typescript/src/client/client.ts",
-        "dart": "dart/lib/src/client_pairing.dart"
+        "dart": "dart/lib/src/client_pairing.dart",
+        "dotnet": "dotnet/src/Lantern.Protocol/Pairing.cs"
       }
     },
     {
@@ -831,14 +841,16 @@
         "c": "lantern_client_poll_pairing",
         "python": "wait_for_pairing",
         "typescript": "waitForPairing",
-        "dart": "pollPairing"
+        "dart": "pollPairing",
+        "dotnet": "WaitForPairingAsync"
       },
       "where": {
         "cpp": "cpp/include/lantern/accounts.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/client/aio.py",
         "typescript": "typescript/src/client/client.ts",
-        "dart": "dart/lib/src/client_pairing.dart"
+        "dart": "dart/lib/src/client_pairing.dart",
+        "dotnet": "dotnet/src/Lantern.Protocol/Pairing.cs"
       }
     },
     {
@@ -849,14 +861,16 @@
         "c": "lantern_client_upload_save",
         "python": "upload_save",
         "typescript": "uploadSave",
-        "dart": "saveUploadResumable"
+        "dart": "saveUploadResumable",
+        "dotnet": "SaveUploadResumableAsync"
       },
       "where": {
         "cpp": "cpp/include/lantern/client.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/client/aio.py",
         "typescript": "typescript/src/client/client.ts",
-        "dart": "dart/lib/src/client_encrypted.dart"
+        "dart": "dart/lib/src/client_encrypted.dart",
+        "dotnet": "dotnet/src/Lantern.Protocol/ClientSaves.cs"
       }
     },
     {
@@ -867,14 +881,16 @@
         "c": "lantern_client_events",
         "python": "events",
         "typescript": "events",
-        "dart": "events"
+        "dart": "events",
+        "dotnet": "Events"
       },
       "where": {
         "cpp": "cpp/include/lantern/client.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/__init__.py",
         "typescript": "typescript/src/client/client.ts",
-        "dart": "dart/lib/lantern_protocol.dart"
+        "dart": "dart/lib/lantern_protocol.dart",
+        "dotnet": "dotnet/src/Lantern.Demo/Families.cs"
       }
     },
     {
@@ -885,13 +901,15 @@
         "c": null,
         "python": "LanternApp",
         "typescript": "LanternApp",
-        "dart": "LanternServer"
+        "dart": "LanternServer",
+        "dotnet": "LanternServer"
       },
       "where": {
         "cpp": "cpp/include/lantern/events.hpp",
         "python": "python/src/lantern/server/__init__.py",
         "typescript": "typescript/src/node/sqlite-accounts.ts",
-        "dart": "dart/lib/server.dart"
+        "dart": "dart/lib/server.dart",
+        "dotnet": "dotnet/src/Lantern.Demo/Families.cs"
       }
     },
     {
@@ -902,7 +920,8 @@
         "c": "lantern_export_static_library",
         "python": "export",
         "typescript": "writeStatic",
-        "dart": "exportStatic"
+        "dart": "exportStatic",
+        "dotnet": null
       },
       "where": {
         "cpp": "cpp/include/lantern/static_export.hpp",
@@ -920,7 +939,8 @@
         "c": "lantern_static_files_create",
         "python": "StaticLibrary",
         "typescript": "StaticLibrary",
-        "dart": "StaticLibrary"
+        "dart": "StaticLibrary",
+        "dotnet": null
       },
       "where": {
         "cpp": "cpp/include/lantern/static_library.hpp",
@@ -1078,6 +1098,34 @@
       "path": "dart/example/watch_library.dart",
       "title": "Watches a Lantern library: the events its server sends, and what changed in the meantime",
       "source": "// Watches a Lantern library: the events its server sends, and what changed in the meantime.\n//\n//     dart run example/watch_library.dart https://shelf.example.org/ [platform] [seconds]\n//\n// The stream connects again by itself after a cut, with `Last-Event-ID`, and ends on the server's `shutdown`\n// (SPEC.md § 18). This example stops after the first event (the `ready` one) or after the seconds it is given.\n\nimport 'dart:async';\nimport 'dart:io';\n\nimport 'package:lantern_protocol/io.dart';\nimport 'package:lantern_protocol/lantern_protocol.dart';\n\nFuture<void> main(List<String> arguments) async {\n  if (arguments.isEmpty) {\n    stderr.writeln('usage: watch_library.dart <url> [platform] [seconds]');\n    exit(2);\n  }\n  final seconds = arguments.length > 2 ? int.tryParse(arguments[2]) ?? 10 : 10;\n  final transport = IoTransport();\n  final client = Client(\n    arguments[0],\n    transport,\n    ClientOptions(\n      platform: arguments.length > 1 ? arguments[1] : 'switch',\n      userAgent: 'WatchLibrary/1.0',\n    ),\n  );\n  try {\n    final stream = client.events();\n    await for (final event in stream.events.timeout(\n      Duration(seconds: seconds),\n      onTimeout: (sink) => sink.close(),\n    )) {\n      stdout.writeln('event: ${event.event} (id ${event.id ?? '-'})');\n      break; // a watcher would go on; the example has seen what it came for\n    }\n    await stream.close();\n  } finally {\n    transport.close();\n  }\n}\n"
+    },
+    {
+      "id": "pair",
+      "language": "dotnet",
+      "path": "dotnet/examples/pair.cs",
+      "title": "Pairs this device with a Lantern server and keeps what it needs to come back: the server's key, pinned, and the token",
+      "source": "#:project ../src/Lantern.Protocol/Lantern.Protocol.csproj\n\n// Pairs this device with a Lantern server and keeps what it needs to come back: the server's key, pinned, and the\n// token.\n//\n//     dotnet run examples/pair.cs -- https://shelf.example.org:8443/ [device name]\n//\n// A server on a LAN signs its own certificate, so nothing vouches for it yet: the short fingerprint shown here is\n// what the user compares with the one the server shows, and the key seen at pairing is the one pinned from then on\n// (SPEC.md § 5.3). The user approves on the server's side; this waits for it.\n\nusing Lantern;\n\nif (args.Length == 0)\n{\n    await Console.Error.WriteLineAsync(\"usage: pair.cs <url> [device name]\");\n    return 2;\n}\n\nusing var transport = new HttpTransport(verify: false);\nvar client = new LanternClient(args[0], transport, new ClientOptions { UserAgent = \"Pair/1.0\" });\n\nvar pairing = await client.PairAsync(args.Length > 1 ? args[1] : \"My console\", [\"library\", \"saves\"]);\nvar key = pairing.Fingerprint ?? \"(plain HTTP)\";\nConsole.WriteLine($\"Code {pairing.Code}, key {key}\");\nConsole.WriteLine($\"Approve it at {pairing.Verify}\");\n\n// Polls until the server answers, then keeps the token and the pinned key in a file only its owner reads\nServerRecord record = await client.WaitForPairingAsync(pairing, new FileServerStore(\"servers.json\"));\nConsole.WriteLine($\"{record.Name}: paired, key pinned {record.Spki}\");\nreturn 0;\n"
+    },
+    {
+      "id": "read-library",
+      "language": "dotnet",
+      "path": "dotnet/examples/read_library.cs",
+      "title": "Reads a Lantern library: who serves it, its apps, what a console is missing, and one verified download",
+      "source": "#:project ../src/Lantern.Protocol/Lantern.Protocol.csproj\n\n// Reads a Lantern library: who serves it, its apps, what a console is missing, and one verified download.\n//\n//     dotnet run examples/read_library.cs -- https://shelf.example.org/ [platform]\n//\n// The download is checked against the SHA-256 the server lists and renamed only when it matches; a `.part`\n// file is resumed with a Range request after a cut (SPEC.md § 6.6).\n\nusing Lantern;\n\nif (args.Length == 0)\n{\n    await Console.Error.WriteLineAsync(\"usage: read_library.cs <url> [platform]\");\n    return 2;\n}\n\nusing var transport = new HttpTransport();\nvar client = new LanternClient(\n    args[0],\n    transport,\n    new ClientOptions { Platform = args.Length > 1 ? args[1] : \"switch\", UserAgent = \"ReadLibrary/1.0\" });\n\nvar hello = await client.HandshakeAsync();\nConsole.WriteLine($\"{hello.Name}: {string.Join(\", \", hello.Features.Keys.Order(StringComparer.Ordinal))}\");\n\nvar apps = new List<App>();\nawait foreach (var app in client.AppsAsync(new AppsOptions { PageSize = 5 }))   // every page, cursor by cursor\n{\n    apps.Add(app);\n    Console.WriteLine($\"  {app.Name} {app.VersionName ?? $\"{app.VersionCode}\"} ({app.Size} bytes)\");\n}\n\n// What a console that holds the first app, at version 0, is missing.\nif (apps.Count > 0)\n{\n    var missing = 0;\n    await foreach (var _ in client.MissingAsync([(apps[0].AppId, 0)], [\"update\", \"dlc\"]))\n    {\n        missing++;\n    }\n\n    Console.WriteLine($\"missing: {missing}\");\n}\n\n// The smallest non-empty file, downloaded to a temporary folder and checked on the way.\nvar smallest = apps.Where(a => a.Size > 0).OrderBy(a => a.Size).FirstOrDefault();\nif (smallest is not null)\n{\n    var folder = Directory.CreateTempSubdirectory(\"lantern-\");\n    try\n    {\n        var target = Path.Combine(folder.FullName, smallest.AppId + \".pkg\");\n        await client.DownloadAppAsync(smallest, new FileSink(target));\n        Console.WriteLine(\n            $\"downloaded {smallest.Name}: {new FileInfo(target).Length} bytes, sha256 {smallest.Sha256[..12]}… matched\");\n    }\n    finally\n    {\n        folder.Delete(recursive: true);\n    }\n}\n\nreturn 0;\n"
+    },
+    {
+      "id": "serve-aspnetcore",
+      "language": "dotnet",
+      "path": "dotnet/examples/serve_aspnetcore.cs",
+      "title": "Serves a library over Lantern with ASP.NET Core: the apps in a folder's files, to every client of the network",
+      "source": "#:sdk Microsoft.NET.Sdk.Web\n#:project ../src/Lantern.Server.AspNetCore/Lantern.Server.AspNetCore.csproj\n\n// Serves a library over Lantern with ASP.NET Core: the apps in a folder's files, to every client of the network.\n//\n//     dotnet run examples/serve_aspnetcore.cs -- ./games 8090\n//\n// Plain HTTP is for a loopback address (SPEC.md § 2): put TLS in front of it, or give Kestrel a certificate.\n\nusing System.Globalization;\nusing System.Net;\nusing Lantern;\nusing Lantern.Server;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Hosting;\nusing Microsoft.Extensions.Logging;\n\nif (args.Length < 2 || !int.TryParse(args[1], CultureInfo.InvariantCulture, out var port))\n{\n    await Console.Error.WriteLineAsync(\"usage: serve_aspnetcore.cs <folder of .nsp files> <port>\");\n    return 2;\n}\n\nvar library = new MemoryLibrary(\"/api/lantern\");\nforeach (var path in Directory.EnumerateFiles(args[0], \"*.nsp\").Order(StringComparer.Ordinal))\n{\n    // A Switch game is named by its title id: 0100AB1200010000.nsp\n    var id = Path.GetFileNameWithoutExtension(path);\n    await library.AddAppFileAsync(\n        new App\n        {\n            Id = string.Empty,\n            Platform = \"switch\",\n            TitleId = id,\n            AppId = id,\n            Type = \"base\",\n            VersionCode = 0,\n            Name = id,\n            Size = 0,\n            Format = \"nsp\",\n            Sha256 = string.Empty,\n            File = string.Empty,\n        },\n        path);\n}\n\nvar uid = new byte[16];\nSystem.Security.Cryptography.RandomNumberGenerator.Fill(uid);\nvar server = new LanternServer(library, new ServerOptions { Uid = Uid.V4(uid), Name = \"My shelf\" });\n\nvar builder = WebApplication.CreateSlimBuilder();\nbuilder.Logging.ClearProviders();\nbuilder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, port));\nvar app = builder.Build();\napp.MapLantern(server);   // /.well-known/lantern and /api/lantern/v1/…\nawait app.StartAsync();\nConsole.WriteLine($\"serving on {app.Urls.First()}/\");\nawait app.WaitForShutdownAsync();\nreturn 0;\n"
+    },
+    {
+      "id": "watch-library",
+      "language": "dotnet",
+      "path": "dotnet/examples/watch_library.cs",
+      "title": "Watches a Lantern library: the events its server sends",
+      "source": "#:project ../src/Lantern.Protocol/Lantern.Protocol.csproj\n\n// Watches a Lantern library: the events its server sends.\n//\n//     dotnet run examples/watch_library.cs -- https://shelf.example.org/ [platform] [seconds]\n//\n// The stream connects again by itself after a cut, with `Last-Event-ID`, and ends on the server's `shutdown`\n// (SPEC.md § 18). This example stops after the first event (the `ready` one) or after the seconds it is given.\n\nusing System.Globalization;\nusing Lantern;\n\nif (args.Length == 0)\n{\n    await Console.Error.WriteLineAsync(\"usage: watch_library.cs <url> [platform] [seconds]\");\n    return 2;\n}\n\nvar seconds = args.Length > 2 && int.TryParse(args[2], CultureInfo.InvariantCulture, out var given) ? given : 10;\nusing var transport = new HttpTransport();\nvar client = new LanternClient(\n    args[0],\n    transport,\n    new ClientOptions { Platform = args.Length > 1 ? args[1] : \"switch\", UserAgent = \"WatchLibrary/1.0\" });\n\nusing var stream = client.Events();\nusing var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));\ntry\n{\n    await foreach (var evt in stream.ReadAsync(timeout.Token))\n    {\n        var id = evt.Id ?? \"-\";\n        Console.WriteLine($\"event: {evt.Event} (id {id})\");\n        break; // a watcher would go on; the example has seen what it came for\n    }\n}\ncatch (OperationCanceledException)\n{\n    // the seconds are up\n}\n\nreturn 0;\n"
     }
   ]
 }

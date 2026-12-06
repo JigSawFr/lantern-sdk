@@ -75,10 +75,11 @@ LANGUAGES: list[dict[str, Any]] = [
     },
 ]
 #: Where each language's calls are looked for.
-SOURCES = {"cpp": "cpp/include", "c": "c/include", "python": "python/src", "typescript": "typescript/src", "dart": "dart/lib"}
-SUFFIXES = {"cpp": {".hpp"}, "c": {".h"}, "python": {".py"}, "typescript": {".ts"}, "dart": {".dart"}}
+SOURCES = {"cpp": "cpp/include", "c": "c/include", "python": "python/src", "typescript": "typescript/src", "dart": "dart/lib",
+           "dotnet": "dotnet/src"}
+SUFFIXES = {"cpp": {".hpp"}, "c": {".h"}, "python": {".py"}, "typescript": {".ts"}, "dart": {".dart"}, "dotnet": {".cs"}}
 EXAMPLES = {"cpp": ("cpp/examples", {".cpp"}), "c": ("c/examples", {".c"}), "python": ("python/examples", {".py"}),
-            "typescript": ("typescript/examples", {".ts"}), "dart": ("dart/example", {".dart"})}
+            "typescript": ("typescript/examples", {".ts"}), "dart": ("dart/example", {".dart"}), "dotnet": ("dotnet/examples", {".cs"})}
 LEVEL_FILES = {
     "python": ("python/tests/test_conformance.py", r'^LEVELS = "(.*)"$'),
     "typescript": ("typescript/test/integration/conformance.test.ts", r'^const LEVELS =\s*"(.*)";$'),
@@ -162,7 +163,7 @@ def levels() -> dict[str, str]:
 def calls() -> list[dict[str, Any]]:
     gestures = json.loads(text("tools/sdk-calls.json"))["gestures"]
     sources = {
-        lang: [p for p in sorted((ROOT / folder).rglob("*")) if p.suffix in SUFFIXES[lang]]
+        lang: [p for p in sorted((ROOT / folder).rglob("*")) if p.suffix in SUFFIXES[lang] and not {"obj", "bin"} & set(p.relative_to(ROOT).parts)]
         for lang, folder in SOURCES.items()
     }
     out = []
@@ -184,6 +185,8 @@ def title_of(source: str) -> str:
     """The first sentence of a file's leading comment or docstring."""
     lines = []
     for line in source.lstrip().splitlines():
+        if line.startswith("#:"):  # a C# file-based program's directives (`#:project …`), not prose
+            continue
         bare = re.sub(r"^\s*(?:/\*\*?|\*/|\*|//|\"\"\"|#)", "", line).strip().strip('"')
         if not bare:
             if lines:

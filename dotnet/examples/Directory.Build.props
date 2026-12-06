@@ -1,0 +1,7 @@
+<Project>
+  <!-- The examples are files, run as `dotnet run examples/<name>.cs`: snake_case names, as in every other language -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+</Project>
