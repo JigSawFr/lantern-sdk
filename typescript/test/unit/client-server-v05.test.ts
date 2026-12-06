@@ -128,6 +128,31 @@ describe("events (SPEC.md § 18)", () => {
     assert.deepEqual(quick.events, []);
   });
 
+  test("long polls have a quota like the streams: 429 beyond limits.event_streams, counted apart", async () => {
+    const mira = admin();
+    const stream = await mira.events();
+    const start = ((await stream[Symbol.asyncIterator]().next()).value as ServerEvent).id;
+    const waiting = [mira.poll(start, 20), mira.poll(start, 20)];
+    let refused = false;
+    for (let i = 0; i < 100 && !refused; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      refused = await mira.poll(start, 0).then(
+        () => false,
+        (e: unknown) => e instanceof SlowDown,
+      );
+    }
+    assert.ok(refused, "a third poll is refused while two wait");
+    // a stream of the same token is not: the streams are counted apart
+    const other = await mira.events({ tries: 1 });
+    await take(other, 1);
+    await other.close();
+    // an event ends the waits, and the slots are free again
+    await client({ platform: "switch" }).pair("Ines's console", ["library"]);
+    for (const polled of await Promise.all(waiting)) assert.ok(polled.events.some((e) => e.event === "pairing"));
+    await mira.poll(start, 0);
+    await stream.close();
+  });
+
   test("library events: of the caller's platform only", async () => {
     const lib = app.library as MemoryLibrary;
     const onSwitch = client({ platform: "switch" });

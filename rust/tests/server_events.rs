@@ -821,6 +821,34 @@ fn a_long_poll_waits_for_the_next_event() {
 }
 
 #[test]
+fn a_waiting_long_poll_holds_a_slot_of_the_streams() {
+    let r = Arc::new(rig());
+    let lea = r.token("lea", None);
+    let ready = ready_id(&r.stream(Some(&lea), "", &[]).text);
+    let polls: Vec<_> = (0..2)
+        .map(|_| {
+            let (r, lea, ready) = (Arc::clone(&r), lea.clone(), ready.clone());
+            std::thread::spawn(move || {
+                r.get(&format!("/changes?since={ready}&wait=30"), &lea)
+                    .json()
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(500));
+    let url = format!("{V1}/changes?since={ready}&wait=0");
+    let third = r.raw("GET", &url, Some(&lea), &[], b"");
+    assert_eq!((third.status, third.code().as_str()), (429, "slow_down"));
+    // The streams are counted apart.
+    drop(r.stream(Some(&lea), "", &[]));
+    r.add_app(DRIFT);
+    for poll in polls {
+        assert_eq!(poll.join().unwrap()["events"].as_array().unwrap().len(), 1);
+    }
+    // The polls answered: their slots are free again.
+    assert_eq!(r.raw("GET", &url, Some(&lea), &[], b"").status, 200);
+}
+
+#[test]
 fn a_long_poll_skips_what_the_caller_may_not_see() {
     let r = rig();
     let kid = r.token("kid", Some(age(12)));

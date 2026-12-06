@@ -214,6 +214,18 @@ struct HubState {
     stopping: bool,
 }
 
+/// A long poll's slot, free again however the poll ends.
+struct PollSlot<'a> {
+    hub: &'a Hub,
+    key: String,
+}
+
+impl Drop for PollSlot<'_> {
+    fn drop(&mut self) {
+        self.hub.release(&self.key);
+    }
+}
+
 /// What `wait_for` found.
 enum Wait {
     Events(Vec<Arc<Recorded>>),
@@ -326,6 +338,14 @@ impl Hub {
                 *held -= 1;
             }
         }
+    }
+
+    /// A slot held for the length of a long poll, as many as a stream's.
+    fn hold<'a>(&'a self, key: &str) -> Option<PollSlot<'a>> {
+        self.take(key).then(|| PollSlot {
+            hub: self,
+            key: key.to_owned(),
+        })
     }
 
     pub(super) fn stop(&self) {
@@ -867,6 +887,17 @@ impl Server {
         };
         let platform = platform_of(request, &q, false)?;
         let (start, _) = self.event_start(Some(since))?;
+        // A waiting poll holds a slot like a stream does, as many as a stream's (SPEC.md § 18.4),
+        // counted apart.
+        let Some(_slot) = hub.hold(&format!("p:{}", Self::stream_key(request))) else {
+            return Err(slow_down(
+                i64::from(hub.opts.heartbeat),
+                &format!(
+                    "At most {} event streams at once (SPEC.md § 18.4).",
+                    hub.opts.streams
+                ),
+            ));
+        };
         let seer = Seer::of(caller);
         let mut hiding = Hiding::new(&self.lib, caller.rating_cap.clone());
         let until = Instant::now() + Duration::from_secs(seconds.min(u64::from(hub.opts.wait)));

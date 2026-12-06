@@ -205,10 +205,35 @@ public sealed partial class LanternServer
         var platform = PlatformOf(request, q, required: false);
         var lastId = request.Headers["Last-Event-ID"]?.Trim();
         var last = EventStart(q.GetValueOrDefault("since") ?? (string.IsNullOrEmpty(lastId) ? null : lastId));
+        var release = TakeSlot(SlotKey(request), options);
+
+        var startPosition = JournalPosition();
+        var headers = new Headers();
+        headers.Set("Content-Type", "text/event-stream; charset=utf-8");
+        headers.Set("Cache-Control", "no-store");
+        headers.Set("X-Accel-Buffering", "no");
+        headers.Set("Vary", "Authorization, Lantern-Platform");
+        var body = new LiveBody(
+            token => Guarded(StreamAsync(request, caller, platform, last, startPosition, token), request, token),
+            release);
+        return Task.FromResult(new ServerReply(200, headers, body));
+    }
+
+    /// <summary>What a caller's event slots are counted against: its token (a hash of the header) or its address.</summary>
+    private static string SlotKey(ServerRequest request)
+    {
         var authorization = request.Headers["Authorization"];
-        var key = !string.IsNullOrEmpty(authorization)
+        return !string.IsNullOrEmpty(authorization)
             ? "t:" + Digests.Sha256Hex(Encoding.UTF8.GetBytes(authorization))
             : "a:" + request.Remote;
+    }
+
+    /// <summary>
+    /// A slot of <paramref name="key"/>, for a stream or a waiting long poll (SPEC.md § 18.4): 429 beyond
+    /// <c>limits.event_streams</c>. Returns what frees it, which frees it once whatever the number of calls.
+    /// </summary>
+    private Action TakeSlot(string key, EventOptions options)
+    {
         lock (_openStreams)
         {
             var held = _openStreams.GetValueOrDefault(key);
@@ -221,30 +246,27 @@ public sealed partial class LanternServer
             _openStreams[key] = held + 1;
         }
 
-        var startPosition = JournalPosition();
-        var headers = new Headers();
-        headers.Set("Content-Type", "text/event-stream; charset=utf-8");
-        headers.Set("Cache-Control", "no-store");
-        headers.Set("X-Accel-Buffering", "no");
-        headers.Set("Vary", "Authorization, Lantern-Platform");
-        var body = new LiveBody(
-            token => Guarded(StreamAsync(request, caller, platform, last, startPosition, token), request, token),
-            () =>
+        var freed = 0;
+        return () =>
+        {
+            if (Interlocked.Exchange(ref freed, 1) != 0)
             {
-                lock (_openStreams)
+                return;
+            }
+
+            lock (_openStreams)
+            {
+                var n = _openStreams.GetValueOrDefault(key, 1) - 1;
+                if (n <= 0)
                 {
-                    var n = _openStreams.GetValueOrDefault(key, 1) - 1;
-                    if (n <= 0)
-                    {
-                        _openStreams.Remove(key);
-                    }
-                    else
-                    {
-                        _openStreams[key] = n;
-                    }
+                    _openStreams.Remove(key);
                 }
-            });
-        return Task.FromResult(new ServerReply(200, headers, body));
+                else
+                {
+                    _openStreams[key] = n;
+                }
+            }
+        };
     }
 
     /// <summary>Reads <paramref name="inner"/> to its end, and tells <see cref="ServerOptions.OnError"/> of what fails in it.</summary>
@@ -371,19 +393,28 @@ public sealed partial class LanternServer
         var deadline = DateTime.UtcNow.AddSeconds(Math.Min(seconds, options.Wait));
         List<(HubEvent Event, JsonObject Data)> found;
         int top;
-        while (true)
+        // A waiting poll holds a slot like a stream does, as many as a stream's (SPEC.md § 18.4), counted apart.
+        var release = TakeSlot("p:" + SlotKey(request), options);
+        try
         {
-            top = hub.Seq;
-            var seen = top;
-            found = [.. (await VisibleAsync(caller, platform, start, ct).ConfigureAwait(false)).Where(f => f.Event.Seq <= seen)];
-            var left = deadline - DateTime.UtcNow;
-            if (found.Count > 0 || left <= TimeSpan.Zero || hub.Stopping)
+            while (true)
             {
-                break;
-            }
+                top = hub.Seq;
+                var seen = top;
+                found = [.. (await VisibleAsync(caller, platform, start, ct).ConfigureAwait(false)).Where(f => f.Event.Seq <= seen)];
+                var left = deadline - DateTime.UtcNow;
+                if (found.Count > 0 || left <= TimeSpan.Zero || hub.Stopping)
+                {
+                    break;
+                }
 
-            await hub.WaitAsync(left, ct).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
+                await hub.WaitAsync(left, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+            }
+        }
+        finally
+        {
+            release();
         }
 
         IReadOnlyList<App> added = [];
