@@ -940,8 +940,9 @@ Answer long_poll_route(const ServerState& state, const ServerRequest& request, c
         return std::unexpected(cap.error());
     const Audience audience = Audience::of(state, caller);
 
-    // The poll holds a slot like a stream does, as many as a stream's and counted apart. A request the server held and asks
-    // again has its place already: the response it replaces frees it, so this one is taken past the limit.
+    // The poll holds a slot like a stream does, as many as a stream's and counted apart. A request the server
+    // held and asks again has its place already: the response it replaces frees it, so this one is taken past
+    // the limit.
     String slot = slot_key(state, request);
     slot.insert(0, "p:");
     if (!take_slot(state, slot, request.resumed))
