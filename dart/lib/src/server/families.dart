@@ -35,8 +35,13 @@ final RegExp _cheatLine = RegExp(
 bool _cheatLineOk(String line) => _cheatLine.hasMatch(line);
 
 /// The scope a family is read or written with.
-String _scopeOfFamily(String family) =>
-    family == 'cheats.write' ? 'cheats.write' : 'library';
+String _scopeOfFamily(String family) => switch (family) {
+  'cheats.write' => 'cheats.write',
+  'saves' || 'encrypted_saves' => 'saves',
+  'requests' => 'requests',
+  'admin' || 'admin.requests' => 'admin',
+  _ => 'library',
+};
 
 /// The languages of an `Accept-Language` header, best first (`q=0` left out).
 List<String> _acceptLanguages(String? header) {
@@ -101,6 +106,11 @@ extension _Families on LanternServer {
     'changes' => _lib.journal != null,
     'cheats.write' =>
       _gate != null && _lib.offers('cheats') && _lib.writesCheats,
+    'saves' => _gate != null && _saves != null,
+    'encrypted_saves' => _gate != null && (_saves?.encrypted ?? false),
+    'requests' => _gate != null && _requests != null,
+    'admin' => _gate?.auth.admin != null,
+    'admin.requests' => _gate?.auth.admin != null && _requests != null,
     final other => _lib.offers(other),
   };
 
@@ -144,6 +154,9 @@ extension _Families on LanternServer {
         _Route(family, methods, handler);
     final n = segments.length;
     final first = n > 0 ? segments[0] : '';
+    if (first == 'admin') {
+      return _adminRoutes(segments);
+    }
     if (n == 1) {
       return switch (first) {
         'changes' => [route('changes', _read, (r, c, s) => _changes(r, c))],
@@ -155,6 +168,14 @@ extension _Families on LanternServer {
         'cheats' => [
           route('cheats', _read, (r, c, s) => _cheatList(r, c)),
           route('cheats.write', ['POST'], (r, c, s) => _cheatPost(r)),
+        ],
+        'saves' => [route('saves', _read, (r, c, s) => _saveList(r, c))],
+        'requests' => [
+          route('requests', [
+            'GET',
+            'HEAD',
+            'POST',
+          ], (r, c, s) => _requestsRoute(r, c)),
         ],
         _ => const [],
       };
@@ -180,8 +201,41 @@ extension _Families on LanternServer {
             'DELETE',
           ], (r, c, s) => _cheatWrite(r, second)),
         ],
+        'saves' => [
+          route('saves', ['POST'], (r, c, s) => _savePost(r, c, second)),
+        ],
+        'uploads' => [
+          route('saves', [
+            'HEAD',
+            'PATCH',
+            'DELETE',
+          ], (r, c, s) => _uploadRoute(r, c, second)),
+        ],
+        'requests' => [
+          route('requests', [
+            'DELETE',
+          ], (r, c, s) => _requestDelete(r, c, second)),
+        ],
         _ => const [],
       };
+    }
+    if (n >= 3 && first == 'saves' && segments[1].isNotEmpty) {
+      final title = segments[1];
+      if (n == 3 && segments[2] == 'uploads') {
+        return [
+          route('saves', ['POST'], (r, c, s) => _uploadOpen(r, c, title)),
+        ];
+      }
+      if (n == 3 && segments[2].isNotEmpty) {
+        final id = segments[2];
+        return [
+          route('saves', [
+            'GET',
+            'HEAD',
+            'DELETE',
+          ], (r, c, s) => _saveOne(r, c, title, id)),
+        ];
+      }
     }
     return const [];
   }
@@ -591,12 +645,10 @@ extension _Families on LanternServer {
   ) async {
     final q = _query(request);
     final raw = _document(request);
-    final HomebrewUpdatesRequest body;
-    try {
-      body = HomebrewUpdatesRequest.fromJson(raw);
-    } on DocumentException {
-      throw ServerProblem.badRequest('installed is a list of {id, build}.');
-    }
+    final body = _model(
+      'installed is a list of {id, build}.',
+      () => HomebrewUpdatesRequest.fromJson(raw),
+    );
     final platform = _platformOf(request, q, true) ?? '';
     if (body.installed.any(
       (i) => !vocabulary.isHomebrewId(i.id) || i.build < 0,
@@ -695,14 +747,10 @@ extension _Families on LanternServer {
   /// within 1 MiB and in the platform's format.
   CheatDraft _cheatDraft(ServerRequest request) {
     final raw = _document(request, bodyLimit);
-    final CheatWrite write;
-    try {
-      write = CheatWrite.fromJson(raw);
-    } on DocumentException {
-      throw ServerProblem.badRequest(
-        'A cheat set is {schema, platform, title_id, build_id, text, …}.',
-      );
-    }
+    final write = _model(
+      'A cheat set is {schema, platform, title_id, build_id, text, …}.',
+      () => CheatWrite.fromJson(raw),
+    );
     if (!vocabulary.platform.hasMatch(write.platform)) {
       throw ServerProblem.badRequest(
         "platform is a platform's name (SPEC.md § 4.3).",

@@ -12,8 +12,12 @@
 /// This version serves the family `library` (the handshake, the apps, what a
 /// device is missing, the files with ranges and their digest), the families
 /// that read the library besides it (`titles`, `changes`, `sections`,
-/// `homebrew`, `cheats`, which a [LanternLibrary] offers) and the way to a
-/// token: pairing (SPEC.md § 5.2) and signed requests (§ 5.4). Given no
+/// `homebrew`, `cheats`, which a [LanternLibrary] offers), the way to a
+/// token: pairing (SPEC.md § 5.2), invitations (§ 5.5) and signed requests
+/// (§ 5.4), and what belongs to accounts: save backups (`saves`,
+/// `encrypted_saves`, § 9, in [ServerOptions.saves]), `requests` (§ 11, in
+/// [ServerOptions.requests]) and the administration (`admin`, § 5.7, given
+/// [ServerAuth.admin]). Given no
 /// [ServerOptions.auth], it serves the library to everyone, the scope `library`
 /// for each, and refuses a request that carries a token with 401, as § 4.2
 /// says of a token the server does not know. Given a [ServerAuth] (the accounts
@@ -40,7 +44,7 @@ import '../homebrew.dart' show caselessKey;
 import '../limits.dart' as limits;
 import '../missing.dart' show missingApps;
 import '../profiles.dart' show profile, titleIdOk;
-import '../ratings.dart' show hiddenByCap, stricterCap;
+import '../ratings.dart' show capProblem, hiddenByCap, stricterCap;
 import '../signatures.dart';
 import '../transport.dart' show Headers;
 import '../variants.dart' show formatWord, requiresToken, wordsMax;
@@ -49,6 +53,8 @@ import 'auth.dart';
 import 'library.dart';
 import 'message.dart';
 import 'problem.dart';
+import 'requests.dart';
+import 'saves.dart';
 import 'seal.dart';
 import 'time.dart';
 
@@ -57,6 +63,9 @@ part 'families.dart';
 part 'files.dart';
 part 'pairing.dart';
 part 'respond.dart';
+part 'saves_routes.dart';
+part 'requests_routes.dart';
+part 'admin_routes.dart';
 
 /// A request body above this many bytes is a 413 here, well within SPEC.md
 /// § 13's 32 MiB.
@@ -133,6 +142,14 @@ final class ServerOptions {
   /// the default, serves the library to everyone and takes no token.
   final ServerAuth? auth;
 
+  /// Save backups the server keeps (SPEC.md § 9); `null` offers none. They
+  /// belong to accounts: it needs [auth].
+  final SaveOptions? saves;
+
+  /// Where the requests of the accounts are kept (SPEC.md § 11); `null` offers
+  /// none. They belong to accounts: it needs [auth].
+  final RequestStore? requests;
+
   /// The clock, in Unix seconds, for the cursors, the signatures and the
   /// pairings; the system's by default.
   final int Function() clock;
@@ -157,6 +174,8 @@ final class ServerOptions {
     this.hstsMaxAge = 31536000,
     this.onError,
     this.auth,
+    this.saves,
+    this.requests,
     int Function()? clock,
     Entropy entropy = secureEntropy,
   }) : secret = secret ?? _drawSecret(entropy),
@@ -250,6 +269,7 @@ abstract class _Core {
   bool get _hsts;
   int get _hstsAge;
   _Gate? get _gate;
+  int get _bodyMax;
   int _now();
   ServerProblem _failed(ServerRequest request, Object error);
 }
@@ -283,6 +303,10 @@ final class LanternServer extends _Core
   final _Gate? _gate;
   final int Function() _clock;
   Future<void> _cheatsTail = Future<void>.value();
+  final SaveOptions? _saves;
+  final RequestStore? _requests;
+  final _Serial _savesLock = _Serial();
+  final _Serial _requestsLock = _Serial();
 
   LanternServer._(this._lib, ServerOptions o, this._fixed, this._origins)
     : _uid = o.uid,
@@ -303,6 +327,8 @@ final class LanternServer extends _Core
       _hstsAge = o.hstsMaxAge,
       _onError = o.onError,
       _gate = o.auth == null ? null : _Gate(o.auth!),
+      _saves = o.saves,
+      _requests = o.requests,
       _clock = o.clock;
 
   /// A server over [library].
@@ -352,6 +378,28 @@ final class LanternServer extends _Core
         throw DocumentException(problem.$2, problem.$1);
       }
     }
+    final saves = options.saves;
+    if (auth == null && (saves != null || options.requests != null)) {
+      throw const DocumentException(
+        'backups and requests belong to accounts: give auth',
+        'auth',
+      );
+    }
+    if (saves != null) {
+      final problem = saves.limits.problem;
+      if (problem != null) {
+        throw DocumentException(problem.$2, problem.$1);
+      }
+      final room = saves.limits.body > bodyLimit
+          ? saves.limits.body
+          : bodyLimit;
+      if (saves.limits.chunk > room) {
+        throw DocumentException(
+          'at most $room bytes: a chunk is a request body',
+          'saves.limits.chunk',
+        );
+      }
+    }
     List<String>? fixed;
     final platforms = options.platforms;
     if (platforms != null) {
@@ -378,8 +426,15 @@ final class LanternServer extends _Core
     return LanternServer._(library, options, fixed, origins);
   }
 
-  /// The most a request body may be: a longer one is a 413.
-  int get requestBodyLimit => bodyLimit;
+  /// The most a request body may be: a longer one is a 413. Save backups sent
+  /// in one request may make it longer than [bodyLimit].
+  int get requestBodyLimit => _bodyMax;
+
+  @override
+  int get _bodyMax {
+    final body = _saves?.limits.body ?? 0;
+    return body > bodyLimit ? body : bodyLimit;
+  }
 
   /// Whether [path] is one of the server's: the handshake, or below its base.
   bool owns(String path) =>
@@ -562,6 +617,10 @@ final class LanternServer extends _Core
       'sections',
       'homebrew',
       'cheats',
+      'saves',
+      'encrypted_saves',
+      'requests',
+      'admin',
     ]) {
       if (_offers(family) && _allows(caller, _scopeOfFamily(family))) {
         features[family] = docs.schema;
@@ -598,7 +657,12 @@ final class LanternServer extends _Core
               skew: gate.auth.skew,
             ),
       features: features,
-      limits: Limits(pageSize: _limit),
+      limits: Limits(
+        pageSize: _limit,
+        saveBody: _saves?.limits.body,
+        saveSize: _saves?.limits.size,
+        savesKeptPerTitle: _saves?.limits.kept,
+      ),
       language: _motd?.$2,
     );
     final reply = await _jsonReply(request, 200, hello.toJson());
@@ -700,14 +764,10 @@ final class LanternServer extends _Core
     final raw = _document(request);
     final formats = _words(raw, 'formats', formatWord);
     final satisfies = _words(raw, 'satisfies', requiresToken);
-    final MissingRequest wanted;
-    try {
-      wanted = MissingRequest.fromJson(raw);
-    } on DocumentException {
-      throw ServerProblem.badRequest(
-        'installed is a list of {app_id, version_code}, want a list.',
-      );
-    }
+    final wanted = _model(
+      'installed is a list of {app_id, version_code}, want a list.',
+      () => MissingRequest.fromJson(raw),
+    );
     final platform = _platformOf(request, q, true) ?? '';
     for (final i in wanted.installed) {
       if (!vocabulary.coreId.hasMatch(i.appId) || i.versionCode < 0) {
@@ -783,6 +843,24 @@ final class LanternServer extends _Core
       }
     }
     return false;
+  }
+}
+
+/// Runs one body at a time, in the order asked: a store's reads and writes
+/// that must not interleave (a count, then an addition) go through one.
+final class _Serial {
+  Future<void> _tail = Future<void>.value();
+
+  Future<T> run<T>(Future<T> Function() body) async {
+    final before = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    await before;
+    try {
+      return await body();
+    } finally {
+      done.complete();
+    }
   }
 }
 
