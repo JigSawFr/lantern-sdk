@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Lantern</RootNamespace>
+    <AssemblyName>Lantern.Protocol</AssemblyName>
+    <PackageId>Lantern.Protocol</PackageId>
+    <Description>Lantern (https://lantern.boreale.dev/): the library protocol between homebrews on consoles and a library server you run. The documents, canonical JSON, digests and the limits of the specification.</Description>
+    <PackageTags>lantern;protocol;homebrew</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

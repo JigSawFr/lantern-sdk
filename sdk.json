@@ -97,6 +97,18 @@
       "adapters": [],
       "requires": "Rust 1.90+",
       "readme": "rust/README.md"
+    },
+    {
+      "id": "dotnet",
+      "name": "C#",
+      "folder": "dotnet",
+      "status": "building",
+      "role": "both",
+      "package": "Lantern.Protocol",
+      "install": null,
+      "adapters": [],
+      "requires": ".NET 10+",
+      "readme": "dotnet/README.md"
     }
   ],
   "families": [
@@ -126,6 +138,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -155,6 +171,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -184,6 +204,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -213,6 +237,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -242,6 +270,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -271,6 +303,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -300,6 +336,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -329,6 +369,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -358,6 +402,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -387,6 +435,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -416,6 +468,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -445,6 +501,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -474,6 +534,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -503,6 +567,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -532,6 +600,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -561,6 +633,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     }

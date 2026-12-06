@@ -14,7 +14,7 @@ set -euo pipefail
 
 event=$1
 before=${2:-}
-parts=(cpp c python typescript go rust release workflows)
+parts=(cpp c python typescript go rust dotnet release workflows)
 
 all() {
   for part in "${parts[@]}"; do echo "$part=true"; done
@@ -54,6 +54,7 @@ declare -A pattern=(
   [typescript]="^typescript/|^python/tools/hostile_server\.py$|^python/src/lantern/|^\.github/workflows/typescript\.yml$|$shared"
   [go]="^go/|^python/tools/hostile_server\.py$|^\.github/workflows/go\.yml$|$shared"
   [rust]="^rust/|^python/tools/hostile_server\.py$|^python/tools/generate\.py$|^\.github/workflows/rust\.yml$|$shared"
+  [dotnet]="^dotnet/|^\.github/workflows/dotnet\.yml$|$shared"
   [release]="^(cpp|c|python|typescript|go|rust|tools)/|^(release-please-config|\.release-please-manifest)\.json$|^\.github/workflows/release[^/]*\.yml$"
   [workflows]='^\.github/'
 )

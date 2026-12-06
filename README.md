@@ -46,6 +46,7 @@ Client and server libraries for the [Lantern protocol](https://github.com/JigSaw
 | [`typescript/`](typescript/README.md) | TypeScript | `lantern-protocol`: the client for browsers and Node, with no runtime dependency, and a server toolkit for Node and web Requests (Hono) |
 | [`go/`](go/README.md) | Go 1.25+ | `github.com/JigSawFr/lantern-sdk/go`: being built, family by family: a full client; the server's `library`, `pairing` and `signatures`; and static libraries read and written, with a `lantern-static` command |
 | [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` that reads twelve families (the library with its titles and changes, sections, homebrew, cheats, requests, saves and encrypted saves, pairing, signed requests, administration); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); the server toolkit (feature `server`: the `library` family with its titles, changes, sections, homebrew and cheats, tokens, pairing with an approval page and invitations, rating caps, signed requests, saves and encrypted saves, requests, the administration, events, the grants of `peers`, `sync`, `deltas` with the chunk indexes it cuts, DNS-SD, over axum with feature `axum`, and the generator of static libraries, written to a folder or any sink); the remaining slices follow |
+| [`dotnet/`](dotnet/README.md) | .NET 10+ | `Lantern.Protocol` (NuGet): being built, slice by slice; so far the limits, a JSON reader that keeps to them, canonical JSON and digests |
 
 Each folder's README has the details: installing, every call, what is not there yet.
 
@@ -140,24 +141,24 @@ FastAPI is `lantern.server.fastapi.include(app, lantern_app)`; in Node, `Lantern
 Each family of the specification (SPEC.md § 4.2), read as a client and served (client / server): ✓ yes, – no, ◐ part of it. C++ has a peer's side (`PeerGate`, § 19.4) and a server core, whose conformance runs (ctest's `conformance`, four runs of the specification's suite against the demo server) show every family; the C API wraps the C++ client, and its server (`lantern_server_*`, a library of callbacks over the C++ server core) offers every family: `library`, `titles`, `changes`, `sections`, `homebrew`, `saves` (encrypted ones too), `cheats`, `requests`, `pairing`, `signatures`, `admin`, `events`, `peers` (the grants), `sync` and `deltas` ([`c/`](c/README.md)). Go's server offers the families of its demo (the library with its apps) and Rust's (feature `server`) offers its `library` family with its titles, changes, sections, homebrew and cheats, pairing, signed requests, saves (encrypted ones too), requests, the administration, events, grants for peers and sync: both are built a slice at a time ([`go/`](go/README.md), [`rust/`](rust/README.md)). CI checks the rows against the Python, TypeScript, Go and Rust libraries' families and against what their demo servers offer, against the checks the C++ conformance runs must pass, and the Rust and Go clients against the calls that read each family and the tests that call them ([`tools/check_matrix.py`](tools/check_matrix.py)); a server marked ✓ is one whose conformance suite runs in CI, a client marked ✓ one whose calls are all tested.
 
 <!-- families:start -->
-| Family | C++ | C | Python | TypeScript | Go | Rust |
-|---|---|---|---|---|---|---|
-| `library` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `titles` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `changes` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `sections` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `homebrew` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `saves` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `cheats` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `requests` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `pairing` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `signatures` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `admin` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `events` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `peers` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `sync` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `encrypted_saves` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| `deltas` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
+| Family | C++ | C | Python | TypeScript | Go | Rust | C# |
+|---|---|---|---|---|---|---|---|
+| `library` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `titles` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `changes` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `sections` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `homebrew` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `saves` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `cheats` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `requests` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `pairing` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `signatures` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `admin` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `events` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `peers` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `sync` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `encrypted_saves` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
+| `deltas` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / – |
 <!-- families:end -->
 
 `sdk.json` says all this, and the versions, the levels each server reaches and the examples, to [the site's SDK page](https://lantern.boreale.dev/sdk/?utm_source=github&utm_medium=readme); [`tools/site_data.py`](tools/site_data.py) writes it from the sources and CI checks it.
