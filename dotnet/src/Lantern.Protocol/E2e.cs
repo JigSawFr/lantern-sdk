@@ -382,6 +382,95 @@ public static class E2e
         }
     }
 
+    /// <summary>
+    /// A backup sealed on demand from a seekable archive: its size, its SHA-256 and any range of its bytes, one chunk
+    /// sealed at a time. The same header always gives the same bytes (the nonces come from the chunk index), so a
+    /// resumed upload sends what the first try would have.
+    /// </summary>
+    public sealed class SealedSource
+    {
+        private readonly byte[] _fileKey;
+        private readonly byte[] _head;
+        private readonly Stream _archive;
+        private readonly long _plain;
+        private readonly long _start;
+
+        /// <summary>The source of <paramref name="archive"/> sealed under <paramref name="header"/>.</summary>
+        /// <exception cref="RefusedBackupException">The header is not <paramref name="key"/>'s.</exception>
+        public SealedSource(SaveKey key, byte[] header, Stream archive)
+        {
+            ArgumentNullException.ThrowIfNull(header);
+            ArgumentNullException.ThrowIfNull(archive);
+            if (!archive.CanSeek)
+            {
+                throw new ArgumentException("the archive must be seekable", nameof(archive));
+            }
+
+            if (header.Length < HeaderSize)
+            {
+                throw new RefusedBackupException("the header is cut");
+            }
+
+            _head = header[..HeaderSize];
+            _fileKey = OpenHeader(key, _head);
+            _archive = archive;
+            _plain = archive.Length - archive.Position;
+            _start = archive.Position;
+        }
+
+        /// <summary>The backup's size.</summary>
+        public long Size => EncryptedSize(_plain);
+
+        /// <summary>The backup's SHA-256, hex, in one pass.</summary>
+        public string Sha256Hex()
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long offset = 0;
+            while (true)
+            {
+                var part = ReadAt(offset, ChunkSize + TagSize);
+                if (part.Length == 0)
+                {
+                    return Convert.ToHexStringLower(hash.GetHashAndReset());
+                }
+
+                hash.AppendData(part);
+                offset += part.Length;
+            }
+        }
+
+        /// <summary>Up to <paramref name="max"/> bytes of the backup from <paramref name="offset"/>; empty at its end.</summary>
+        public byte[] ReadAt(long offset, int max)
+        {
+            var total = Size;
+            using var output = new MemoryStream(Math.Min(max, ChunkSize + TagSize + HeaderSize));
+            var at = offset;
+            if (at < HeaderSize && max > 0)
+            {
+                var take = (int)Math.Min(HeaderSize - at, max);
+                output.Write(_head, (int)at, take);
+                at += take;
+            }
+
+            const long span = ChunkSize + TagSize;
+            var chunks = _plain == 0 ? 1 : (_plain + ChunkSize - 1) / ChunkSize;
+            while (output.Length < max && at < total)
+            {
+                var index = (at - HeaderSize) / span;
+                var skip = (int)((at - HeaderSize) % span);
+                _archive.Position = _start + (index * ChunkSize);
+                var piece = new byte[ChunkSize];
+                var have = Fill(_archive, piece);
+                var sealedChunk = Seal(_fileKey, ChunkNonce(index, index + 1 == chunks), piece[..have], _head);
+                var take = (int)Math.Min(sealedChunk.Length - skip, max - output.Length);
+                output.Write(sealedChunk, skip, take);
+                at += take;
+            }
+
+            return output.ToArray();
+        }
+    }
+
     /// <summary>Encrypts <paramref name="archive"/> under the file key of <paramref name="header"/>.</summary>
     public static byte[] Encrypt(SaveKey key, byte[] archive, byte[] header)
     {

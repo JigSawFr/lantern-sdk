@@ -572,3 +572,159 @@ fn a_stream_failure_of_the_sink_is_an_io_error() {
         .unwrap_err();
     assert!(matches!(error, Error::Io(_)), "{error}");
 }
+
+// Clients on streams: the archive and the backup are never both held whole.
+
+/// A seekable source that records the largest read it served.
+struct Probe {
+    inner: Cursor<Vec<u8>>,
+    largest: Arc<Mutex<usize>>,
+}
+impl std::io::Read for Probe {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buffer)?;
+        let mut largest = self.largest.lock().unwrap();
+        *largest = (*largest).max(n);
+        Ok(n)
+    }
+}
+impl std::io::Seek for Probe {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(to)
+    }
+}
+
+#[test]
+fn a_sealed_source_gives_the_backup_by_ranges() {
+    let key = SaveKey::from_bytes(&[3; 32]).unwrap();
+    let header = new_header(&key, &Fixed).unwrap();
+    for size in [0, 1, CHUNK - 1, CHUNK, CHUNK + 1, 3 * CHUNK + 5] {
+        let archive: Vec<u8> = (0..size).map(|i| u8::try_from(i % 241).unwrap()).collect();
+        let whole = encrypt(&key, &archive, &header).unwrap();
+        let mut source =
+            lantern_protocol::e2e::SealedSource::new(&key, &header, Cursor::new(archive)).unwrap();
+        assert_eq!(source.size(), whole.len() as u64);
+        assert_eq!(source.sha256_hex().unwrap(), sha256_hex(&whole));
+        // Pieces that do not line up with the chunks, read from any offset.
+        for piece in [100, CHUNK, CHUNK + 16 + 7] {
+            let mut got = Vec::new();
+            while (got.len() as u64) < source.size() {
+                let part = source.read_at(got.len() as u64, piece).unwrap();
+                assert!(!part.is_empty() && part.len() <= piece);
+                got.extend_from_slice(&part);
+            }
+            assert_eq!(got, whole, "size {size}, piece {piece}");
+        }
+        assert!(source.read_at(source.size(), 10).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_big_encrypted_save_goes_up_a_chunk_at_a_time() {
+    let sent = Arc::new(Mutex::new((Vec::<usize>::new(), Vec::<u8>::new())));
+    let opened = Arc::new(Mutex::new(Value::Null));
+    let (s2, o2) = (sent.clone(), opened.clone());
+    let (mut client, _fake) = client(move |r| {
+        if r.url.ends_with("/uploads") {
+            *o2.lock().unwrap() = serde_json::from_slice(&r.body).unwrap();
+            let mut upload = example("upload");
+            upload["upload"] = json!(format!("{URL}/api/lantern/v1/saves/uploads/u_1"));
+            upload["offset"] = json!(0);
+            upload["chunk_size"] = json!(100_000);
+            return reply(201, "application/json", upload.to_string().as_bytes());
+        }
+        if r.method == "PATCH" {
+            let mut sent = s2.lock().unwrap();
+            sent.0.push(r.body.len());
+            sent.1.extend_from_slice(&r.body);
+            let total = o2.lock().unwrap()["size"].as_u64().unwrap();
+            if sent.1.len() as u64 >= total {
+                return reply(
+                    201,
+                    "application/json",
+                    example("save").to_string().as_bytes(),
+                );
+            }
+            return reply(204, "text/plain", b"");
+        }
+        serve(r)
+    });
+    let key = SaveKey::from_bytes(&[4; 32]).unwrap();
+    let archive: Vec<u8> = (0..5 * CHUNK + 9)
+        .map(|i| u8::try_from(i % 251).unwrap())
+        .collect();
+    let largest = Arc::new(Mutex::new(0));
+    let mut source = Probe {
+        inner: Cursor::new(archive.clone()),
+        largest: largest.clone(),
+    };
+    client
+        .save_upload_encrypted_resumable_from(
+            "0100ABCD00010000",
+            &mut source,
+            &key,
+            &SaveMeta::default(),
+            None,
+            2,
+        )
+        .unwrap();
+    let (sizes, bytes) = sent.lock().unwrap().clone();
+    assert!(sizes.len() > 3, "{sizes:?}");
+    assert!(sizes.iter().all(|n| *n <= 100_000), "{sizes:?}");
+    // The archive was read one chunk at a time, never whole.
+    assert!(*largest.lock().unwrap() <= CHUNK);
+    let request = opened.lock().unwrap().clone();
+    assert_eq!(
+        request["size"].as_u64().unwrap(),
+        encrypted_size(archive.len() as u64)
+    );
+    assert_eq!(sha256_hex(&bytes), request["sha256"].as_str().unwrap());
+    assert_eq!(decrypt(&key, &bytes).unwrap(), archive);
+}
+
+#[test]
+fn a_big_encrypted_save_comes_down_a_chunk_at_a_time() {
+    let key = SaveKey::from_bytes(&[6; 32]).unwrap();
+    let header = new_header(&key, &Fixed).unwrap();
+    let archive: Vec<u8> = (0..4 * CHUNK + 3)
+        .map(|i| u8::try_from(i % 239).unwrap())
+        .collect();
+    let sealed = encrypt(&key, &archive, &header).unwrap();
+    let mut save = example("save");
+    save["size"] = json!(sealed.len());
+    save["sha256"] = json!(sha256_hex(&sealed));
+    save["encryption"] = json!({"scheme": SCHEME, "key_id": key.key_id()});
+    let body = sealed.clone();
+    let (mut client, _) = client(move |r| {
+        if r.url.contains("/saves/0100") {
+            reply(200, "application/octet-stream", &body)
+        } else {
+            serve(r)
+        }
+    });
+    let save: lantern_protocol::generated::models::Save = serde_json::from_value(save).unwrap();
+    let dir = std::env::temp_dir().join(format!("lantern-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut sink = lantern_protocol::download::FileSink::new(dir.join("backup.zip.enc"));
+    let mut out = Sizes::default();
+    // Only the writes are counted: the plain archive is not kept whole.
+    let written = client
+        .save_download_encrypted_to(&save, &key, &mut sink, &mut out)
+        .unwrap();
+    assert_eq!(written, archive.len() as u64);
+    assert!(
+        out.0.len() > 3 && out.0.iter().all(|n| *n <= CHUNK),
+        "{:?}",
+        out.0
+    );
+    assert_eq!(out.1, archive);
+    // Another key: refused before anything is fetched or written.
+    let other = SaveKey::from_bytes(&[7; 32]).unwrap();
+    let mut none = Sizes::default();
+    assert!(matches!(
+        client.save_download_encrypted_to(&save, &other, &mut sink, &mut none),
+        Err(Error::RefusedBackup(_))
+    ));
+    assert!(none.1.is_empty());
+    std::fs::remove_dir_all(&dir).ok();
+}

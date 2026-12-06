@@ -36,12 +36,37 @@ extension ClientEncryptedSaves on Client {
     SaveMeta meta = const SaveMeta(),
     String? platform,
     int retries = 3,
+  }) => saveUploadEncryptedResumableFrom(
+    titleId,
+    archive.length,
+    (start, end) async => Uint8List.sublistView(archive, start, end),
+    key,
+    meta: meta,
+    platform: platform,
+    retries: retries,
+  );
+
+  /// As [saveUploadEncryptedResumable], from an archive of [length] bytes that
+  /// [read] gives by range (`start` included, `end` excluded; a file read with
+  /// `RandomAccessFile`): the archive is read and sealed one chunk at a time,
+  /// so neither it nor the encrypted backup is held whole. It is read twice,
+  /// once for the backup's SHA-256 and once to send it.
+  Future<Save> saveUploadEncryptedResumableFrom(
+    String titleId,
+    int length,
+    Future<Uint8List> Function(int start, int end) read,
+    SaveKey key, {
+    SaveMeta meta = const SaveMeta(),
+    String? platform,
+    int retries = 3,
   }) async {
     final header = await newHeader(key, _options.entropy);
-    final sealed = await encryptBackup(key, archive, header);
+    final source = await SealedSource.open(key, header, length, read);
     return _saveUploadResumable(
       titleId,
-      sealed,
+      source.size,
+      await source.sha256Hex(),
+      source.readAt,
       meta,
       platform,
       retries,
@@ -57,6 +82,26 @@ extension ClientEncryptedSaves on Client {
   /// or this key, or that does not open (restore nothing of it, L-9.4-1); any
   /// error of [saveDownload].
   Future<Uint8List> saveDownloadEncrypted(Save save, SaveKey key) async {
+    final archive = BytesBuilder(copy: false);
+    await saveDownloadEncryptedTo(save, key, MemorySink(), (chunk) async {
+      archive.add(chunk);
+    });
+    return archive.takeBytes();
+  }
+
+  /// As [saveDownloadEncrypted], with the encrypted bytes held by [sink] (a
+  /// `FileSink` keeps them on disk) and the archive given to [write] a chunk at
+  /// a time: neither is held whole in memory. Returns the archive's size.
+  ///
+  /// A chunk is written once it opens: when this throws, what [write] got is
+  /// not an archive. Write to a temporary file and keep it only on success
+  /// (L-9.4-1).
+  Future<int> saveDownloadEncryptedTo(
+    Save save,
+    SaveKey key,
+    DownloadSink sink,
+    Future<void> Function(Uint8List chunk) write,
+  ) async {
     final encryption = save.encryption;
     if (encryption == null) {
       throw const RefusedBackupException(
@@ -73,8 +118,12 @@ extension ClientEncryptedSaves on Client {
         'a backup of the key ${encryption.keyId}, not of ${key.keyId}',
       );
     }
-    final sink = MemorySink();
     await saveDownload(save, sink);
-    return decryptBackup(key, sink.bytes);
+    var written = 0;
+    await for (final chunk in decryptStream(key, sink.held())) {
+      await write(chunk);
+      written += chunk.length;
+    }
+    return written;
   }
 }

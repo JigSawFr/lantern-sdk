@@ -135,7 +135,9 @@ public sealed class FileSink(string path) : IDownloadSink
     {
         try
         {
-            return ValueTask.FromResult<Stream>(new FileStream(_part, FileMode.Open, FileAccess.Read, FileShare.Read, 1, useAsync: true));
+            // once committed, what it holds is the file itself
+            var from = File.Exists(_part) ? _part : _path;
+            return ValueTask.FromResult<Stream>(new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, 1, useAsync: true));
         }
         catch (IOException error)
         {

@@ -185,18 +185,18 @@ public sealed partial class LanternClient
         SaveMeta? meta = null,
         string? platform = null,
         CancellationToken cancellationToken = default) =>
-        UploadStartCoreAsync(titleId, archive.ToArray(), meta ?? new SaveMeta(), platform, null, cancellationToken);
+        UploadStartCoreAsync(titleId, archive.Length, Digests.Sha256Hex(archive.ToArray()), meta ?? new SaveMeta(), platform, null, cancellationToken);
 
     private async Task<Upload> UploadStartCoreAsync(
-        string titleId, byte[] archive, SaveMeta meta, string? platform, string? keyId, CancellationToken cancellationToken)
+        string titleId, long size, string sha256, SaveMeta meta, string? platform, string? keyId, CancellationToken cancellationToken)
     {
         CheckId(titleId, "title_id");
         meta.Check();
         var request = new UploadRequest
         {
             Schema = Documents.Schema,
-            Size = archive.Length,
-            Sha256 = Digests.Sha256Hex(archive),
+            Size = size,
+            Sha256 = sha256,
             Kind = meta.Kind,
             Slot = meta.Slot,
             GameVersionCode = meta.GameVersionCode,
@@ -282,12 +282,26 @@ public sealed partial class LanternClient
         string? platform = null,
         int retries = 3,
         CancellationToken cancellationToken = default) =>
-        SaveUploadResumableCoreAsync(titleId, archive.ToArray(), meta ?? new SaveMeta(), platform, retries, null, cancellationToken);
+        SaveUploadResumableBytesAsync(titleId, archive.ToArray(), meta ?? new SaveMeta(), platform, retries, cancellationToken);
 
+    private Task<Save> SaveUploadResumableBytesAsync(
+        string titleId, byte[] archive, SaveMeta meta, string? platform, int retries, CancellationToken cancellationToken) =>
+        SaveUploadResumableCoreAsync(
+            titleId,
+            archive.Length,
+            Digests.Sha256Hex(archive),
+            (offset, max) => archive.AsMemory((int)Math.Min(offset, archive.Length), (int)(Math.Min(offset + max, archive.Length) - Math.Min(offset, archive.Length))).ToArray(),
+            meta,
+            platform,
+            retries,
+            null,
+            cancellationToken);
+
+    /// <summary>The resumable upload, from a function that gives the bytes at an offset: the body is read a chunk at a time.</summary>
     private async Task<Save> SaveUploadResumableCoreAsync(
-        string titleId, byte[] archive, SaveMeta meta, string? platform, int retries, string? keyId, CancellationToken cancellationToken)
+        string titleId, long size, string sha256, Func<long, int, byte[]> body, SaveMeta meta, string? platform, int retries, string? keyId, CancellationToken cancellationToken)
     {
-        var started = await UploadStartCoreAsync(titleId, archive, meta, platform, keyId, cancellationToken).ConfigureAwait(false);
+        var started = await UploadStartCoreAsync(titleId, size, sha256, meta, platform, keyId, cancellationToken).ConfigureAwait(false);
         if (started.ChunkSize <= 0)
         {
             throw new DocumentException("upload start", "chunk_size");
@@ -297,11 +311,11 @@ public sealed partial class LanternClient
         var failures = 0;
         while (true)
         {
-            var from = Math.Min(offset, archive.Length);
-            var end = Math.Min(from + started.ChunkSize, archive.Length);
+            var chunk = body(offset, (int)Math.Min(started.ChunkSize, int.MaxValue));
+            var end = offset + chunk.Length;
             try
             {
-                var save = await UploadChunkAsync(started.UploadValue, offset, archive.AsMemory((int)from, (int)(end - from)), cancellationToken).ConfigureAwait(false);
+                var save = await UploadChunkAsync(started.UploadValue, offset, chunk, cancellationToken).ConfigureAwait(false);
                 if (save is not null)
                 {
                     return save;

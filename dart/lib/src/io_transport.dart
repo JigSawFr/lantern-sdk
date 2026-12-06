@@ -235,7 +235,8 @@ final class FileSink implements DownloadSink {
     } on IOException catch (error) {
       _fail(error);
     }
-    yield* _part.openRead();
+    // Once committed, what it holds is the file itself.
+    yield* (await _part.exists() ? _part : _path).openRead();
   }
 
   @override
