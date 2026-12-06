@@ -200,7 +200,7 @@ pub struct AdminPairings {
 /// A pairing waiting for approval (SPEC.md § 5.7).
 ///
 /// From `common.json#/$defs/admin_pairing`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct AdminPairing {
     pub id: String,
@@ -215,6 +215,21 @@ pub struct AdminPairing {
     /// The fields this version does not know, kept (SPEC.md § 3.2).
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl std::fmt::Debug for AdminPairing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdminPairing")
+            .field("id", &self.id)
+            .field("code", &"<redacted>")
+            .field("device", &self.device)
+            .field("scopes", &self.scopes)
+            .field("key", &self.key)
+            .field("created", &self.created)
+            .field("expires", &self.expires)
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 
 /// POST \<base\>/v1/admin/requests/{id} (SPEC.md § 11): decline, with a reason for the requester, or done.
@@ -1136,7 +1151,7 @@ pub struct InstalledHomebrew {
 /// An invitation (SPEC.md § 5.5).
 ///
 /// From `common.json#/$defs/invitation`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Invitation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1158,6 +1173,26 @@ pub struct Invitation {
     /// The fields this version does not know, kept (SPEC.md § 3.2).
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl std::fmt::Debug for Invitation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Invitation")
+            .field("schema", &self.schema)
+            .field("id", &self.id)
+            .field("code", &"<redacted>")
+            .field("link", &self.link)
+            .field("user", &self.user)
+            .field("scopes", &self.scopes)
+            .field("expires", &self.expires)
+            .field("devices", &self.devices)
+            .field("used", &self.used)
+            .field("rating_cap", &self.rating_cap)
+            .field("note", &self.note)
+            .field("created", &self.created)
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 
 /// POST \<base\>/v1/admin/invitations (SPEC.md § 5.5, § 5.7).
@@ -1232,7 +1267,7 @@ pub struct InstalledApp {
 /// The answer to a pairing request (SPEC.md § 5.2).
 ///
 /// From `pairing-code`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PairingCode {
     pub schema: i64,
@@ -1247,10 +1282,25 @@ pub struct PairingCode {
     pub extra: Map<String, Value>,
 }
 
+impl std::fmt::Debug for PairingCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PairingCode")
+            .field("schema", &self.schema)
+            .field("code", &"<redacted>")
+            .field("verify", &self.verify)
+            .field("poll", &self.poll)
+            .field("interval", &self.interval)
+            .field("expires", &self.expires)
+            .field("verify_complete", &self.verify_complete)
+            .field("extra", &self.extra)
+            .finish()
+    }
+}
+
 /// POST \<base\>/v1/pairing, without a token (SPEC.md § 5.2).
 ///
 /// From `pairing-request`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PairingRequest {
     pub schema: i64,
@@ -1263,6 +1313,19 @@ pub struct PairingRequest {
     /// The fields this version does not know, kept (SPEC.md § 3.2).
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl std::fmt::Debug for PairingRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PairingRequest")
+            .field("schema", &self.schema)
+            .field("device", &self.device)
+            .field("scopes", &self.scopes)
+            .field("key", &self.key)
+            .field("invitation", &"<redacted>")
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 
 /// A device's public key, made at pairing (SPEC.md § 5.4): Ed25519, its 32 bytes in base64.
@@ -1281,7 +1344,7 @@ pub struct DeviceKey {
 /// GET poll once the user approved on the server's side (SPEC.md § 5.2).
 ///
 /// From `pairing-token`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PairingToken {
     pub schema: i64,
@@ -1296,6 +1359,20 @@ pub struct PairingToken {
     /// The fields this version does not know, kept (SPEC.md § 3.2).
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl std::fmt::Debug for PairingToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PairingToken")
+            .field("schema", &self.schema)
+            .field("token", &"<redacted>")
+            .field("scopes", &self.scopes)
+            .field("expires", &self.expires)
+            .field("bound", &self.bound)
+            .field("rating_cap", &self.rating_cap)
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 
 /// Every error, application/problem+json (RFC 9457; SPEC.md § 12), extended by `schema` and `code`.

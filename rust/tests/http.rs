@@ -222,3 +222,83 @@ fn plain_http_on_loopback_and_no_redirect() {
         302
     );
 }
+
+/// A server that accepts, reads the request, then does what `behave` says.
+fn stalling_server(behave: fn(&mut std::net::TcpStream)) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut tcp) = stream else { continue };
+            std::thread::spawn(move || {
+                let _ = read_request(&mut tcp);
+                behave(&mut tcp);
+            });
+        }
+    });
+    port
+}
+
+fn plain_get(url: &str) -> Request {
+    Request {
+        method: "GET".to_owned(),
+        url: url.to_owned(),
+        headers: Headers::new(),
+        body: Vec::new(),
+    }
+}
+
+#[test]
+fn a_server_that_never_answers_fails_at_the_timeout() {
+    let port = stalling_server(|_| std::thread::sleep(Duration::from_secs(20)));
+    let transport = HttpTransport::new(&HttpOptions::default()).unwrap();
+    let started = std::time::Instant::now();
+    let result = transport.send(
+        &plain_get(&format!("http://127.0.0.1:{port}/x")),
+        Duration::from_millis(400),
+    );
+    assert!(matches!(result, Err(Error::Transport(_))), "{result:?}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_body_that_stalls_fails_at_the_timeout() {
+    let port = stalling_server(|tcp| {
+        let _ = tcp.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc");
+        let _ = tcp.flush();
+        std::thread::sleep(Duration::from_secs(20));
+    });
+    let transport = HttpTransport::new(&HttpOptions::default()).unwrap();
+    let started = std::time::Instant::now();
+    let mut response = transport
+        .send(
+            &plain_get(&format!("http://127.0.0.1:{port}/x")),
+            Duration::from_millis(400),
+        )
+        .unwrap();
+    let mut out = Vec::new();
+    assert!(response.body.read_to_end(&mut out).is_err());
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_slow_body_that_keeps_coming_is_not_cut() {
+    let port = stalling_server(|tcp| {
+        let _ = tcp.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n");
+        for _ in 0..6 {
+            std::thread::sleep(Duration::from_millis(150));
+            let _ = tcp.write_all(b"x");
+            let _ = tcp.flush();
+        }
+    });
+    let transport = HttpTransport::new(&HttpOptions::default()).unwrap();
+    let mut response = transport
+        .send(
+            &plain_get(&format!("http://127.0.0.1:{port}/x")),
+            Duration::from_millis(500),
+        )
+        .unwrap();
+    let mut out = Vec::new();
+    response.body.read_to_end(&mut out).unwrap();
+    assert_eq!(out, b"xxxxxx");
+}

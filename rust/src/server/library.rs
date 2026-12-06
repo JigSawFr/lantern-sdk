@@ -544,7 +544,11 @@ impl MemoryLibrary {
         }
         let mut data = Vec::new();
         (file.open)()
-            .and_then(|mut source| source.read_to_end(&mut data))
+            .and_then(|source| {
+                source
+                    .take(file.size.saturating_add(1))
+                    .read_to_end(&mut data)
+            })
             .map_err(|e| format!("cannot read the file to cut it: {e}"))?;
         if data.len() as u64 != file.size || crate::digest::sha256_hex(&data) != file.sha256 {
             return Err("the file is not the size and the SHA-256 it was given with".to_owned());

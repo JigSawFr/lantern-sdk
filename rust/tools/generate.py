@@ -29,6 +29,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# Fields that are secrets: the model's `Debug` prints them as `<redacted>`.
+SECRET_FIELDS = {
+    "PairingToken": ["token"],
+    "PairingCode": ["code"],
+    "Invitation": ["code"],
+    "AdminPairing": ["code"],
+    "PairingRequest": ["invitation"],
+}
+
 HERE = Path(__file__).resolve().parent
 CRATE = HERE.parent
 ROOT = CRATE.parent
@@ -180,7 +189,8 @@ class RustGenerator(py.Generator):  # type: ignore[misc]
             f"/// {doc}.",
             "///",
             f"/// From `{where}`.",
-            "#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]",
+            "#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]" if model.name in SECRET_FIELDS
+            else "#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]",
             "#[non_exhaustive]",
             f"pub struct {model.name} {{",
         ]
@@ -216,6 +226,24 @@ class RustGenerator(py.Generator):  # type: ignore[misc]
             "}",
             "",
         ]
+        if model.name in SECRET_FIELDS:
+            out += self.debug_redacted(model)
+        return out
+
+    def debug_redacted(self, model: Any) -> list[str]:
+        secret = SECRET_FIELDS[model.name]
+        out = [
+            f"impl std::fmt::Debug for {model.name} {{",
+            "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {",
+            f'        f.debug_struct("{model.name}")',
+        ]
+        for f in model.fields:
+            name = ident(f.attr.rstrip("_") if f.attr.endswith("_") else f.attr)
+            if name in secret:
+                out.append(f'            .field("{name}", &"<redacted>")')
+            else:
+                out.append(f'            .field("{name}", &self.{name})')
+        out += ['            .field("extra", &self.extra)', "            .finish()", "    }", "}", ""]
         return out
 
     def schemas_rust(self, folder: Path) -> str:
