@@ -53,6 +53,9 @@ class Headers(MutableMapping[str, str]):
 
 def origin(url: str) -> tuple[str, str, int]:
     """(scheme, host, port) of an absolute URL, the port made explicit."""
+    if "\\" in url or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
+        # urllib and WHATWG read `http://a\@b/` as different hosts: no such URL is an origin.
+        raise ValueError(f"{url[:100]!r} is not an absolute http(s) URL")
     parts = urlsplit(url)
     scheme = parts.scheme.lower()
     if scheme not in ("http", "https") or not parts.hostname:
@@ -73,7 +76,10 @@ def is_loopback(host: str) -> bool:
 
 def plain_http_allowed(url: str) -> bool:
     """Whether `url` may be spoken to: HTTPS, or plain HTTP to a loopback address."""
-    scheme, host, _ = origin(url)
+    try:
+        scheme, host, _ = origin(url)
+    except ValueError:
+        return False
     return scheme == "https" or is_loopback(host)
 
 
