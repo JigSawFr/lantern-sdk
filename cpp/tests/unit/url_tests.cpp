@@ -55,3 +55,18 @@ TEST_CASE("url: the characters a target may keep")
         CHECK(split_url(good));
     }
 }
+
+TEST_CASE("url: a path the server gave carries no request-line or header injection either")
+{
+    const auto origin = split_url("https://example.org:8443/");
+    REQUIRE(origin);
+    for (const std::string_view bad : { std::string_view("/a\r\nHost: evil.example"), std::string_view("/a b"),
+             std::string_view("/a\x01z"), std::string_view("/a\0z", 4), std::string_view("/a\x7fz") })
+    {
+        CAPTURE(bad);
+        CHECK_FALSE(resolve_url(*origin, bad));
+    }
+    const auto good = resolve_url(*origin, "/lantern/v1/a%20b?c=d");
+    REQUIRE(good);
+    CHECK(std::string_view(good->data(), good->size()) == "https://example.org:8443/lantern/v1/a%20b?c=d");
+}
