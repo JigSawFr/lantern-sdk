@@ -525,11 +525,12 @@ class Client
 
     [[nodiscard]] Allocator allocator() const noexcept { return allocator_; }
 
-  public:
-    // Overwrites the bearer token before its memory is freed; the copies and moves stay what they were
+    // Overwrites the bearer token before its memory is freed; a Client holds references, so it is not assigned
     ~Client();
-    Client(const Client&) = default;
-    Client(Client&&)      = default;
+    Client(const Client&)            = default;
+    Client(Client&&)                 = default;
+    Client& operator=(const Client&) = delete;
+    Client& operator=(Client&&)      = delete;
 
   private:
     Client(Transport& transport, const ClientConfig& config);
