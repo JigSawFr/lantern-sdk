@@ -46,16 +46,14 @@ from lantern._generated.models import (
     TitleRequest,
     TitleRequests,
     Titles,
-    UploadRequest,
 )
 from lantern._generated.models import Homebrew as HomebrewEntry
 from lantern.canonical import canonical
-from lantern.chunks import INDEX_LIMIT, Collector, Index, Piece, Refused, Seed, UnusableIndex, read_index
+from lantern.chunks import INDEX_LIMIT, Collector, Index, Piece, Seed, UnusableIndex, read_index
 from lantern.client.auth import DeviceSigner, Pairing, check_pairing_code, invitation_link
 from lantern.client.core import (
     ERROR_BODY,
     JSON_DOCUMENT,
-    RESUME_CHUNK,
     USER_AGENT,
     Call,
     ClientCore,
@@ -78,25 +76,39 @@ from lantern.client.delta import (
     range_headers,
 )
 from lantern.client.download import Verifier
+from lantern.client.shared import (
+    SOURCE_FAILURES,
+    Source,
+    Span,
+    delta_failure,
+    delta_skip_reason,
+    download_headers,
+    group_window,
+    mirror_sources,
+    next_offset,
+    opened_upload,
+    part_path,
+    peer_sources,
+    peers_to_ask,
+    range_request,
+    resumed_upload,
+    upload_request,
+    whole_request,
+)
 from lantern.client.stdlib import StdlibTransport
 from lantern.client.streams import EventStream
-from lantern.client.transport import BearerToken, Credentials, Request, RequestSigner, Response, Transport
+from lantern.client.transport import BearerToken, Credentials, RequestSigner, Response, Transport
 from lantern.digest import Sha256, sha256_file
 from lantern.discovery import FoundPeer
 from lantern.errors import (
     Conflict,
     DocumentError,
     Gone,
-    InsecureTransport,
     IntegrityError,
-    ProblemError,
     SlowDown,
-    TransportError,
     UnexpectedResponse,
 )
 from lantern.events import ServerEvent
-from lantern.grants import plain_http_to
-from lantern.http import Headers
 from lantern.limits import CHEAT_SET
 from lantern.pinning import ServerRecord, ServerStore
 from lantern.signatures import DeviceKey
@@ -409,18 +421,19 @@ class LanternClient:
         self.core.check_grant(found, sha256, size)
         return found
 
+    def _side_transport(self, peer: bool) -> Transport:
+        """The transport of mirrors (certificates checked) or of peers (a console's own key: nothing but a
+        grant goes there, SPEC.md § 19.4)."""
+        return self.peer_transport if peer else self.mirror_transport
+
     def _sources(
         self, file: App | Package, mirrors: bool, peers: Sequence[FoundPeer], platform: str | None
-    ) -> list[tuple[str, Transport, dict[str, str]]]:
+    ) -> list[Source]:
         """The mirrors, then the peers (with a grant, asked for once), that hold the exact bytes of `file`
         (SPEC.md § 19): at most 8 mirrors and 2 peers, plain HTTP only to a private network (L-19.2-1,
         L-19.4-6, L-19.5-2)."""
-        sources: list[tuple[str, Transport, dict[str, str]]] = []
-        if mirrors:
-            for m in (file.mirrors or [])[:8]:
-                if plain_http_to(m.url):
-                    sources.append((m.url, self.mirror_transport, {}))
-        chosen = [p for p in peers if self.core.hello is None or self.core.hello.uid in p.servers][:2]
+        sources = mirror_sources(file, mirrors)
+        chosen = peers_to_ask(self.core.hello, peers)
         if chosen:
             if self.core.hello is None:
                 self.handshake()
@@ -428,11 +441,7 @@ class LanternClient:
                 grant = self.grant(file.sha256, file.size, platform=platform)
             except (LanternError, ValueError):
                 grant = None
-            if grant is not None:
-                for peer in chosen:
-                    url = peer.blob_url(file.sha256)
-                    if plain_http_to(url):
-                        sources.append((url, self.peer_transport, {"Lantern-Grant": grant.grant}))
+            sources += peer_sources(file, chosen, grant)
         return sources
 
     def download_from(
@@ -451,18 +460,18 @@ class LanternClient:
         that fail the check, is left for the next (L-19.1-3). No token, signature or cookie goes to a
         mirror or a peer; a peer gets a grant, asked for once (L-19.1-2). Plain HTTP only to a private
         network's address (L-19.2-1, L-19.4-6); at most 2 peers are tried (L-19.5-2)."""
-        for url, transport, headers in self._sources(file, mirrors, peers, platform):
+        for source in self._sources(file, mirrors, peers, platform):
             try:
                 return self._download_source(
-                    url,
-                    transport=transport,
-                    headers=headers,
+                    source.url,
+                    transport=self._side_transport(bool(source.peer)),
+                    headers=source.headers,
                     sha256=file.sha256,
                     size=file.size,
                     dest=dest,
                     progress=progress,
                 )
-            except (IntegrityError, TransportError, UnexpectedResponse, DocumentError, ProblemError):
+            except SOURCE_FAILURES:
                 continue
         return self.download(file.file, dest, sha256=file.sha256, size=file.size, resume=False, progress=progress)
 
@@ -516,9 +525,9 @@ class LanternClient:
         source fails, the whole file is read as download_from() does (L-22.3-4); `last_delta` says which
         happened and how many bytes each way."""
         report = self.last_delta = DeltaReport()
-        part = Path(dest).with_name(Path(dest).name + ".part")
+        part = part_path(dest)
         if file.chunks is None or not (seeds or has_leftover(dest)):
-            report.reason = "the file has no chunk index" if file.chunks is None else "no seed"
+            report.reason = delta_skip_reason(file)
         else:
             try:
                 return self._delta(
@@ -534,7 +543,7 @@ class LanternClient:
                 )
             except (LanternError, ValueError, OSError) as e:
                 part.unlink(missing_ok=True)
-                self.last_delta = report = DeltaReport(reason=f"{type(e).__name__}: {str(e)[:160]}")
+                self.last_delta = report = delta_failure(e)
         return self.download_from(file, dest, mirrors=mirrors, peers=peers, platform=platform, progress=progress)
 
     def _delta(
@@ -557,10 +566,7 @@ class LanternClient:
             assembly.report = report
             if not assembly.shares:
                 raise NothingShared("no chunk of the seeds is in the file")
-            sources: list[tuple[str, Transport | None, dict[str, str]]] = [
-                *self._sources(file, mirrors, peers, platform),
-                (file.file, None, {}),
-            ]
+            sources = [*self._sources(file, mirrors, peers, platform), Source(file.file, None, {})]
             with _files.open_part(part, resume=False) as f:
                 for read, group in assembly.groups:
                     if read:
@@ -586,7 +592,7 @@ class LanternClient:
         file: App | Package,
         assembly: Assembly,
         group: list[Piece],
-        sources: list[tuple[str, Transport | None, dict[str, str]]],
+        sources: list[Source],
         out: BinaryIO,
         progress: Progress | None,
     ) -> None:
@@ -594,12 +600,14 @@ class LanternClient:
         pieces were checked and written is left for the next, which is asked for the rest alone."""
         done = 0
         last: LanternError | None = None
-        for url, transport, headers in sources:
+        for source in sources:
             rest = group[done:]
             collector = Collector(rest)
-            start, end = rest[0].offset, rest[-1].offset + rest[-1].length - 1
+            start, end = group_window(rest)
             try:
-                for data in self._range(file=file, url=url, transport=transport, headers=headers, start=start, end=end):
+                for data in self._range(
+                    file=file, url=source.url, peer=source.peer, headers=source.headers, start=start, end=end
+                ):
                     for piece, body in collector.feed(data):
                         out.write(assembly.take(piece, body))
                         assembly.report.read += piece.length
@@ -609,7 +617,7 @@ class LanternClient:
                 collector.finish()
                 assembly.report.ranges += 1
                 return
-            except (IntegrityError, TransportError, UnexpectedResponse, DocumentError, ProblemError) as e:
+            except SOURCE_FAILURES as e:
                 last = e
         raise last or UnexpectedResponse("no source for a range")
 
@@ -618,7 +626,7 @@ class LanternClient:
         *,
         file: App | Package,
         url: str,
-        transport: Transport | None,
+        peer: bool | None,
         headers: dict[str, str],
         start: int,
         end: int,
@@ -626,16 +634,13 @@ class LanternClient:
         """The bytes `start` to `end` of the file at `url`, as they arrive: 206 of exactly that range
         (UnexpectedResponse for a source that answers otherwise, the whole file included), no more than the
         range (L-22.3-3). The server gets the client's credentials; a mirror or a peer, none."""
-        if transport is None:
+        if peer is None:
             request = self.core.prepare("GET", self.core.url(url), headers=range_headers(start, end))
             transport = self.transport
         else:
-            if not plain_http_to(url):
-                raise InsecureTransport(f"{url}: plain HTTP only to a private network's address (SPEC.md § 19.2)")
-            h = Headers({"User-Agent": self.core.user_agent, **range_headers(start, end)})
-            for k, v in headers.items():
-                h[k] = v
-            request = Request("GET", url, h)
+            request = range_request(self.core.user_agent, url, headers, start, end)
+            transport = self._side_transport(peer)
+        span = Span(url, start, end)
         with transport.send(request, timeout=self.timeout) as response:
             if response.status >= 400:
                 raise self.core.error(url, response.status, response.headers, _error_body(response))
@@ -648,14 +653,10 @@ class LanternClient:
                 sha256=file.sha256,
                 what=url,
             )
-            got = 0
             for chunk in response.iter_bytes():
-                got += len(chunk)
-                if got > end - start + 1:
-                    raise Refused(f"{url}: more than the {end - start + 1} bytes asked for")
+                span.add(chunk)
                 yield chunk
-            if got != end - start + 1:
-                raise Refused(f"{url}: {got} of the {end - start + 1} bytes asked for")
+            span.finish()
 
     def _download_source(
         self,
@@ -670,16 +671,12 @@ class LanternClient:
     ) -> Path:
         """One mirror's or peer's file: a bare request (no credential, no signature), checked as it arrives,
         kept only once whole and right."""
-        if not plain_http_to(url):
-            raise InsecureTransport(f"{url}: plain HTTP only to a private network's address (SPEC.md § 19.2)")
+        request = whole_request(self.core.user_agent, url, headers)
         verifier = Verifier(sha256, size, url)
-        h = Headers({"User-Agent": self.core.user_agent, "Accept": "*/*", "Accept-Encoding": "identity"})
-        for k, v in headers.items():
-            h[k] = v
         target = Path(dest)
-        part = target.with_name(target.name + ".part")
+        part = part_path(target)
         hasher = Sha256()
-        with transport.send(Request("GET", url, h), timeout=self.timeout) as response:
+        with transport.send(request, timeout=self.timeout) as response:
             if response.status != 200:
                 raise self.core.error(url, response.status, response.headers, _error_body(response))
             verifier.start(response.status, response.headers, 0)
@@ -835,10 +832,9 @@ class LanternClient:
             hasher = Sha256()
             for piece in e2e.iter_encrypted(key, source, header):
                 hasher.update(piece)
-            request = UploadRequest(
-                schema=1,
-                size=size,
-                sha256=hasher.hexdigest(),
+            request = upload_request(
+                size,
+                hasher.hexdigest(),
                 kind=kind,
                 slot=slot,
                 game_version_code=game_version_code,
@@ -846,14 +842,10 @@ class LanternClient:
                 note=note,
                 encryption=Encryption(scheme=e2e.SCHEME, key_id=key.key_id),
             )
-            upload = self._send(self.core.upload_open(title_id, request, platform))
-            address, chunk_size, offset = upload.upload, upload.chunk_size, upload.offset
+            address, chunk_size, offset = opened_upload(self._send(self.core.upload_open(title_id, request, platform)))
         else:
             address = resume
-            state = self._send(self.core.upload_state(resume))  # Lantern-Chunk-Size (L-9.3-3)
-            offset, chunk_size = state.offset, state.chunk_size or RESUME_CHUNK
-        if chunk_size < 1:
-            raise UnexpectedResponse("upload: a chunk_size under 1")
+            offset, chunk_size = resumed_upload(self._send(self.core.upload_state(resume)))
         self.last_upload, self.last_header = address, header
         while True:
             chunk = bytearray()
@@ -867,9 +859,7 @@ class LanternClient:
                 if progress is not None:
                     progress(size, size)
                 return result
-            if not offset < result <= size:
-                raise UnexpectedResponse(f"upload: the server's offset {result}, after {offset} of {size}")
-            offset = result
+            offset = next_offset(result, offset, size)
             if progress is not None:
                 progress(offset, size)
 
@@ -1115,27 +1105,19 @@ class LanternClient:
         size = source.stat().st_size
         digest = sha256_file(source).hexdigest()
         if resume is None:
-            request = UploadRequest(
-                schema=1,
-                size=size,
-                sha256=digest,
+            request = upload_request(
+                size,
+                digest,
                 kind=kind,
                 slot=slot,
                 game_version_code=game_version_code,
                 profile=profile,
                 note=note,
             )
-            upload = self._send(self.core.upload_open(title_id, request, platform))
-            address, chunk_size, offset = upload.upload, upload.chunk_size, upload.offset
+            address, chunk_size, offset = opened_upload(self._send(self.core.upload_open(title_id, request, platform)))
         else:
             address = resume
-            state = self._send(self.core.upload_state(resume))  # Lantern-Chunk-Size (L-9.3-3)
-            offset, chunk_size = (
-                state.offset,
-                state.chunk_size or RESUME_CHUNK,
-            )  # Lantern-Chunk-Size (SPEC.md § 9.3), else a megabyte
-        if chunk_size < 1:
-            raise UnexpectedResponse("upload: a chunk_size under 1")
+            offset, chunk_size = resumed_upload(self._send(self.core.upload_state(resume)))
         self.last_upload = address
         with source.open("rb") as f:
             while True:
@@ -1147,9 +1129,7 @@ class LanternClient:
                     if progress is not None:
                         progress(size, size)
                     return result
-                if not offset < result <= size:
-                    raise UnexpectedResponse(f"upload: the server's offset {result}, after {offset} of {size}")
-                offset = result
+                offset = next_offset(result, offset, size)
                 if progress is not None:
                     progress(offset, size)
 
@@ -1370,7 +1350,7 @@ class LanternClient:
         connection raises TransportError and keeps the part for the next try."""
         verifier = Verifier(sha256, size, url)
         target = Path(dest)
-        part = target.with_name(target.name + ".part")
+        part = part_path(target)
         for _ in range(3):
             offset = part.stat().st_size if resume and part.exists() else 0
             if offset > size:
@@ -1387,8 +1367,7 @@ class LanternClient:
                     continue
                 _files.commit_part(part, target)
                 return target
-            headers = {"Accept": "*/*"} | ({"Range": f"bytes={offset}-"} if offset else {})
-            request = self.core.prepare("GET", self.core.url(url), headers=headers)
+            request = self.core.prepare("GET", self.core.url(url), headers=download_headers(offset))
             with self.transport.send(request, timeout=self.timeout) as response:
                 if response.status == 416 and offset:
                     part.unlink()
