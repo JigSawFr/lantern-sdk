@@ -6,9 +6,12 @@
 // the web, and give there what they give on the VM.
 
 import 'dart:convert';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 import 'package:lantern_protocol/lantern_protocol.dart';
 import 'package:lantern_protocol/profiles.dart' as profiles;
+import 'package:lantern_protocol/web.dart';
 
 Future<void> main() async {
   final canonical = canonicalJson(<String, Object?>{
@@ -57,6 +60,105 @@ Future<void> main() async {
   }
   homebrewSmoke();
   await clientSmoke();
+  await fetchSmoke();
+  // What the runner waits for (tools/web_smoke_run.cjs): a smoke that stops
+  // short of this line has checked nothing after the point it stopped at.
+  globalContext['lanternSmokeDone'] = true.toJS;
+}
+
+/// The transport over `fetch()`, against a real server on this machine (the
+/// runner starts it): a handshake, a signed request, a download in several
+/// chunks that is checked, then the ways it fails.
+Future<void> fetchSmoke() async {
+  final origin = (globalContext['lanternSmokeOrigin'] as JSString?)?.toDart;
+  if (origin == null) {
+    throw StateError(
+      'no server to check the transport against: run it with web_smoke_run.cjs',
+    );
+  }
+  const transport = FetchTransport();
+  final key = await SigningKey.fromSeed(List<int>.generate(32, (i) => i));
+  Client client([Duration timeout = const Duration(seconds: 10)]) => Client(
+    origin,
+    transport,
+    ClientOptions(platform: 'switch', timeout: timeout),
+  )..setToken('et_abc', key);
+  final shelf = client();
+  if ((await shelf.handshake()).name != 'Living room shelf') {
+    throw StateError('fetch: handshake');
+  }
+  // the server answers 401 to a request that arrives without its token or its
+  // signature
+  if ((await shelf.allApps()).isNotEmpty) {
+    throw StateError('fetch: apps');
+  }
+  final file = List<int>.generate(3000, (i) => i * 7 % 251);
+  final sink = MemorySink();
+  await shelf.download(
+    '/api/lantern/v1/files/f_one',
+    sink,
+    Expected(sha256: sha256Hex(file), size: file.length),
+  );
+  if (sha256Hex(sink.bytes) != sha256Hex(file) || !sink.committed) {
+    throw StateError('fetch: download');
+  }
+  final wrong = MemorySink();
+  try {
+    await shelf.download(
+      '/api/lantern/v1/files/f_one',
+      wrong,
+      Expected(sha256: '00' * 32, size: file.length),
+    );
+    throw StateError('fetch: a file that is not the document\'s was kept');
+  } on IntegrityException {
+    if (wrong.bytes.isNotEmpty) {
+      throw StateError('fetch: a refused file was kept');
+    }
+  }
+  Future<void> refused(
+    String path,
+    Duration timeout,
+    bool Function(Object) expected,
+  ) async {
+    try {
+      final answer = await transport.send(
+        Request(
+          method: 'GET',
+          url: '$origin$path',
+          headers: Headers.of({'Accept': '*/*'}),
+        ),
+        timeout: timeout,
+      );
+      await readBody(answer.body, 1000, path);
+      throw StateError('fetch: $path was not refused');
+    } on LanternException catch (error) {
+      if (!expected(error)) {
+        throw StateError('fetch: $path: the wrong error: $error');
+      }
+    }
+  }
+
+  const short = Duration(milliseconds: 300);
+  // a redirect is not followed: a browser says so as an opaque redirect (status
+  // 0), Node as the answer itself, which the client refuses all the same
+  try {
+    final answer = await transport.send(
+      Request(
+        method: 'GET',
+        url: '$origin/redirect',
+        headers: Headers.of({'Accept': '*/*'}),
+      ),
+      timeout: short,
+    );
+    if (answer.status != 302) {
+      throw StateError('fetch: a redirect was followed (${answer.status})');
+    }
+  } on UnexpectedResponseException {
+    // a browser's opaque redirect, refused as it must be
+  }
+  await refused('/silent', short, (e) => e is TransportException);
+  await refused('/stall', short, (e) => e is TransportException);
+  await refused('/cut', short, (e) => e is TransportException);
 }
 
 /// Homebrew's checks: the folding that compares two paths (Unicode, no `dart:io`),

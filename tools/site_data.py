@@ -67,7 +67,7 @@ LANGUAGES: list[dict[str, Any]] = [
     },
     {
         "id": "dart", "name": "Dart", "folder": "dart", "status": "building", "role": "both",
-        "package": "lantern_protocol", "install": None, "adapters": [],
+        "package": "lantern_protocol", "install": None, "adapters": ["dart:io (pinned TLS)", "fetch (web)"],
     },
     {
         "id": "dotnet", "name": "C#", "folder": "dotnet", "status": "building", "role": "both",
