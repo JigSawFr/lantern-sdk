@@ -5,6 +5,7 @@ package lantern
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -155,7 +156,8 @@ func LoadJSON(raw []byte, opts LoadOptions) (any, error) {
 		}
 	}
 	if err != nil {
-		if e, ok := err.(*DocumentError); ok {
+		var e *DocumentError
+		if errors.As(err, &e) {
 			e.Where = where
 			return nil, e
 		}

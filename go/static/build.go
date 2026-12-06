@@ -167,7 +167,7 @@ func ReadMetadata(file string) (*Metadata, error) {
 	}
 	value, err := lantern.LoadJSON(raw, lantern.LoadOptions{Where: file})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrMetadata, file, err)
+		return nil, fmt.Errorf("%w: %s: %w", ErrMetadata, file, err)
 	}
 	schema, err := lantern.SchemaOf(value, file)
 	if err != nil {
@@ -179,7 +179,7 @@ func ReadMetadata(file string) (*Metadata, error) {
 	var m Metadata
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if err := dec.Decode(&m); err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrMetadata, file, err)
+		return nil, fmt.Errorf("%w: %s: %w", ErrMetadata, file, err)
 	}
 	return &m, nil
 }

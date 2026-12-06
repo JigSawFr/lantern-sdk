@@ -102,7 +102,7 @@ func kindIs(kind, target error) bool {
 	if kind == nil {
 		return false
 	}
-	if kind == target {
+	if kind == target { //nolint:errorlint // kinds are sentinels, compared by identity along the parent chain
 		return true
 	}
 	for _, p := range parents[kind] {
@@ -158,10 +158,10 @@ func NewProblemError(status int, body []byte, headers map[string]string) *Proble
 			text = *p.Title
 		}
 		e.Detail = Printable(text, DetailLimit)
-		if e.Kind == ErrForbidden && e.Code == "account_frozen" {
+		if errors.Is(e.Kind, ErrForbidden) && e.Code == "account_frozen" {
 			e.Kind = ErrAccountFrozen
 		}
-		if k, ok := signatureKinds[e.Code]; ok && e.Kind == ErrUnauthorized {
+		if k, ok := signatureKinds[e.Code]; ok && errors.Is(e.Kind, ErrUnauthorized) {
 			e.Kind = k
 		}
 	}

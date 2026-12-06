@@ -541,7 +541,7 @@ func TestOpenFileStreamsAndEnds(t *testing.T) {
 	if err != nil || !bytes.Equal(got, d.file) {
 		t.Fatalf("%d bytes, %v", len(got), err)
 	}
-	if n, err := f.Read(make([]byte, 8)); n != 0 || err != io.EOF {
+	if n, err := f.Read(make([]byte, 8)); n != 0 || !errors.Is(err, io.EOF) {
 		t.Fatalf("after the end: %d, %v", n, err)
 	}
 	if _, err := c.OpenFile(context.Background(), fileApp(d.file, "/api/lantern/v1/files/f"), 10, nil); err == nil {

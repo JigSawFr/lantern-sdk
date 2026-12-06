@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 #
-# A local lint (`golangci-lint run ./...` from go/): the standard linters, and bodyclose. CI runs gofmt,
-# go vet, staticcheck and govulncheck (workflows/go.yml); this file is for the checks they do not make.
+# `golangci-lint run ./...` from go/ (CI runs it too, workflows/go.yml): the standard linters, bodyclose and
+# errorlint. CI also runs gofmt, go vet, staticcheck and govulncheck.
 version: "2"
 linters:
   default: standard
   enable:
     - bodyclose
+    - errorlint
   disable:
     - errcheck # 50 unchecked Close and cleanup calls, most of them in tests: not worth a line each
   settings:

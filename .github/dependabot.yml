@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MIT
+#
+# Updates of what the build pulls in: the actions (pinned to a commit, with the version in a comment, which
+# Dependabot keeps in step) every week, and each language's dependencies every month, in one PR per language.
+# The pins of the tools run from the workflows (`STATICCHECK_VERSION`, `GOLANGCI_LINT_VERSION`...) are not seen
+# by Dependabot: they go with the release of the SDK concerned.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /go
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(go)"
+    groups:
+      go:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /rust
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(rust)"
+    groups:
+      rust:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /typescript
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(typescript)"
+    groups:
+      typescript:
+        patterns: ["*"]
+
+  - package-ecosystem: pub
+    directory: /dart
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(dart)"
+    groups:
+      dart:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /python
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(python)"
+    groups:
+      python:
+        patterns: ["*"]

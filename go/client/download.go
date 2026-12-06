@@ -289,7 +289,7 @@ func download(ctx context.Context, size int64, sha, path string, progress func(d
 				progress(done, size)
 			}
 		}
-		if rerr == io.EOF {
+		if errors.Is(rerr, io.EOF) {
 			break
 		}
 		if rerr != nil {

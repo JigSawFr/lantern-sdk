@@ -4,6 +4,7 @@ package lantern_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -20,7 +21,8 @@ func FuzzLoadJSON(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		v, err := lantern.LoadJSON(raw, lantern.LoadOptions{})
 		if err != nil {
-			if _, ok := err.(*lantern.DocumentError); !ok {
+			var de *lantern.DocumentError
+			if !errors.As(err, &de) {
 				t.Fatalf("%T is not a DocumentError", err)
 			}
 			return
