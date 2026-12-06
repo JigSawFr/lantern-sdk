@@ -542,6 +542,41 @@ fn a_pairing_is_checked_and_limited() {
 }
 
 #[test]
+fn attempts_are_counted_for_a_whole_ipv6_network() {
+    let r = rig();
+    r.started("Lea's Switch", None);
+    let host = |n: u16| {
+        Some(IpAddr::V6(std::net::Ipv6Addr::new(
+            0x2001, 0xdb8, 1, 2, 0, 0, 0, n,
+        )))
+    };
+    for n in 0..10 {
+        assert!(
+            r.server
+                .pairing_by_code("ZZZZ-ZZZZ", host(n + 1))
+                .unwrap()
+                .is_none()
+        );
+    }
+    // The same /64, another address: still the same client.
+    let limited = r
+        .server
+        .pairing_by_code("ZZZZ-ZZZZ", host(500))
+        .unwrap_err();
+    assert_eq!(limited.status, 429);
+    // Another /64 is not limited by it.
+    let elsewhere = Some(IpAddr::V6(std::net::Ipv6Addr::new(
+        0x2001, 0xdb8, 1, 3, 0, 0, 0, 1,
+    )));
+    assert!(
+        r.server
+            .pairing_by_code("ZZZZ-ZZZZ", elsewhere)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn attempts_at_a_code_are_limited() {
     let r = rig();
     let from = Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 99)));

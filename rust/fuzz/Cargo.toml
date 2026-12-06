@@ -13,6 +13,7 @@ serde_json = "1"
 
 [dependencies.lantern-protocol]
 path = ".."
+features = ["e2e"]
 
 [workspace]
 
@@ -54,6 +55,34 @@ bench = false
 [[bin]]
 name = "chunks"
 path = "fuzz_targets/chunks.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "e2e"
+path = "fuzz_targets/e2e.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "signatures"
+path = "fuzz_targets/signatures.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "static_library"
+path = "fuzz_targets/static_library.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "txt"
+path = "fuzz_targets/txt.rs"
 test = false
 doc = false
 bench = false
