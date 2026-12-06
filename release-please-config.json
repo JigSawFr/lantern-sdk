@@ -33,7 +33,7 @@
         { "type": "generic", "path": "python/src/lantern/_version.py" },
         { "type": "generic", "path": "go/version.go" },
         { "type": "json", "path": "typescript/package.json", "jsonpath": "$.version" },
-        { "type": "generic", "path": "typescript/src/client/client.ts" },
+        { "type": "generic", "path": "typescript/src/client/client_common.ts" },
         { "type": "toml", "path": "rust/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "generic", "path": "dotnet/Directory.Build.props" },
         { "type": "generic", "path": "dotnet/src/Lantern.Protocol/Release.cs" },

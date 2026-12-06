@@ -28,7 +28,7 @@ Where it is written, all by release-please (`release-please-config.json`,
 | C++ | `cpp/CMakeLists.txt`, `project(Lantern VERSION …)`: the CMake package `Lantern` and its version file |
 | C | `c/include/lantern/lantern.h`, `LANTERN_VERSION_STRING` (between the markers), which `lantern_version_string()` returns and `c/CMakeLists.txt` reads for the package `LanternC` |
 | Python | `python/src/lantern/_version.py`, `__version__`, which hatchling reads for the package's version |
-| TypeScript | `typescript/package.json`, and `VERSION` in `typescript/src/client/client.ts` (the User-Agent) |
+| TypeScript | `typescript/package.json`, and `VERSION` in `typescript/src/client/client_common.ts` (the User-Agent) |
 | Dart | `dart/pubspec.yaml`, `version`, which pub.dev publishes |
 | C# | `dotnet/Directory.Build.props`, `Version`, which gives both NuGet packages theirs, and `Release.Version` in `dotnet/src/Lantern.Protocol/Release.cs` (the User-Agent); a test checks that they agree |
 
