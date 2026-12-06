@@ -96,15 +96,20 @@ add_library(lantern
     src/variants.cpp
     src/server.cpp
     src/server_admin.cpp
+    src/server_apps.cpp
     src/server_auth.cpp
     src/server_caps.cpp
     src/server_catalog.cpp
     src/server_cursor.cpp
     src/server_deltas.cpp
     src/server_events.cpp
+    src/server_files.cpp
+    src/server_handshake.cpp
     src/server_homebrew.cpp
     src/server_http.cpp
     src/server_library.cpp
+    src/server_missing.cpp
+    src/server_params.cpp
     src/server_peers.cpp
     src/server_requests.cpp
     src/server_saves.cpp
