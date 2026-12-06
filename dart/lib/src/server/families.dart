@@ -40,6 +40,8 @@ String _scopeOfFamily(String family) => switch (family) {
   'saves' || 'encrypted_saves' => 'saves',
   'requests' => 'requests',
   'admin' || 'admin.requests' => 'admin',
+  'events' => 'events',
+  'sync' => 'sync.read',
   _ => 'library',
 };
 
@@ -104,6 +106,9 @@ extension _Families on LanternServer {
   bool _offers(String family) => switch (family) {
     'library' => true,
     'changes' => _lib.journal != null,
+    'events' => _hub != null,
+    'sync' => _gate != null && _sync != null,
+    'peers' => _grantKey != null,
     'cheats.write' =>
       _gate != null && _lib.offers('cheats') && _lib.writesCheats,
     'saves' => _gate != null && _saves != null,
@@ -159,7 +164,24 @@ extension _Families on LanternServer {
     }
     if (n == 1) {
       return switch (first) {
-        'changes' => [route('changes', _read, (r, c, s) => _changes(r, c))],
+        // Long polling is `changes` with `wait`: it needs events, not a journal
+        'changes' => [
+          route(
+            _lib.journal != null ? 'changes' : 'events',
+            _read,
+            (r, c, s) => _changes(r, c),
+          ),
+        ],
+        'events' => [
+          route('events', ['GET'], (r, c, s) => _events(r, c)),
+        ],
+        'sync' => [
+          route('sync', [
+            'GET',
+            'HEAD',
+            'DELETE',
+          ], (r, c, s) => _syncRoot(r, c)),
+        ],
         'titles' => [route('titles', _read, (r, c, s) => _titles(r, c))],
         'homebrew' => [
           route('homebrew', _read, (r, c, s) => _homebrewList(r, c)),
@@ -184,6 +206,14 @@ extension _Families on LanternServer {
       final second = segments[1];
       return switch (first) {
         'media' => [route('titles', _read, (r, c, s) => _media(r, second))],
+        'sync' => [
+          route('sync', [
+            'GET',
+            'HEAD',
+            'PATCH',
+            'DELETE',
+          ], (r, c, s) => _syncCollectionRoute(r, c, second)),
+        ],
         'titles' when second == 'changes' => [
           route('titles', _read, (r, c, s) => _titleChanges(r, c)),
         ],
@@ -218,6 +248,15 @@ extension _Families on LanternServer {
         ],
         _ => const [],
       };
+    }
+    if (n == 3 && segments[1] == 'sha256' && segments[2].isNotEmpty) {
+      final sha = segments[2];
+      if (first == 'grants') {
+        return [route('peers', _read, (r, c, s) => _grant(r, c, sha))];
+      }
+      if (first == 'chunks') {
+        return [route('deltas', _read, (r, c, s) => _chunks(r, c, sha))];
+      }
     }
     if (n >= 3 && first == 'saves' && segments[1].isNotEmpty) {
       final title = segments[1];
@@ -281,10 +320,23 @@ extension _Families on LanternServer {
   /// `GET <base>/v1/changes` (SPEC.md § 6.4).
   Future<ServerReply> _changes(ServerRequest request, Caller caller) async {
     final q = _query(request);
+    final wait = q['wait'];
+    if (wait != null) {
+      if (_hub == null) {
+        throw _notOffered;
+      }
+      return _longPoll(request, caller, q, wait);
+    }
+    if (_lib.journal == null) {
+      throw _notOffered;
+    }
     final platform = _platformOf(request, q, false);
     final journal = _journal();
     final current = journal.position;
-    final token = _sinceToken('s', journal.epoch, current);
+    final hub = _hub;
+    final token = hub == null
+        ? _sinceToken('s', journal.epoch, current)
+        : _token(hub.seq, current);
     var added = <App>[];
     var removed = <String>[];
     final since = q['since'];

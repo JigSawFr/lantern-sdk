@@ -51,6 +51,8 @@ Future<void> main(List<String> arguments) async {
           'saves',
           'requests',
           'admin',
+          'sync.read',
+          'sync.write',
         ]),
       );
     auth = ServerAuth(
@@ -73,6 +75,9 @@ Future<void> main(List<String> arguments) async {
       auth: auth,
       saves: auth == null ? null : SaveOptions(MemorySaves()),
       requests: auth == null ? null : MemoryRequests(),
+      sync: auth == null ? null : MemorySyncStore(),
+      events: const EventOptions(),
+      peers: const PeersOptions(),
     ),
   );
   final http = await serve(server, address: host, port: port);

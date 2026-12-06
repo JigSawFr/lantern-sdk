@@ -56,7 +56,7 @@ shelf.Handler lanternHandler(LanternServer server, {bool? secure}) {
         body: bytes,
         headers: out,
       ),
-      StreamBody(:final stream) => shelf.Response(
+      StreamBody(:final stream) || LiveBody(:final stream) => shelf.Response(
         reply.status,
         body: stream,
         headers: out,

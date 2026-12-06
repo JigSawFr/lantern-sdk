@@ -261,7 +261,7 @@ mixin _AuthPart on _Core {
     scopes: public ? const ['library'] : const <String>[],
   );
 
-  Future<Caller> _caller(ServerRequest request) async {
+  Future<Caller> _caller(ServerRequest request, {bool signed = true}) async {
     final header = request.headers['Authorization']?.trim();
     final present = header != null && header.isNotEmpty;
     final gate = _gate;
@@ -311,7 +311,9 @@ mixin _AuthPart on _Core {
       throw invalid;
     }
     final key = record.key;
-    if (key != null) {
+    if (!signed) {
+      // A stream already open: its request was signed when it opened
+    } else if (key != null) {
       await _checkSignature(request, key, true);
     } else if (!gate.auth.bearerOnly) {
       throw _signatureProblem(
@@ -323,7 +325,9 @@ mixin _AuthPart on _Core {
         null,
       );
     }
-    _checkDigest(request, _bodyMax);
+    if (signed) {
+      _checkDigest(request, _bodyMax);
+    }
     return Caller(
       state: account.frozen ? CallerState.frozen : CallerState.active,
       name: account.name,
@@ -446,6 +450,17 @@ mixin _AuthPart on _Core {
         'account_frozen',
         'This account may do nothing for now.',
       );
+    }
+    if (family == 'events') {
+      // Whoever may read one kind of event (SPEC.md § 18.2)
+      if (!caller.scopes.any(_eventScopeSet.contains)) {
+        throw ServerProblem(
+          403,
+          'forbidden',
+          'This account may read no event.',
+        );
+      }
+      return;
     }
     if (!caller.scopes.contains(family)) {
       throw ServerProblem(
@@ -769,6 +784,16 @@ mixin _PairingPart on _AuthPart {
       created: now,
       until: now + table.expires,
     );
+    if (redeemed == null) {
+      // A pairing waiting for approval (SPEC.md § 18.2): for the administration
+      _record('pairing', {
+        'id': id,
+        'code': code,
+        'device': device,
+        if (key != null) 'key': shortKeyFingerprint(key),
+        'expires': formatRfc3339(now + table.expires),
+      });
+    }
     final verify = '${_origin(request)}${gate.auth.pairPath}';
     final shown = _shown(code);
     final reply = await _jsonReply(

@@ -33,7 +33,9 @@ import 'dart:convert';
 import 'dart:io' as io;
 import 'dart:typed_data';
 
-import '../bytes.dart' show fromBase64, toHex;
+import 'package:libcompress/libcompress.dart' show BrotliCodec, ZstdCodec;
+
+import '../bytes.dart' show fromBase64, toBase64, toHex;
 import '../client.dart' show Entropy, secureEntropy;
 import '../digest.dart' show digestSha256, formatDigest, sha256Hex;
 import '../documents.dart' as docs show schema, schemaOf;
@@ -43,22 +45,29 @@ import '../generated/models.dart' as gen show scopes;
 import '../homebrew.dart' show caselessKey;
 import '../limits.dart' as limits;
 import '../missing.dart' show missingApps;
+import '../peers.dart' show signGrant;
 import '../profiles.dart' show profile, titleIdOk;
 import '../ratings.dart' show capProblem, hiddenByCap, stricterCap;
 import '../signatures.dart';
+import '../sync.dart' show parseSyncTime, syncCollections, syncWriteLimit;
 import '../transport.dart' show Headers;
 import '../variants.dart' show formatWord, requiresToken, wordsMax;
 import '../vocabulary.dart' as vocabulary;
 import 'auth.dart';
+import 'events.dart';
 import 'library.dart';
 import 'message.dart';
 import 'problem.dart';
 import 'requests.dart';
 import 'saves.dart';
 import 'seal.dart';
+import 'sync.dart';
 import 'time.dart';
 
 part 'cors.dart';
+part 'events_routes.dart';
+part 'peers_routes.dart';
+part 'sync_routes.dart';
 part 'families.dart';
 part 'files.dart';
 part 'pairing.dart';
@@ -150,6 +159,26 @@ final class ServerOptions {
   /// none. They belong to accounts: it needs [auth].
   final RequestStore? requests;
 
+  /// Where the random bytes of the server's own come from: the cursors' secret
+  /// when none is given, the epoch of the events.
+  final Entropy entropy;
+
+  /// Sync (SPEC.md § 20): where the accounts' collections are kept; `null`
+  /// offers none. It belongs to accounts: it needs [auth].
+  final SyncStore? sync;
+
+  /// `limits.sync_items`: the items a collection holds at most (10000 by
+  /// default, 1 to 100000).
+  final int syncItems;
+
+  /// Grants (SPEC.md § 19.3), with these options; `null` offers none: the
+  /// family `peers` needs them.
+  final PeersOptions? peers;
+
+  /// Events (SPEC.md § 18): the stream and the long poll, with these limits;
+  /// `null`, the default, offers none.
+  final EventOptions? events;
+
   /// The clock, in Unix seconds, for the cursors, the signatures and the
   /// pairings; the system's by default.
   final int Function() clock;
@@ -176,8 +205,12 @@ final class ServerOptions {
     this.auth,
     this.saves,
     this.requests,
+    this.events,
+    this.sync,
+    this.syncItems = 10000,
+    this.peers,
     int Function()? clock,
-    Entropy entropy = secureEntropy,
+    this.entropy = secureEntropy,
   }) : secret = secret ?? _drawSecret(entropy),
        clock = clock ?? _systemClock;
 }
@@ -272,6 +305,12 @@ abstract class _Core {
   int get _bodyMax;
   int _now();
   ServerProblem _failed(ServerRequest request, Object error);
+  void _record(
+    String event,
+    Map<String, Object?> data, [
+    // ignore: unused_element_parameter
+    EventAudience audience = const EventAudience(),
+  ]);
 }
 
 /// The server: an answer for each [ServerRequest].
@@ -280,6 +319,12 @@ final class LanternServer extends _Core
   final LanternLibrary _lib;
   final String _uid;
   final String _name;
+
+  /// The server's `uid` (SPEC.md § 4.2).
+  String get uid => _uid;
+
+  /// The server's name.
+  String get name => _name;
 
   /// The path every route lives under.
   @override
@@ -305,6 +350,14 @@ final class LanternServer extends _Core
   Future<void> _cheatsTail = Future<void>.value();
   final SaveOptions? _saves;
   final RequestStore? _requests;
+  final SyncStore? _sync;
+  final int _syncItems;
+  final _Serial _syncLock = _Serial();
+  final Future<SigningKey>? _grantKey;
+  final int _grantLifetime;
+  final EventHub? _hub;
+  final EventOptions? _eventOptions;
+  final Map<String, int> _openStreams = <String, int>{};
   final _Serial _savesLock = _Serial();
   final _Serial _requestsLock = _Serial();
 
@@ -329,7 +382,33 @@ final class LanternServer extends _Core
       _gate = o.auth == null ? null : _Gate(o.auth!),
       _saves = o.saves,
       _requests = o.requests,
-      _clock = o.clock;
+      _sync = o.sync,
+      _syncItems = o.syncItems,
+      _grantKey = o.peers == null
+          ? null
+          : o.peers!.seed == null
+          ? SigningKey.fromSeed(_drawSecret(o.entropy))
+          : SigningKey.fromSeed(o.peers!.seed!),
+      _grantLifetime = o.peers?.lifetime ?? 600,
+      _hub = o.events == null
+          ? null
+          : EventHub(keep: o.events!.keep, entropy: o.entropy),
+      _eventOptions = o.events,
+      _clock = o.clock {
+    final hub = _hub;
+    if (hub != null || _requests != null) {
+      _lib.subscribe((List<LibraryChange> changes) {
+        unawaited(
+          _libraryChanged(changes).catchError((Object error) {
+            _onError?.call(
+              ServerRequest(method: 'EVENT', path: '$base/v1/events'),
+              error,
+            );
+          }),
+        );
+      });
+    }
+  }
 
   /// A server over [library].
   ///
@@ -378,10 +457,34 @@ final class LanternServer extends _Core
         throw DocumentException(problem.$2, problem.$1);
       }
     }
+    final events = options.events;
+    if (events != null) {
+      final problem = events.problem;
+      if (problem != null) {
+        throw DocumentException(problem.$2, problem.$1);
+      }
+    }
+    final peers = options.peers;
+    if (peers != null) {
+      if (peers.lifetime < 1 || peers.lifetime > 900) {
+        throw const DocumentException(
+          'a grant lives 900 seconds at most (SPEC.md § 19.3)',
+          'peers.lifetime',
+        );
+      }
+      final seed = peers.seed;
+      if (seed != null && seed.length != 32) {
+        throw const DocumentException('a 32-byte seed', 'peers.seed');
+      }
+    }
+    if (options.syncItems < 1 || options.syncItems > 100000) {
+      throw const DocumentException('1 to 100000 (SPEC.md § 13)', 'sync_items');
+    }
     final saves = options.saves;
-    if (auth == null && (saves != null || options.requests != null)) {
+    if (auth == null &&
+        (saves != null || options.requests != null || options.sync != null)) {
       throw const DocumentException(
-        'backups and requests belong to accounts: give auth',
+        'backups, requests and sync belong to accounts: give auth',
         'auth',
       );
     }
@@ -425,6 +528,35 @@ final class LanternServer extends _Core
     }
     return LanternServer._(library, options, fixed, origins);
   }
+
+  /// Records an event of the application's own: each caller gets it when its
+  /// scopes, account and platform allow (SPEC.md § 18.2), the scope being its
+  /// type's unless the [audience] says. Nothing without [ServerOptions.events].
+  @override
+  void _record(
+    String event,
+    Map<String, Object?> data, [
+    EventAudience audience = const EventAudience(),
+  ]) {
+    _hub?.emit(
+      event,
+      data,
+      audience: audience,
+      position: _lib.journal?.position ?? 0,
+    );
+  }
+
+  /// Tells the streams something of the application's own happened (an event
+  /// of [type], with [data]); [audience] says who may see it.
+  void emit(
+    String type,
+    Map<String, Object?> data, {
+    EventAudience audience = const EventAudience(),
+  }) => _record(type, data, audience);
+
+  /// The server stops: every stream gets `shutdown`, then ends (SPEC.md § 18.2,
+  /// L-18.2-2). A client connects again after [retry] seconds at least.
+  void shutdown({int retry = 30}) => _hub?.shutdown(retry);
 
   /// The most a request body may be: a longer one is a 413. Save backups sent
   /// in one request may make it longer than [bodyLimit].
@@ -621,6 +753,10 @@ final class LanternServer extends _Core
       'encrypted_saves',
       'requests',
       'admin',
+      'events',
+      'sync',
+      'peers',
+      'deltas',
     ]) {
       if (_offers(family) && _allows(caller, _scopeOfFamily(family))) {
         features[family] = docs.schema;
@@ -662,7 +798,21 @@ final class LanternServer extends _Core
         saveBody: _saves?.limits.body,
         saveSize: _saves?.limits.size,
         savesKeptPerTitle: _saves?.limits.kept,
+        heartbeat: features['events'] == docs.schema
+            ? _eventOptions?.heartbeat
+            : null,
+        eventStreams: features['events'] == docs.schema
+            ? _eventOptions?.streams
+            : null,
+        wait: features['events'] == docs.schema ? _eventOptions?.wait : null,
+        syncItems: features['sync'] == docs.schema ? _syncItems : null,
       ),
+      peers: features['peers'] == docs.schema
+          ? HandshakePeers(
+              key: toBase64((await _grantKey!).publicKey),
+              grantLifetime: _grantLifetime,
+            )
+          : null,
       language: _motd?.$2,
     );
     final reply = await _jsonReply(request, 200, hello.toJson());

@@ -15,6 +15,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lantern_protocol/lantern_protocol.dart';
+import 'package:lantern_protocol/server.dart';
+import 'package:lantern_protocol/server_io.dart';
 import 'package:test/test.dart';
 
 import '../example/_demo_library.dart';
@@ -23,10 +25,11 @@ import 'support/served.dart';
 /// The conformance levels the demo server reaches (SPEC.md § 17), to a caller
 /// with a token: tools/site_data.py reads them from here for the site.
 const String levels =
-    'Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves';
+    'Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas';
 
 /// The levels reached without a token.
-const String anonymousLevels = 'Lantern Core +titles +homebrew +cheats';
+const String anonymousLevels =
+    'Lantern Core +titles +homebrew +cheats +peers +deltas';
 
 /// The checks of what the server offers: each must pass, not be skipped.
 const List<String> required = [
@@ -58,6 +61,18 @@ const List<String> required = [
   'cheats.text',
   'cheats.unknown',
   'schema.refused.homebrew',
+  'compression.json',
+  'compression.etag',
+  'peers.handshake',
+  'peers.grant',
+  'deltas.index',
+  'deltas.cut',
+  'deltas.route',
+  'deltas.update',
+  'cache.immutable',
+  'events.stream',
+  'events.bad-token',
+  'events.limit',
 ];
 
 /// The checks that pass only with a token that may write cheat sets.
@@ -89,6 +104,25 @@ const List<String> requiredWithWrite = [
   'invitations.rate-limit',
   'schema.refused.saves',
   'schema.refused.requests',
+  'events.resume',
+  'events.heartbeat',
+  'events.revoked',
+  'events.long-poll',
+  'sync.overview',
+  'sync.write',
+  'sync.future',
+  'sync.if-match',
+  'sync.generation',
+  'sync.installed',
+  'sync.malformed',
+  'sync.limits',
+];
+
+/// The checks of LAN discovery, when the suite is given the responders.
+const List<String> discovery = [
+  'discovery.reply',
+  'discovery.rate',
+  'discovery.dns-sd',
 ];
 
 /// The check that passes only for a caller who may not.
@@ -131,10 +165,55 @@ void main() {
   test(
     'the suite passes over the demo library, served to everyone',
     () async {
-      final running = await start();
+      final running = await start(
+        events: const EventOptions(),
+        peers: const PeersOptions(),
+      );
       addTearDown(running.stop);
-      final out = await _suite([running.url, '--origin', demoOrigin]);
-      _check(out, reached: anonymousLevels, extra: requiredWithoutWrite);
+      // LAN discovery: the UDP responder and the DNS-SD advertiser, answering
+      // on loopback ports the test chooses (no group is joined)
+      final responder = await DiscoveryResponder.start(
+        uid: running.server.uid,
+        name: running.server.name,
+        base: running.server.base,
+        httpsPort: running.http.port,
+        port: 0,
+        host: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(responder.stop);
+      final probe = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final mdns = probe.port;
+      probe.close();
+      final advertiser = await DnssdAdvertiser.start(
+        name: running.server.name,
+        port: running.http.port,
+        txt: {'uid': running.server.uid, 'path': running.server.base, 'v': '1'},
+        addresses: const ['127.0.0.1'],
+        multicast: false,
+        mdnsPort: mdns,
+        host: InternetAddress.loopbackIPv4,
+        ipVersion: IpVersion.v4,
+      );
+      addTearDown(advertiser.stop);
+      final out = await _suite([
+        running.url,
+        '--origin',
+        demoOrigin,
+        '--discover',
+        '127.0.0.1',
+        '--discover-port',
+        '${responder.port}',
+        '--dns-sd',
+        '127.0.0.1:$mdns',
+      ]);
+      _check(
+        out,
+        reached: anonymousLevels,
+        extra: [...requiredWithoutWrite, ...discovery],
+      );
     },
     skip: _python == null ? 'LANTERN_PYTHON is not set' : null,
     timeout: const Timeout(Duration(minutes: 3)),
@@ -143,7 +222,13 @@ void main() {
   test(
     'the suite passes over a private library, with a paired device\'s token and key',
     () async {
-      final running = await start(pairs: true, backups: true);
+      final running = await start(
+        pairs: true,
+        backups: true,
+        events: const EventOptions(),
+        sync: true,
+        peers: const PeersOptions(),
+      );
       addTearDown(running.stop);
       final key = await SigningKey.fromSeed(
         List<int>.generate(32, (i) => 7 * i + 1),
@@ -155,6 +240,8 @@ void main() {
         'saves',
         'requests',
         'admin',
+        'sync.read',
+        'sync.write',
       ], key: key);
       await running.server.approvePairing(
         running.server.pairings().single.id,
