@@ -60,6 +60,17 @@ ServerRecord record = await client.WaitForPairingAsync(pairing, new FileServerSt
 Console.WriteLine($"{record.Name}: paired, key pinned {record.Spki}");
 ```
 
+## Examples
+
+Files of `examples/`, run with `dotnet run examples/<name>.cs -- <arguments>` (.NET 10 runs a file as a program) and shown on the [SDK's site](https://sdk.lantern.boreale.dev/?utm_source=github&utm_medium=readme). The tests run each one against the demo server, so they cannot drift from the library.
+
+| File | What it does |
+|---|---|
+| `read_library.cs` | Reads a library: its handshake, its apps, what a console is missing, one verified download |
+| `watch_library.cs` | Follows a server's events (`Events`) until the first one |
+| `pair.cs` | Pairs the device with a server, pinning its key, and keeps the token in a file |
+| `serve_aspnetcore.cs` | Serves a folder of `.nsp` files with `MapLantern` |
+
 ```csharp
 using System.Text;
 using Lantern;

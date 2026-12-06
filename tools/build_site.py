@@ -67,8 +67,8 @@ SDK_REPO = REPO
 SDK_SCHEMA = 1
 SDK_CALLS = ("handshake", "apps", "missing", "download", "pair", "await_pairing", "upload_save", "events", "serve",
              "static_write", "static_read")
-SDK_LANGS = ("cpp", "c", "python", "typescript", "go", "rust", "dart")
-SDK_NAMES = {"cpp": "C++", "c": "C", "python": "Python", "typescript": "TypeScript", "go": "Go", "rust": "Rust", "dart": "Dart"}
+SDK_LANGS = ("cpp", "c", "python", "typescript", "go", "rust", "dart", "dotnet")
+SDK_NAMES = {"cpp": "C++", "c": "C", "python": "Python", "typescript": "TypeScript", "go": "Go", "rust": "Rust", "dart": "Dart", "dotnet": "C#"}
 
 
 def sdk_data() -> dict | None:
@@ -280,8 +280,10 @@ def sdk_calls(catalog: dict, data: dict, root: str, sections: dict) -> str:
 
 #: The examples are gathered by the task they do, from their file names: (task, the start of the name), then the
 #: variant a name carries after it, shown beside the language ("Python (Flask)").
+#: The word a code block shows as its language (a language's id, when it has none better).
+SDK_CODE_CLASS = {"dotnet": "cs"}
 SDK_TASKS = (("read", ("read",)), ("pair", ("pair",)), ("serve", ("serve", "demo")), ("static", ("static",)))
-SDK_VARIANTS = {"flask": "Flask", "fastapi": "FastAPI", "node": "node:http", "server": "server core", "io": "dart:io", "shelf": "shelf"}
+SDK_VARIANTS = {"flask": "Flask", "fastapi": "FastAPI", "node": "node:http", "server": "server core", "io": "dart:io", "shelf": "shelf", "aspnetcore": "ASP.NET Core"}
 
 
 def sdk_task(path: str) -> tuple[str | None, str | None]:
@@ -301,6 +303,7 @@ SDK_KEYWORDS = {
     "go": "break case chan const continue default defer else false for func go if import interface map nil package range return select struct switch true type var",
     "rust": "as async await break const continue crate else enum false fn for if impl in let loop match mod move mut pub ref return self Self static struct trait true type unsafe use where while",
     "dart": "abstract as async await break case catch class const continue default do else enum extends extension false final finally for if implements import in is late library mixin new null on required return sealed static super switch this throw true try typedef var void while with yield",
+    "dotnet": "abstract as async await base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly record ref return sealed short sizeof static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using var virtual void volatile when while with yield required init get set",
 }
 _DQ = r'"(?:\\.|[^"\\\n])*"'
 _SQ = r"'(?:\\.|[^'\\\n])*'"
@@ -313,6 +316,7 @@ SDK_SYNTAX = {
     "python": (r"#[^\n]*", f"{_TRIPLE}|{_DQ}|{_SQ}"), "typescript": (r"//[^\n]*", f"{_DQ}|{_SQ}|{_TICK}"),
     "go": (r"//[^\n]*", f"{_DQ}|{_TICK}|{_CHAR}"), "rust": (r"//[^\n]*", _DQ),
     "dart": (r"//[^\n]*", f"{_TRIPLE}|{_DQ}|{_SQ}"),
+    "dotnet": (r"//[^\n]*|(?m:^)#:[^\n]*", f"{_TRIPLE}|{_DQ}|{_CHAR}"),
 }
 
 
@@ -354,7 +358,7 @@ def sdk_code(catalog: dict, ident: str, lang: str, source: str) -> str:
     """An example's source, coloured; a long one is cut with a toggle (a checkbox, so that it works without script)."""
     total = source.count("\n") + 1
     source, lines = sdk_excerpt(source)
-    pre = f'<pre tabindex="0"><code class="language-{html.escape(lang, quote=True)}">{sdk_highlight(source, lang)}</code></pre>'
+    pre = f'<pre tabindex="0"><code class="language-{SDK_CODE_CLASS.get(lang, html.escape(lang, quote=True))}">{sdk_highlight(source, lang)}</code></pre>'
     cut = f'<p class="note">{catalog["sdk_excerpt"].replace("{shown}", str(lines)).replace("{n}", str(total))}</p>' if lines < total else ""
     if lines <= SDK_FOLD:
         return pre + cut
@@ -438,7 +442,7 @@ def sdk_hero_code(catalog: dict, data: dict | None) -> str:
         path = html.escape(str(example.get("path", "")), quote=True)
         inputs += (f'<input type="radio" name="hero-code" id="{ident}" data-lang="{lang}"{" checked" if n == 0 else ""}>'
                    f'<label for="{ident}">{SDK_NAMES[lang]}</label>')
-        panels += (f'<div class="panel"><pre tabindex="0"><code class="language-{lang}">'
+        panels += (f'<div class="panel"><pre tabindex="0"><code class="language-{SDK_CODE_CLASS.get(lang, lang)}">'
                    f'{sdk_highlight(sdk_hero_excerpt(str(example.get("source", "")), lang), lang)}</code></pre>'
                    f'<p class="note"><a href="{SDK_REPO}/blob/main/{path}">{path}</a></p></div>')
     return f'<div class="hero-code"><div class="tabs">{inputs}<div class="panels">{panels}</div></div></div>'
