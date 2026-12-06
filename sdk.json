@@ -452,7 +452,7 @@
           "server": "no"
         },
         "dotnet": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -489,7 +489,7 @@
           "server": "no"
         },
         "dotnet": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }

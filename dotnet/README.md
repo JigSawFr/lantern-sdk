@@ -3,7 +3,7 @@
 [Lantern](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme) on .NET: the documents of the protocol as typed values, and (being built, a family at a time) a client and a server that mounts on ASP.NET Core.
 
 > [!NOTE]
-> **Documents and the core, not a client yet.** What is there is what every other part builds on: the documents of the protocol as typed classes generated from the specification's JSON Schemas (each keeps the fields it does not know, and writes them back), a validator of those schemas, the limits of SPEC.md § 13 and a JSON reader that keeps to them, canonical JSON (RFC 8785), the digests (`Repr-Digest`), error answers, rating caps and platform profiles, tested against the specification's examples and vectors. The client and the server come next, one slice each; the README's table will say which family C# has once it has one.
+> **The core and the first part of the client, not all of it.** There: the documents of the protocol as typed classes generated from the specification's JSON Schemas (each keeps the fields it does not know, and writes them back), a validator of those schemas, the limits of SPEC.md § 13 and a JSON reader that keeps to them, canonical JSON (RFC 8785), the digests (`Repr-Digest`), error answers, rating caps and platform profiles; the device keys and signed requests (Ed25519, RFC 9421, with the strict equation of SPEC.md § 8.4); and a client that finds a server on the LAN, reads its handshake, pairs with it, keeps its token and signs what it sends, over a transport that pins the server's key. The rest of the client (the library, titles, homebrew, saves, cheats, requests, administration, events, peers, sync) and the server on ASP.NET Core come next, one slice each; the README's table says which family C# has.
 
 ```sh
 dotnet add package Lantern.Protocol
@@ -11,7 +11,7 @@ dotnet add package Lantern.Protocol
 
 Not published yet: a release is one version for every language, made once all of them are complete ([RELEASING.md](../RELEASING.md)).
 
-.NET 10 or later (the LTS). No dependency beyond the base class library.
+.NET 10 or later (the LTS). One dependency, `BouncyCastle.Cryptography` (MIT), for Ed25519, which the base class library does not have ([notices](THIRD_PARTY_NOTICES.md)).
 
 ## What is there
 
@@ -30,6 +30,26 @@ Not published yet: a release is one version for every language, made once all of
 | `Lantern.Canonical` | The canonical JSON of a value (`Serialize`), and a number as ECMAScript writes it (`Number`) |
 | `Lantern.Digests` | SHA-256 (`Sha256Hex`, `Sha256` for a stream), and the `Repr-Digest` / `Content-Digest` field (`FormatDigest`, `ParseDigest`, `DigestSha256`) |
 | `Lantern.Text` | What a client shows of a server's text: `Clip` to a number of UTF-8 bytes, `Printable` without control characters |
+| `Lantern.LanternClient` | A client of one server: `HandshakeAsync`, `OffersAsync`, `SetToken(token, key)`, `PairAsync`, `PollPairingAsync` and `WaitForPairingAsync`. It does no input or output of its own (bytes go through the `ITransport` it is given; the clock and the random bytes are `ClientOptions`), refuses plain HTTP to anything but a loopback address, sends the token and the signature to the server's own origin alone, signs again once with the server's `Date` after `signature_expired` (SPEC.md § 5.4), and notes the deprecations a server announces (`Deprecations`) |
+| `Lantern.HttpTransport` | The `ITransport` over `HttpClient`: no redirect, no content coding, the key of the connection reported with each answer (`Spki`). A key pinned by its SHA-256 (`pin`) replaces the chain, so a changed key fails (`PinMismatchException`) whatever certificate carries it; `verify: false` takes any key and lets the client pin the one it saw at pairing (SPEC.md § 5.3) |
+| `Lantern.Pairing`, `Pairings` | A pairing under way (SPEC.md § 5.2): the code, the address to open, the QR text and the short fingerprint of the server's key to show next to them; `Pairings.CheckCode` makes the checks a client makes before it shows anything, `ParseInvitationLink` reads an invitation's link (SPEC.md § 5.5) |
+| `Lantern.ServerRecord`, `IServerStore` | What a client keeps of a server it paired with: its `uid`, the key it pinned, the token and the device key. `MemoryServerStore`, and `FileServerStore`, a JSON file only its owner reads, which keeps the keys it does not know and never writes over a file of a newer `schema` |
+| `Lantern.SigningKey`, `Signatures` | A device's Ed25519 key (`Generate`, `FromSeed`, `Sign`, `SignRequest`), the signature base, `Ed25519Verify` (a key or an R of small order, or an S of L or more, never verifies), and what a server checks (`VerifyRequest`, `NonceCache`, `ParseAcceptSignature`) |
+| `Lantern.Spki` | A server's key (SPEC.md § 5.3): the SHA-256 of a certificate's `SubjectPublicKeyInfo`, whole and short, read with a small DER reader of its own |
+| `Lantern.ServerDiscovery` | Finding servers on the LAN (SPEC.md § 4.1): the datagram (`DiscoverAsync`), a reply (`ReadReply`), a DNS-SD record (`FromTxt`, the program's own mDNS library browses `_lantern._tcp`), `DirectedBroadcast`. A hint only: trust comes from TLS and pairing |
+
+```csharp
+using Lantern;
+
+using var transport = new HttpTransport(verify: false);   // a LAN server's own certificate: pinned at pairing
+var client = new LanternClient("https://192.168.1.20:8443/", transport, new ClientOptions { Platform = "switch" });
+
+var pairing = await client.PairAsync("Lea's Switch", ["library", "saves"]);
+Console.WriteLine($"{pairing.Code}  {pairing.Verify}  {pairing.Fingerprint}");   // the user compares the fingerprint
+
+ServerRecord record = await client.WaitForPairingAsync(pairing, new FileServerStore("servers.json"));
+Console.WriteLine($"{record.Name}: paired, key pinned {record.Spki}");
+```
 
 ```csharp
 using System.Text;

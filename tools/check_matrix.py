@@ -54,7 +54,7 @@ CPP_CONFORMANCE = {
     "deltas": "features.deltas",
 }
 #: The calls that read each family in the Rust client (`fn name`, under rust/src), the Go client (`func … Name`, under
-#: go/) and the Dart client (`Future<…> name`, under dart/lib), which the libraries' tests must call. A family with no
+#: go/), the Dart client (`Future<…> name`, under dart/lib) and the C# client (`public … Name(`, under dotnet/src), which the libraries' tests must call. A family with no
 #: entry is not read.
 CLIENTS: dict[str, dict[str, list[str]]] = {
     "Rust": {
@@ -107,12 +107,18 @@ CLIENTS: dict[str, dict[str, list[str]]] = {
         "signatures": ["signRequest"],
         "admin": ["adminUsers", "adminDevices", "adminInvitations", "adminRequests"],
     },
+    # The C# client grows by slice (plans/lantern/sdk-dotnet.md of the workbench): a family appears with its calls.
+    "C#": {
+        "pairing": ["PairAsync", "PollPairingAsync"],
+        "signatures": ["SignRequest"],
+    },
 }
 #: Where each client's calls are defined, how a definition reads, and where its tests are.
 CLIENT_SOURCES = {
     "Rust": ("rust/src", "*.rs", r"\bfn {name}\b", "rust/tests", "*.rs", r"\b{name}\("),
     "Go": ("go", "*.go", r"^func (?:\([^)]*\) )?{name}\b", "go", "*_test.go", r"\b{name}\("),
     "Dart": ("dart/lib", "*.dart", r"\bFuture<.*>\s+{name}\b", "dart/test", "*_test.dart", r"\b{name}\("),
+    "C#": ("dotnet/src", "*.cs", r"^\s*public .*\b{name}\(", "dotnet/tests", "*.cs", r"\b{name}\("),
 }
 CELL = re.compile(r"^(✓|–) / (✓|–|◐)$")
 
@@ -243,7 +249,7 @@ def main() -> None:
                 problems.append(f"{name} / {library}: a server marked '{server}' needs a conformance run in CI, and this check knows none for it")
     if problems:
         sys.exit("README.md's table of families:\n  " + "\n  ".join(problems))
-    print(f"the table of {len(rows)} families agrees with the servers of Python, TypeScript, Go, Rust, C++ and C, and the clients of Rust, Go and Dart")
+    print(f"the table of {len(rows)} families agrees with the servers of Python, TypeScript, Go, Rust, C++ and C, and the clients of Rust, Go, Dart and C#")
 
 
 if __name__ == "__main__":
