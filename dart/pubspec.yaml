@@ -17,6 +17,7 @@ dependencies:
   # XChaCha20-Poly1305 follow (D2)
   cryptography: ^2.9.0
   unorm_dart: ^0.3.4
+  web: ^1.1.0
 
 dev_dependencies:
   lints: ^6.0.0

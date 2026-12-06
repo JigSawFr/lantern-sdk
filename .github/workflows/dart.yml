@@ -52,10 +52,16 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
       - name: dart analyze
         run: dart analyze --fatal-infos
-      - name: The core and the client compile for the web, and run there
+      - name: The core, the client and the fetch transport compile for the web, and run there
+        # The runner, not `node web_smoke.js`: Node has no `self`, so the
+        # compiled program stops at its first `await` and exits 0 having
+        # checked nothing. The runner serves a real HTTP server to the
+        # transport, and fails unless the smoke reaches its end.
         run: |
           dart compile js --output "$RUNNER_TEMP/web_smoke.js" tools/web_smoke.dart
-          node "$RUNNER_TEMP/web_smoke.js"
+          node tools/web_smoke_run.cjs "$RUNNER_TEMP/web_smoke.js"
+      - name: The fetch transport's tests, under Node
+        run: dart test -p node test/web_transport_test.dart
 
   test:
     name: tests (Dart ${{ matrix.dart }})
