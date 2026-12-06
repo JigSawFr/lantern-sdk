@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Lantern.Protocol/Lantern.Protocol.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Lantern.Protocol.Tests/Lantern.Protocol.Tests.csproj" />
+  </Folder>
+</Solution>

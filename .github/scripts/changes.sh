@@ -14,7 +14,7 @@ set -euo pipefail
 
 event=$1
 before=${2:-}
-parts=(cpp c python typescript go rust dart release workflows)
+parts=(cpp c python typescript go rust dart dotnet release workflows)
 
 all() {
   for part in "${parts[@]}"; do echo "$part=true"; done
@@ -55,6 +55,7 @@ declare -A pattern=(
   [go]="^go/|^python/tools/hostile_server\.py$|^\.github/workflows/go\.yml$|$shared"
   [rust]="^rust/|^python/tools/hostile_server\.py$|^python/tools/generate\.py$|^\.github/workflows/rust\.yml$|$shared"
   [dart]="^dart/|^python/tools/generate\.py$|^\.github/workflows/dart\.yml$|$shared"
+  [dotnet]="^dotnet/|^\.github/workflows/dotnet\.yml$|$shared"
   [release]="^(cpp|c|python|typescript|go|rust|dart|tools)/|^(release-please-config|\.release-please-manifest)\.json$|^\.github/workflows/release[^/]*\.yml$"
   [workflows]='^\.github/'
 )

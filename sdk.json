@@ -109,6 +109,18 @@
       "adapters": [],
       "requires": "Dart 3.10.0+ (Flutter included)",
       "readme": "dart/README.md"
+    },
+    {
+      "id": "dotnet",
+      "name": "C#",
+      "folder": "dotnet",
+      "status": "building",
+      "role": "both",
+      "package": "Lantern.Protocol",
+      "install": null,
+      "adapters": [],
+      "requires": ".NET 10+",
+      "readme": "dotnet/README.md"
     }
   ],
   "families": [
@@ -140,6 +152,10 @@
           "server": "yes"
         },
         "dart": {
+          "client": "no",
+          "server": "no"
+        },
+        "dotnet": {
           "client": "no",
           "server": "no"
         }
@@ -175,6 +191,10 @@
         "dart": {
           "client": "no",
           "server": "no"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -206,6 +226,10 @@
           "server": "yes"
         },
         "dart": {
+          "client": "no",
+          "server": "no"
+        },
+        "dotnet": {
           "client": "no",
           "server": "no"
         }
@@ -241,6 +265,10 @@
         "dart": {
           "client": "no",
           "server": "no"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -272,6 +300,10 @@
           "server": "yes"
         },
         "dart": {
+          "client": "no",
+          "server": "no"
+        },
+        "dotnet": {
           "client": "no",
           "server": "no"
         }
@@ -307,6 +339,10 @@
         "dart": {
           "client": "no",
           "server": "no"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -338,6 +374,10 @@
           "server": "yes"
         },
         "dart": {
+          "client": "no",
+          "server": "no"
+        },
+        "dotnet": {
           "client": "no",
           "server": "no"
         }
@@ -373,6 +413,10 @@
         "dart": {
           "client": "no",
           "server": "no"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -404,6 +448,10 @@
           "server": "yes"
         },
         "dart": {
+          "client": "no",
+          "server": "no"
+        },
+        "dotnet": {
           "client": "no",
           "server": "no"
         }
@@ -439,6 +487,10 @@
         "dart": {
           "client": "no",
           "server": "no"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -470,6 +522,10 @@
           "server": "yes"
         },
         "dart": {
+          "client": "no",
+          "server": "no"
+        },
+        "dotnet": {
           "client": "no",
           "server": "no"
         }
@@ -505,6 +561,10 @@
         "dart": {
           "client": "no",
           "server": "no"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -536,6 +596,10 @@
           "server": "yes"
         },
         "dart": {
+          "client": "no",
+          "server": "no"
+        },
+        "dotnet": {
           "client": "no",
           "server": "no"
         }
@@ -571,6 +635,10 @@
         "dart": {
           "client": "no",
           "server": "no"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -604,6 +672,10 @@
         "dart": {
           "client": "no",
           "server": "no"
+        },
+        "dotnet": {
+          "client": "no",
+          "server": "no"
         }
       }
     },
@@ -635,6 +707,10 @@
           "server": "yes"
         },
         "dart": {
+          "client": "no",
+          "server": "no"
+        },
+        "dotnet": {
           "client": "no",
           "server": "no"
         }
