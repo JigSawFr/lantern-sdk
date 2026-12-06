@@ -7,7 +7,7 @@
 import 'package:lantern_protocol/lantern_protocol.dart';
 import 'package:lantern_protocol/profiles.dart' as profiles;
 
-void main() {
+Future<void> main() async {
   final canonical = canonicalJson(<String, Object?>{
     'b': 1e21,
     'a': <Object?>[1.0, 0.1, 1e-7, -0.0],
@@ -25,5 +25,31 @@ void main() {
   }
   if (profiles.switchIds('0100ABCD00010800').$1 != '0100ABCD00010000') {
     throw StateError('switchIds');
+  }
+  // Ed25519 is the pure-Dart one: the same key, signature and refusal here
+  final key = await SigningKey.fromSeed(
+    fromHex(
+      '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60',
+    )!,
+  );
+  if (key.publicKeyBase64 != '11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=') {
+    throw StateError('public key');
+  }
+  final signature = await key.sign(const [76, 97, 110, 116, 101, 114, 110]);
+  if (!await ed25519Verify(key.publicKey, const [
+    76,
+    97,
+    110,
+    116,
+    101,
+    114,
+    110,
+  ], signature)) {
+    throw StateError('ed25519Verify');
+  }
+  if (await ed25519Verify(List<int>.filled(32, 0), const [
+    1,
+  ], List<int>.filled(64, 0))) {
+    throw StateError('small order');
   }
 }
