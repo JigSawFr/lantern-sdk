@@ -1290,7 +1290,7 @@ TEST_CASE("server: nothing is compressed that should not be, or when the client 
 TEST_CASE("server: a document served again is the same bytes from the compressed ones kept (§ 2.1)")
 {
     Fixture f;
-    const std::string target = "/api/lantern/v1/apps?page_size=50";
+    const std::string target    = "/api/lantern/v1/apps?page_size=50";
     const ServerResponse first  = get(f, target, { { "Accept-Encoding", "gzip" } });
     const ServerResponse second = get(f, target, { { "Accept-Encoding", "gzip" } });
     REQUIRE(first.status == 200);

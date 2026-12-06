@@ -15,7 +15,7 @@ namespace lantern
 
 class CompressionCache final
 {
-public:
+  public:
     // The most entries kept, the most bytes kept (all together), and the largest entry kept: a larger one
     // would push the others out for one request's gain.
     static constexpr std::size_t max_entries = 64;
@@ -66,7 +66,7 @@ public:
         return entries_.size();
     }
 
-private:
+  private:
     struct Entry
     {
         Digest digest;

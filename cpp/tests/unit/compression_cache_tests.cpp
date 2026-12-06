@@ -64,7 +64,7 @@ TEST_CASE("the oldest entries go out first, by count and by bytes")
 TEST_CASE("an entry above the limit is not kept")
 {
     CompressionCache cache(Allocator {});
-    cache.store(digest_of(1), ContentCoding::gzip,
-        String(CompressionCache::max_entry + 1, 'a', Allocator {}));
+    cache.store(
+        digest_of(1), ContentCoding::gzip, String(CompressionCache::max_entry + 1, 'a', Allocator {}));
     CHECK(cache.size() == 0);
 }
