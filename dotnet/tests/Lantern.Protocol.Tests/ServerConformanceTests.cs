@@ -60,7 +60,7 @@ public sealed partial class ServerConformanceTests
         var output = process.StandardOutput.ReadToEndAsync();
         var errors = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
-        var text = await output;
+        var text = (await output).Replace("\r\n", "\n", StringComparison.Ordinal);   // Python writes CRLF on Windows
         Assert.True(process.ExitCode == 0, text + await errors);
         return text;
     }
