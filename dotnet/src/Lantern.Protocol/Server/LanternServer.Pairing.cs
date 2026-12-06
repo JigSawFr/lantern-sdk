@@ -24,7 +24,16 @@ public sealed record PendingPairing(
     IReadOnlyList<string> Scopes,
     string? KeyFingerprint,
     long Created,
-    long Expires);
+    long Expires)
+{
+    // The code is what a person approves a device by: it is kept out of logs and debugger output.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"Id = {Id}, Code = ***, Device = {Device}, KeyFingerprint = {KeyFingerprint}, Created = {Created}, Expires = {Expires}");
+        return true;
+    }
+}
 
 /// <summary>
 /// Pairing, the server's side (SPEC.md § 5.2, § 5.3, § 5.4): a code a device shows, a poll address that gives its
@@ -271,7 +280,7 @@ public sealed partial class LanternServer
     {
         var gate = PairingGate();
         Query(request);
-        var raw = DocumentOf(request);
+        var raw = DocumentOf(request, AnonymousBodyLimit);
         var device = raw.TryGetProperty("device", out var named) && named.ValueKind == JsonValueKind.String
             ? named.GetString()!.Trim()
             : string.Empty;

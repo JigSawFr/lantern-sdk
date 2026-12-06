@@ -22,6 +22,9 @@ public static class Limits
     /// <summary>A JSON document's nesting.</summary>
     public const int MaxDepth = 16;
 
+    /// <summary>The most an encrypted backup may weigh for a client that holds it in memory (the default of a caller's own limit).</summary>
+    public const long MaxEncryptedSave = 512L << 20;
+
     /// <summary>A string field, in UTF-8 bytes.</summary>
     public const int MaxString = 4096;
 

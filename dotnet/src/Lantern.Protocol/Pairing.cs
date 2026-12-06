@@ -70,6 +70,13 @@ public sealed record PairOptions
 
     /// <summary>An invitation's code (SPEC.md § 5.5).</summary>
     public string? Invitation { get; init; }
+
+    // The invitation's code is a secret: it is kept out of logs and debugger output.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"Bearer = {Bearer}, Invitation = {(Invitation is null ? "null" : "***")}");
+        return true;
+    }
 }
 
 public sealed partial class LanternClient
@@ -389,4 +396,12 @@ public static class Pairings
 /// <param name="Url">The server's origin.</param>
 /// <param name="Code">The invitation's code, upper case.</param>
 /// <param name="Spki">The fingerprint of the server's key (SHA-256, hex), or <c>null</c> when the link names none.</param>
-public sealed record InvitationLink(string Url, string Code, string? Spki);
+public sealed record InvitationLink(string Url, string Code, string? Spki)
+{
+    // The code redeems the invitation: it is kept out of logs and debugger output.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"Url = {Url}, Code = ***, Spki = {Spki}");
+        return true;
+    }
+}

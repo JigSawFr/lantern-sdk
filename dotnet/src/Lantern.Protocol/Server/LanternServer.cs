@@ -313,6 +313,20 @@ public sealed partial class LanternServer
     /// <summary>The most a request body may be: a longer one is a 413. Save backups sent in one request may make it longer than <see cref="BodyLimit"/>.</summary>
     public int RequestBodyLimit => _bodyMax;
 
+    /// <summary>The most an unidentified request body may be: a pairing form is the only body a request without credentials can use.</summary>
+    public const int AnonymousBodyLimit = 64 << 10;
+
+    /// <summary>
+    /// The most of a request body to read before it is known who sends it: <see cref="RequestBodyLimit"/>, or
+    /// <see cref="AnonymousBodyLimit"/> when the server pairs devices and the request carries no <c>Authorization</c>.
+    /// </summary>
+    /// <param name="headers">The headers of the request.</param>
+    public int BodyLimitBeforeAuth(Headers headers)
+    {
+        ArgumentNullException.ThrowIfNull(headers);
+        return _gate is null || !string.IsNullOrWhiteSpace(headers["Authorization"]) ? _bodyMax : Math.Min(_bodyMax, AnonymousBodyLimit);
+    }
+
     /// <summary>Whether <paramref name="path"/> is one of the server's: the handshake, or below its base.</summary>
     public bool Owns(string path) => path == WellKnown || CorsRoute(path) || (_gate is not null && _gate.Auth.PairPath == path);
 
