@@ -9,7 +9,7 @@
 dotnet add package Lantern.Protocol
 ```
 
-Not published yet: a release is one version for every language, made once all of them are complete ([RELEASING.md](../RELEASING.md)).
+Published with each release of the SDK, one version for every language ([RELEASING.md](../RELEASING.md)); the same two packages, `Lantern.Protocol` and `Lantern.Server.AspNetCore`, are attached to the release on GitHub, attested, with their SBOMs.
 
 .NET 10 or later (the LTS). One dependency, `BouncyCastle.Cryptography` (MIT), for Ed25519 and XChaCha20-Poly1305, which the base class library does not have ([notices](THIRD_PARTY_NOTICES.md)).
 

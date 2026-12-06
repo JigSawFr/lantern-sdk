@@ -35,6 +35,8 @@
         { "type": "json", "path": "typescript/package.json", "jsonpath": "$.version" },
         { "type": "generic", "path": "typescript/src/client/client.ts" },
         { "type": "toml", "path": "rust/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "generic", "path": "dotnet/Directory.Build.props" },
+        { "type": "generic", "path": "dotnet/src/Lantern.Protocol/Release.cs" },
         { "type": "generic", "path": "dart/pubspec.yaml" },
         { "type": "generic", "path": "dart/CHANGELOG.md" },
         { "type": "toml", "path": "rust/Cargo.lock", "jsonpath": "$.package[?(@.name=='lantern-protocol')].version" }

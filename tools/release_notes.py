@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 REPO = "https://github.com/JigSawFr/lantern-sdk"
 
 # Scope -> language; any other scope (sdk, spec, repo, release…) is everyone's
-LANGUAGES = {"cpp": "C++", "c": "C", "python": "Python", "typescript": "TypeScript", "dart": "Dart"}
-ORDER = ["C++", "C", "Python", "TypeScript", "Dart", "Every language"]
+LANGUAGES = {"cpp": "C++", "c": "C", "python": "Python", "typescript": "TypeScript", "dart": "Dart", "dotnet": "C#"}
+ORDER = ["C++", "C", "Python", "TypeScript", "Dart", "C#", "Every language"]
 
 
 def draft(path: str, pattern: str) -> str:
@@ -43,6 +43,7 @@ def drafts() -> dict[str, str]:
         "Python": draft("python/src/lantern/_version.py", r'SPEC_DRAFT = "([^"]+)"'),
         "TypeScript": draft("typescript/README.md", r"\*\*draft (\d+\.\d+)\*\*"),
         "Dart": draft("dart/README.md", r"\bDraft (\d+\.\d+)\b"),
+        "C#": draft("dotnet/src/Lantern.Protocol/Release.cs", r'SpecDraft = "([^"]+)"'),
     }
 
 
@@ -109,6 +110,11 @@ def notes(version: str, sums_path: Path | None) -> str:
         f"| Dart | [`lantern_protocol`](https://pub.dev/packages/lantern_protocol/versions/{version}) | "
         f"draft {draft_of['Dart']} | `dart pub add lantern_protocol:{version}`; the package's files: "
         f"[`lantern-dart-{version}.tar.gz`]({download}/lantern-dart-{version}.tar.gz) |",
+        f"| C# | [`Lantern.Protocol`](https://www.nuget.org/packages/Lantern.Protocol/{version}) and "
+        f"[`Lantern.Server.AspNetCore`](https://www.nuget.org/packages/Lantern.Server.AspNetCore/{version}) | "
+        f"draft {draft_of['C#']} | `dotnet add package Lantern.Protocol --version {version}`; the packages: "
+        f"[`Lantern.Protocol.{version}.nupkg`]({download}/Lantern.Protocol.{version}.nupkg), "
+        f"[`Lantern.Server.AspNetCore.{version}.nupkg`]({download}/Lantern.Server.AspNetCore.{version}.nupkg) |",
         "",
     ]
     entries = changelog(version)
@@ -154,8 +160,8 @@ def notes(version: str, sums_path: Path | None) -> str:
         "```",
         "",
         "PyPI keeps the Python package's own attestations (PEP 740), npm the TypeScript package's provenance "
-        f"(`npm audit signatures`); pub.dev has no attestation of its own, the Dart archive here is the one attested. "
-        f"The Python package, the npm tarball, the Dart archive and the source archive can be rebuilt "
+        f"(`npm audit signatures`); pub.dev and nuget.org keep no attestation of their own, the Dart archive and the NuGet packages here are the ones attested. "
+        f"The Python package, the npm tarball, the Dart archive, the NuGet packages and the source archive can be rebuilt "
         f"byte for byte: `tools/reproduce.sh release {tag}`. "
         f"[SECURITY.md]({REPO}/blob/{tag}/SECURITY.md#verifying-a-release) says more.",
     ]

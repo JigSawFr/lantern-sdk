@@ -9,7 +9,7 @@ by this repository's workflows: nobody builds or uploads anything by hand.
 
 The SDK has one [semantic version](https://semver.org/), the same for the
 C++ library, the C API, the Python package, the npm package, the Dart
-package and the Go
+package, the C# NuGet packages and the Go
 module (`go/version.go`; a Go module in a folder is published by a tag named
 after it, `go/vX.Y.Z`, which the release will push once the module is
 released: see `go/README.md`). It is the
@@ -30,6 +30,7 @@ Where it is written, all by release-please (`release-please-config.json`,
 | Python | `python/src/lantern/_version.py`, `__version__`, which hatchling reads for the package's version |
 | TypeScript | `typescript/package.json`, and `VERSION` in `typescript/src/client/client.ts` (the User-Agent) |
 | Dart | `dart/pubspec.yaml`, `version`, which pub.dev publishes |
+| C# | `dotnet/Directory.Build.props`, `Version`, which gives both NuGet packages theirs, and `Release.Version` in `dotnet/src/Lantern.Protocol/Release.cs` (the User-Agent); a test checks that they agree |
 
 Each of these lines carries an `x-release-please-version` marker (or sits
 between `x-release-please-start-version` and `x-release-please-end`): a
@@ -70,6 +71,12 @@ version: they follow the C API's own policy (`c/README.md`).
      pub resolved for the library, dev dependencies left out; it says what
      the release was built against, the day it was built, so it is not
      rebuilt later);
+   - `dotnet`: the two NuGet packages, `Lantern.Protocol` and
+     `Lantern.Server.AspNetCore`, as they will be published (restored from
+     the lock files, `dotnet pack`, then packed again so that every entry
+     carries the commit's time: `tools/repack_nupkg.py`), and an SBOM of each
+     (`tools/sbom.py dotnet`, from the lock file: the packages NuGet
+     restores and their SHA-512);
    - `native`: the source archive (`git archive`), and the C++ library and
      the C API built and installed for Linux x86_64 with GCC 15 (static
      and shared libraries, headers, CMake packages; without the TLS
@@ -87,7 +94,11 @@ version: they follow the C API's own policy (`c/README.md`).
    - `pub`: the Dart package published to pub.dev by trusted publishing
      (OIDC), in the `pub` environment: built again from the tag, and
      compared file by file with the archive that was attested (pub.dev
-     takes the files, not an archive, and keeps no attestation).
+     takes the files, not an archive, and keeps no attestation);
+   - `nuget`: the two packages published to nuget.org by trusted
+     publishing (OIDC), in the `nuget` environment, as they were attested
+     (nuget.org keeps no attestation, and the packages are not signed with
+     a certificate of ours: nuget.org signs what it hosts).
 
 Every file is built from the tag's commit, with every timestamp at that
 commit's time (`SOURCE_DATE_EPOCH`): see [Reproducing](#reproducing).
@@ -116,13 +127,13 @@ has the footer `Release-As: X.Y.Z`.
 A failed run: re-run the failed jobs from the Actions tab. Or start
 `release.yml` by hand (*Run workflow*, from the tag: *Use workflow from ›
 Tags › vX.Y.Z*, and the same tag below): the files are built,
-attested and attached again; with **publish**, PyPI and npm too (they
-refuse a version they already have, so only the missing one goes out).
+attested and attached again; with **publish**, PyPI, npm, pub.dev and NuGet too (they
+refuse a version they already have, or skip it, so only the missing one goes out).
 
 ## Reproducing
 
 ```sh
-tools/reproduce.sh twice python npm dart source   # built twice here, compared
+tools/reproduce.sh twice python npm dart dotnet source   # built twice here, compared
 tools/reproduce.sh release v0.5.0            # built at the tag, compared with the release's SHA256SUMS
 ```
 
@@ -130,7 +141,7 @@ tools/reproduce.sh release v0.5.0            # built at the tag, compared with t
 runs. The Python package needs the tools of
 `tools/release-requirements.txt` (`pip install --require-hashes -r
 tools/release-requirements.txt` in a virtual environment, then
-`PYTHON=that/bin/python`); the Dart archive needs the Dart that `dart.yml` pins; the npm tarball needs Node and npm, and the
+`PYTHON=that/bin/python`); the Dart archive needs the Dart that `dart.yml` pins; the NuGet packages need the .NET SDK of `dotnet/global.json` (`build-info-dotnet.txt` says which); the npm tarball needs Node and npm, and the
 release's `build-info-npm.txt` says which. The native archives come out
 the same with the same compiler (GCC 15 on GitHub's ubuntu-26.04 image,
 `build-info-cpp.txt`). `release-check.yml` checks every part on each pull
@@ -155,7 +166,7 @@ What the maintainer does once, before the first release, in this order.
    nothing. A ruleset that protects `v*` tags lists the app as a bypass.
    Releases are not made immutable (*Settings › General*): the files are
    attached after release-please has published the release.
-2. **The environments**, in *Settings › Environments*: `pypi`, `npm` and `pub`,
+2. **The environments**, in *Settings › Environments*: `pypi`, `npm`, `pub` and `nuget`,
    each limited to the tags `v*` (*Deployment branches and tags*), with
    the maintainer as required reviewer if each publication should wait for
    an approval.
@@ -189,3 +200,15 @@ What the maintainer does once, before the first release, in this order.
    (`dart pub token remove`, and revoke the access at
    <https://myaccount.google.com/permissions>) and delete the
    `PUB_CREDENTIALS` secret: the next releases publish by OIDC alone.
+8. **NuGet.** nuget.org trusts a workflow by a policy of the account, which
+   a package that does not exist yet can use: no token, not even for the
+   first version. On <https://www.nuget.org/> (signed in as the
+   maintainer): *Trusted Publishing*, a new policy for GitHub: repository
+   owner `JigSawFr`, repository `lantern-sdk`, workflow file `release.yml`,
+   environment `nuget`. Then the repository's *Settings › Secrets and
+   variables › Actions › Variables*: `NUGET_USER`, the profile name on
+   nuget.org (not an e-mail address). The package identifiers
+   `Lantern.Protocol` and `Lantern.Server.AspNetCore` are free to take:
+   the first publication reserves them; a prefix reservation `Lantern.`
+   (nuget.org, *Account › Reserved prefixes*) keeps others from publishing
+   under that name.

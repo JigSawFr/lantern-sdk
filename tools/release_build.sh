@@ -12,6 +12,9 @@
 #   dart    the Dart package's files as pub.dev will have them (lantern-dart-VERSION.tar.gz,
 #           what `dart pub publish` uploads, without `publish_to: none`), and its
 #           SBOM (needs a Dart on the PATH: the release's is the one dart.yml pins)
+#   dotnet  the two NuGet packages of the C# library (Lantern.Protocol.VERSION.nupkg,
+#           Lantern.Server.AspNetCore.VERSION.nupkg), as they will be published,
+#           and their SBOMs (needs the .NET SDK dotnet/global.json asks for)
 #   source  lantern-sdk-VERSION.tar.gz, git archive of the commit
 #   cpp     the C++ library installed for this machine (static library,
 #           headers, CMake package Lantern), and its SBOM
@@ -36,12 +39,12 @@ parts=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) OUT=$2; shift 2 ;;
-    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
-    python|npm|dart|source|cpp|c) parts+=("$1"); shift ;;
+    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    python|npm|dart|dotnet|source|cpp|c) parts+=("$1"); shift ;;
     *) echo "release_build.sh: unknown part $1" >&2; exit 2 ;;
   esac
 done
-[ ${#parts[@]} -gt 0 ] || { echo "release_build.sh: which part? (python npm dart source cpp c)" >&2; exit 2; }
+[ ${#parts[@]} -gt 0 ] || { echo "release_build.sh: which part? (python npm dart dotnet source cpp c)" >&2; exit 2; }
 
 REF=${LANTERN_REF:-HEAD}
 COMMIT=$(git -C "$ROOT" rev-parse --verify "$REF^{commit}")
@@ -161,6 +164,31 @@ for part in "${parts[@]}"; do
       cp "$WORK/lantern-dart-$VERSION.tar.gz" "$WORK/lantern-dart-$VERSION.cdx.json" "$OUT/"
       info "dart --version"
       ls "$OUT"/lantern-dart-"$VERSION"*
+      ;;
+    dotnet)
+      (
+        cd "$WORK/src/dotnet"
+        export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+        for package in Lantern.Protocol Lantern.Server.AspNetCore; do
+          dotnet restore "src/$package" --locked-mode > /dev/null
+          # The build folder's path is kept out of the assemblies (the PDB's path
+          # among it: the checkout has no .git for the compiler to map from)
+          dotnet pack "src/$package" --no-restore -c Release -p:ContinuousIntegrationBuild=true \
+            -p:PathMap="$WORK/src=/_" -o "$WORK/nupkg" > /dev/null
+          python3 "$ROOT/tools/sbom.py" dotnet "$package" --version "$VERSION" \
+            -o "$WORK/nupkg/$package.$VERSION.cdx.json"
+        done
+        # The files in the packages are the same from one build to the next;
+        # the time of the build in each entry is not
+        python3 "$ROOT/tools/repack_nupkg.py" "$WORK"/nupkg/*.nupkg
+      )
+      for package in Lantern.Protocol Lantern.Server.AspNetCore; do
+        [ -f "$WORK/nupkg/$package.$VERSION.nupkg" ] \
+          || { echo "release_build.sh: no $package.$VERSION.nupkg: the version in dotnet/Directory.Build.props is not $VERSION" >&2; exit 1; }
+      done
+      cp "$WORK"/nupkg/* "$OUT/"
+      info "dotnet --version"
+      ls "$OUT"/Lantern.*."$VERSION".*
       ;;
     source)
       # The libraries' sources; the specification (the spec submodule) is
