@@ -378,3 +378,10 @@ export interface Streams {
   retry: number;
   maxSeconds: number;
 }
+
+/** `text` without the slashes that end it (a loop: a regular expression on `/+$` is quadratic on a run of slashes). */
+export function trimSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}

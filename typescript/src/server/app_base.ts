@@ -23,6 +23,7 @@ import {
   type Route,
   SCOPE_OF,
   type Streams,
+  trimSlashes,
 } from "./app_common.ts";
 import { checkDeprecated, type Deprecated, markDeprecated } from "./deprecation.ts";
 import { type Audience, EVENT_SCOPES, EventHub, type HubEvent, type LibraryChange, sseEvent } from "./events.ts";
@@ -115,7 +116,7 @@ export abstract class AppBase {
     this.library = library;
     this.uid = checkUid(options.uid);
     this.name = options.name;
-    this.base = base.replace(/\/+$/, "");
+    this.base = trimSlashes(base);
     this.software = options.software;
     this.motd = options.motd;
     this.authenticate = options.authenticate;

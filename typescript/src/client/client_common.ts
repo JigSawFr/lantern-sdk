@@ -245,3 +245,10 @@ export function whatFits(apps: Iterable<App>, free: number): [App[], App[]] {
   for (const app of apps) ((app.installed_size ?? app.size) <= free ? fit : tooBig).push(app);
   return [fit, tooBig];
 }
+
+/** `text` without the slashes that end it (a loop: a regular expression on `/+$` is quadratic on a run of slashes). */
+export function trimSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}

@@ -25,6 +25,7 @@ import {
   type Deprecation,
   ERROR_BODY,
   reject,
+  trimSlashes,
   USER_AGENT,
 } from "./client_common.ts";
 import {
@@ -153,7 +154,7 @@ export abstract class ClientBase {
     if (!base.startsWith("/") || base.startsWith("//") || base.includes("?") || base.includes("#")) {
       throw new DocumentError(`base ${JSON.stringify(base.slice(0, 80))} is not a path on the server's origin`);
     }
-    return base.replace(/\/+$/, "");
+    return trimSlashes(base);
   }
 
   /** Set or clear the token of later calls, and the device key it is bound to. */
