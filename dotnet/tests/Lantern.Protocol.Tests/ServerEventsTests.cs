@@ -226,6 +226,62 @@ public sealed class ServerEventsTests
         Assert.Equal(200, (await rig.AskAsync(token, "GET", Api + "/events")).Reply.Status);
     }
 
+    /// <summary>A response that cannot be written: the status, set first, throws.</summary>
+    private sealed class BrokenResponse : Microsoft.AspNetCore.Http.Features.IHttpResponseFeature
+    {
+        private readonly Microsoft.AspNetCore.Http.Features.HttpResponseFeature _inner = new();
+
+        public int StatusCode
+        {
+            get => _inner.StatusCode;
+            set => throw new InvalidOperationException("The connection is gone.");
+        }
+
+        public string? ReasonPhrase
+        {
+            get => _inner.ReasonPhrase;
+            set => _inner.ReasonPhrase = value;
+        }
+
+        public Microsoft.AspNetCore.Http.IHeaderDictionary Headers
+        {
+            get => _inner.Headers;
+            set => _inner.Headers = value;
+        }
+
+        public Stream Body
+        {
+            get => _inner.Body;
+            set => _inner.Body = value;
+        }
+
+        public bool HasStarted => _inner.HasStarted;
+
+        public void OnStarting(Func<object, Task> callback, object state) => _inner.OnStarting(callback, state);
+
+        public void OnCompleted(Func<object, Task> callback, object state) => _inner.OnCompleted(callback, state);
+    }
+
+    [Fact]
+    public async Task AStreamWhoseResponseCannotBeWrittenGivesItsSlotBack()
+    {
+        var rig = new Rig(new EventOptions { Streams = 1 });
+        var (token, _) = await rig.TokenAsync("mila", ["library"]);
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpResponseFeature>(new BrokenResponse());
+        context.Request.Method = "GET";
+        context.Request.Path = Api + "/events";
+        context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()!.RawTarget = Api + "/events";
+        context.Request.Headers.Host = "127.0.0.1";
+        context.Request.Headers.Authorization = "Bearer " + token;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => LanternEndpoints.HandleAsync(rig.Server, context));
+
+        // The slot is free: the same token opens a stream
+        var (again, _) = await rig.AskAsync(token, "GET", Api + "/events");
+        Assert.Equal(200, again.Status);
+        await ((LiveBody)again.Body).DisposeAsync();
+    }
+
     [Fact]
     public async Task AnIdThatWasNeverGivenIs400AndOneThatIsTooOldIs410()
     {

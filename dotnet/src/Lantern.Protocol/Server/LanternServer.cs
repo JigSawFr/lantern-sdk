@@ -348,7 +348,21 @@ public sealed partial class LanternServer
             reply = ProblemReply(request, Failed(request, error));
         }
 
-        Decorate(request, reply);
+        try
+        {
+            Decorate(request, reply);
+        }
+        catch
+        {
+            // A stream already holds its slot: nobody will read it, so give it back
+            if (reply.Body is LiveBody live)
+            {
+                live.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+
+            throw;
+        }
+
         return reply;
     }
 

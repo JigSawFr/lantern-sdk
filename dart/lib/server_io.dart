@@ -14,6 +14,9 @@ import 'src/transport.dart' show Headers;
 export 'src/server/io_announce.dart'
     show DiscoveryResponder, DnssdAdvertiser, instanceLabel, localAddresses;
 
+/// How long a stream waits for a caller to take what it wrote (SPEC.md § 18.4).
+const Duration _liveStall = Duration(seconds: 30);
+
 /// Serves [server] on [address] and [port] (0 takes a free one). Without a
 /// [context] the connection is plain HTTP, which SPEC.md § 2 allows on a
 /// loopback address only: that is the caller's to keep to, as is the choice of
@@ -106,10 +109,15 @@ Future<void> _handle(
           (chunk) {
             socket.add(chunk);
             subscription.pause();
-            socket.flush().then<void>(
-              (_) => subscription.resume(),
-              onError: (Object _) => end(),
-            );
+            // A caller that stops reading is let go after a while: the socket
+            // would stay open past the stream's lifetime
+            socket
+                .flush()
+                .timeout(_liveStall)
+                .then<void>(
+                  (_) => subscription.resume(),
+                  onError: (Object _) => end(),
+                );
           },
           onDone: end,
           onError: (Object _) => end(),
