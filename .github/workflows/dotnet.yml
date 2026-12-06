@@ -1,4 +1,5 @@
-# The C# library (dotnet/): restore from the lock files, the build with every
+# The C# library (dotnet/): the generated models against the specification's
+# schemas, restore from the lock files, the build with every
 # warning an error, dotnet format, the tests (the specification's vectors
 # among them) on Linux, macOS and Windows, the packages checked for known
 # vulnerabilities, and the NuGet package built (not published: a release is
@@ -35,6 +36,8 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           global-json-file: dotnet/global.json
+      - name: The generated models are those of the pinned specification
+        run: python3 tools/generate.py --check
       - name: Restore from the lock files
         run: dotnet restore --locked-mode
       - name: Build, warnings are errors
