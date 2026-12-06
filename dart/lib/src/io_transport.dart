@@ -149,11 +149,18 @@ final class IoTransport implements Transport {
       }
     });
     String? spki;
-    final certificate = answer.certificate;
-    if (uri.scheme == 'https' && certificate != null) {
+    if (uri.scheme == 'https') {
       try {
-        spki = spkiSha256(Uint8List.fromList(certificate.der));
+        final certificate = answer.certificate;
+        if (certificate != null) {
+          spki = spkiSha256(Uint8List.fromList(certificate.der));
+        }
       } on LanternException {
+        spki = null;
+      } on StateError {
+        // An answer with no body (`202`, `204`) on a connection that is not
+        // kept is closed before the certificate can be read: its key was
+        // checked when the connection opened, and the answer cannot tell it.
         spki = null;
       }
     }
@@ -235,7 +242,8 @@ final class FileSink implements DownloadSink {
     try {
       // Closed by _flush, before anything reads the file or moves it.
       // ignore: close_sinks
-      final out = _out ??= _part.openWrite(mode: FileMode.append)..add(chunk);
+      final out = _out ??= _part.openWrite(mode: FileMode.append);
+      out.add(chunk);
       // on disk before the next chunk: a cut connection resumes from it
       await out.flush();
     } on IOException catch (error) {

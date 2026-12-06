@@ -99,7 +99,13 @@ CLIENTS: dict[str, dict[str, list[str]]] = {
         "titles": ["title", "titles"],
         "changes": ["changes", "titleChanges"],
         "sections": ["sections"],
+        "homebrew": ["homebrewList", "homebrewEntry", "homebrewUpdates"],
+        "saves": ["saves", "saveDownload", "saveUpload"],
+        "cheats": ["cheatSets", "cheatText", "cheatAdd"],
+        "requests": ["requests", "requestTitle"],
+        "pairing": ["pair", "pollPairing"],
         "signatures": ["signRequest"],
+        "admin": ["adminUsers", "adminDevices", "adminInvitations", "adminRequests"],
     },
 }
 #: Where each client's calls are defined, how a definition reads, and where its tests are.

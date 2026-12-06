@@ -95,6 +95,21 @@ final class RefusedBackupException extends LanternException {
   String toString() => 'refused backup: $message';
 }
 
+/// A homebrew a client must not install (SPEC.md § 8.2 to § 8.4, Annex A): a
+/// path that breaks the rules or lies outside every root of the platform, a
+/// manifest that is not the one it names, a package the platform has no place
+/// for. Install nothing of it.
+final class RefusedHomebrewException extends LanternException {
+  @override
+  final String message;
+
+  /// A refused homebrew.
+  const RefusedHomebrewException(this.message);
+
+  @override
+  String toString() => 'refused homebrew: $message';
+}
+
 /// The connection failed, or the server's certificate was refused.
 final class TransportException extends LanternException {
   @override
