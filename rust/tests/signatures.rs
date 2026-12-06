@@ -6,7 +6,7 @@
 use lantern_protocol::bytes::{from_base64, from_hex};
 use lantern_protocol::signatures::{
     DeviceKey, NonceCache, RequestHeaders, Take, VerifyOptions, accept_signature, ed25519_verify,
-    parse_accept_signature, received_uri, target_uri, verify_request,
+    new_nonce, parse_accept_signature, received_uri, target_uri, verify_request,
 };
 use serde_json::Value;
 
@@ -194,25 +194,38 @@ fn target_uris_and_accept_signature() {
 
 #[test]
 fn a_full_nonce_cache_refuses_rather_than_evicts() {
+    let n = fresh_nonces(11); // as a client makes them: random
     let mut cache = NonceCache::new(10.0, 10);
-    assert_eq!(cache.take("k", &nonce("n"), 0.0), Take::Taken);
-    assert_eq!(cache.take("k", &nonce("n"), 0.0), Take::Replayed);
-    assert_eq!(cache.take("other", &nonce("n"), 0.0), Take::Taken);
-    for i in 0..8 {
-        assert_eq!(cache.take("k", &nonce(&format!("n{i}")), 0.0), Take::Taken);
+    assert_eq!(cache.take("k", &n[0], 0.0), Take::Taken);
+    assert_eq!(cache.take("k", &n[0], 0.0), Take::Replayed);
+    assert_eq!(cache.take("other", &n[0], 0.0), Take::Taken);
+    for nonce in &n[1..9] {
+        assert_eq!(cache.take("k", nonce, 0.0), Take::Taken);
     }
     assert_eq!(cache.len(), 10);
-    assert_eq!(cache.take("k", &nonce("late"), 0.0), Take::Full);
+    assert_eq!(cache.take("k", &n[10], 0.0), Take::Full);
     assert_eq!(cache.len(), 10);
     // None went before its time.
-    assert_eq!(cache.take("k", &nonce("n"), 9.0), Take::Replayed);
-    assert_eq!(cache.take("k", &nonce("n7"), 9.0), Take::Replayed);
+    assert_eq!(cache.take("k", &n[0], 9.0), Take::Replayed);
+    assert_eq!(cache.take("k", &n[8], 9.0), Take::Replayed);
     // The window is over: they go, and room is made.
-    assert_eq!(cache.take("k", &nonce("n"), 11.0), Take::Taken);
+    assert_eq!(cache.take("k", &n[0], 11.0), Take::Taken);
     assert_eq!(cache.len(), 1);
 }
 
-/// A nonce made at run time, as a server's clients make theirs.
-fn nonce(name: &str) -> String {
-    format!("{name}-{}", name.len())
+/// `count` nonces made at run time, as a client makes them.
+fn fresh_nonces(count: usize) -> Vec<String> {
+    use std::hash::{BuildHasher, Hasher};
+    let state = std::collections::hash_map::RandomState::new();
+    (0..count)
+        .map(|i| {
+            let mut random = [0u8; 16];
+            for (j, chunk) in random.chunks_mut(8).enumerate() {
+                let mut hasher = state.build_hasher();
+                hasher.write_usize(i * 2 + j);
+                chunk.copy_from_slice(&hasher.finish().to_le_bytes());
+            }
+            new_nonce(random)
+        })
+        .collect()
 }
