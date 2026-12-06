@@ -47,6 +47,9 @@ pub struct SaveLimits {
     pub upload: Duration,
 }
 
+/// The uploads an account may hold open at once.
+pub(super) const UPLOADS_OPEN: usize = 16;
+
 impl Default for SaveLimits {
     fn default() -> Self {
         Self {
@@ -812,7 +815,23 @@ impl Server {
         {
             let _only_one = self.lock_saves();
             self.purge_uploads()
-                .and_then(|()| saves.store.open_upload(session))
+                .map_err(|e| self.saves_failed(request, &e))?;
+            let open = saves
+                .store
+                .uploads()
+                .map_err(|e| self.saves_failed(request, &e))?
+                .iter()
+                .filter(|u| u.user == session.user)
+                .count();
+            if open >= UPLOADS_OPEN {
+                return Err(super::pairing::slow_down(
+                    3600,
+                    &format!("At most {UPLOADS_OPEN} uploads open at once: finish or abandon one."),
+                ));
+            }
+            saves
+                .store
+                .open_upload(session)
                 .map_err(|e| self.saves_failed(request, &e))?;
         }
         let address = format!("{}/v1/uploads/{id}", self.base);

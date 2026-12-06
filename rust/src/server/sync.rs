@@ -379,17 +379,13 @@ impl SyncStore for MemorySync {
         {
             return Err(SyncError::Precondition);
         }
+        // Tombstones count too: a key never seen, even sent as a deletion, takes a slot
+        // until the retention drops it, or deletions of new keys would grow it unbounded.
         let fresh = items
             .iter()
-            .filter(|i| {
-                !i.is_deleted()
-                    && col
-                        .items
-                        .get(&i.key)
-                        .is_none_or(|(have, _)| have.is_deleted())
-            })
+            .filter(|i| !col.items.contains_key(&i.key))
             .count();
-        if col.live() + fresh > self.limit {
+        if col.items.len() + fresh > self.limit {
             return Err(SyncError::TooLarge);
         }
         let mut out = Vec::with_capacity(items.len());

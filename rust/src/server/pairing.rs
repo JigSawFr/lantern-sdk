@@ -279,7 +279,7 @@ impl Server {
     ) -> Result<Option<PendingPairing>, Problem> {
         let gate = self.pairing_gate()?;
         let now = self.now();
-        let from = from.map(unmap);
+        let from = from.map(limiter_key);
         let wanted = typed(code);
         let mut table = gate.pairings.lock();
         table.purge(now);
@@ -497,7 +497,7 @@ impl Server {
                 "This server binds every token to a device key: send one (key: {alg: ed25519, public_key}, SPEC.md § 5.4).",
             ));
         }
-        let from = request.remote.map(unmap);
+        let from = request.remote.map(limiter_key);
         let now = self.now();
         let mut table = gate.pairings.lock();
         table.purge(now);
@@ -940,6 +940,20 @@ Start again on the device.</p>",
             }
             _ => Err(Problem::bad_request("The action is approve or refuse.")),
         }
+    }
+}
+
+/// The address a limit counts: an IPv4-mapped IPv6 address as its IPv4 one, any other IPv6
+/// address as its /64, since a network hands a host a whole /64 and a limit per full
+/// address is one a client walks around.
+pub(super) fn limiter_key(ip: IpAddr) -> IpAddr {
+    match unmap(ip) {
+        IpAddr::V6(v6) => {
+            let mut octets = v6.octets();
+            octets[8..].fill(0);
+            IpAddr::V6(octets.into())
+        }
+        v4 @ IpAddr::V4(_) => v4,
     }
 }
 
