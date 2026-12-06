@@ -286,9 +286,8 @@ def test_the_client_is_the_rightmost_address_no_trusted_proxy_owns() -> None:
 
 
 def test_the_adapters_key_a_client_by_its_forwarded_address() -> None:
-    import flask
+    flask = pytest.importorskip("flask")
 
-    from lantern.server.flask import init_app
     from lantern.server.proxies import TrustedProxies
 
     seen: list[str] = []
@@ -300,6 +299,8 @@ def test_the_adapters_key_a_client_by_its_forwarded_address() -> None:
         return real(request)
 
     app.handle = handle  # type: ignore[method-assign]
+    from lantern.server.flask import init_app
+
     flask_app = flask.Flask("t")
     init_app(flask_app, app, trusted_proxies=["127.0.0.0/8"])
     with flask_app.test_client() as c:
