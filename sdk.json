@@ -921,14 +921,15 @@
         "python": "export",
         "typescript": "writeStatic",
         "dart": "exportStatic",
-        "dotnet": null
+        "dotnet": "ExportStaticAsync"
       },
       "where": {
         "cpp": "cpp/include/lantern/static_export.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/static.py",
         "typescript": "typescript/src/node/index.ts",
-        "dart": "dart/lib/io.dart"
+        "dart": "dart/lib/io.dart",
+        "dotnet": "dotnet/src/Lantern.Protocol/Server/StaticExport.cs"
       }
     },
     {
@@ -940,14 +941,15 @@
         "python": "StaticLibrary",
         "typescript": "StaticLibrary",
         "dart": "StaticLibrary",
-        "dotnet": null
+        "dotnet": "StaticLibrary"
       },
       "where": {
         "cpp": "cpp/include/lantern/static_library.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/static.py",
         "typescript": "typescript/src/client/delta.ts",
-        "dart": "dart/lib/src/static_library.dart"
+        "dart": "dart/lib/src/static_library.dart",
+        "dotnet": "dotnet/src/Lantern.Protocol/StaticLibrary.cs"
       }
     }
   ],
@@ -1119,6 +1121,13 @@
       "path": "dotnet/examples/serve_aspnetcore.cs",
       "title": "Serves a library over Lantern with ASP.NET Core: the apps in a folder's files, to every client of the network",
       "source": "#:sdk Microsoft.NET.Sdk.Web\n#:project ../src/Lantern.Server.AspNetCore/Lantern.Server.AspNetCore.csproj\n\n// Serves a library over Lantern with ASP.NET Core: the apps in a folder's files, to every client of the network.\n//\n//     dotnet run examples/serve_aspnetcore.cs -- ./games 8090\n//\n// Plain HTTP is for a loopback address (SPEC.md § 2): put TLS in front of it, or give Kestrel a certificate.\n\nusing System.Globalization;\nusing System.Net;\nusing Lantern;\nusing Lantern.Server;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Hosting;\nusing Microsoft.Extensions.Logging;\n\nif (args.Length < 2 || !int.TryParse(args[1], CultureInfo.InvariantCulture, out var port))\n{\n    await Console.Error.WriteLineAsync(\"usage: serve_aspnetcore.cs <folder of .nsp files> <port>\");\n    return 2;\n}\n\nvar library = new MemoryLibrary(\"/api/lantern\");\nforeach (var path in Directory.EnumerateFiles(args[0], \"*.nsp\").Order(StringComparer.Ordinal))\n{\n    // A Switch game is named by its title id: 0100AB1200010000.nsp\n    var id = Path.GetFileNameWithoutExtension(path);\n    await library.AddAppFileAsync(\n        new App\n        {\n            Id = string.Empty,\n            Platform = \"switch\",\n            TitleId = id,\n            AppId = id,\n            Type = \"base\",\n            VersionCode = 0,\n            Name = id,\n            Size = 0,\n            Format = \"nsp\",\n            Sha256 = string.Empty,\n            File = string.Empty,\n        },\n        path);\n}\n\nvar uid = new byte[16];\nSystem.Security.Cryptography.RandomNumberGenerator.Fill(uid);\nvar server = new LanternServer(library, new ServerOptions { Uid = Uid.V4(uid), Name = \"My shelf\" });\n\nvar builder = WebApplication.CreateSlimBuilder();\nbuilder.Logging.ClearProviders();\nbuilder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, port));\nvar app = builder.Build();\napp.MapLantern(server);   // /.well-known/lantern and /api/lantern/v1/…\nawait app.StartAsync();\nConsole.WriteLine($\"serving on {app.Urls.First()}/\");\nawait app.WaitForShutdownAsync();\nreturn 0;\n"
+    },
+    {
+      "id": "static-library",
+      "language": "dotnet",
+      "path": "dotnet/examples/static_library.cs",
+      "title": "A static library: a library written as plain files (GitHub Pages, a NAS, a USB stick), then read back",
+      "source": "#:project ../src/Lantern.Protocol/Lantern.Protocol.csproj\n\n// A static library: a library written as plain files (GitHub Pages, a NAS, a USB stick), then read back.\n//\n//     dotnet run examples/static_library.cs -- [folder]\n//\n// SPEC.md § 21. The files are the documents a live server sends, each with its SHA-256, and a handshake at\n// `lantern.json`: a client reads them with no server code behind them. Serve the folder with any web server, or open\n// it as a folder.\n\nusing Lantern;\nusing Lantern.Server;\n\nvar folder = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), \"shelf-on-a-stick\");\n\nvar library = new MemoryLibrary(\"/api/lantern\");\nlibrary.AddAppBytes(\n    new App\n    {\n        Id = string.Empty,\n        Platform = \"switch\",\n        TitleId = \"0100ABCD00010000\",\n        AppId = \"0100ABCD00010000\",\n        Type = \"base\",\n        VersionCode = 0,\n        VersionName = \"1.0.0\",\n        Name = \"Frost Garden\",\n        Size = 0,\n        Format = \"nsp\",\n        Sha256 = string.Empty,\n        File = string.Empty,\n    },\n    \"a made-up game\"u8.ToArray());\n\nvar summary = await StaticExport.ExportStaticAsync(library, folder, \"3d5c7e1a-0b2f-4c6d-9e8a-1f2b3c4d5e6f\", \"Shelf on a stick\");\nConsole.WriteLine($\"wrote {summary.Documents} documents and {summary.Files} files to {folder}\");\n\nvar shelf = await StaticLibrary.OpenAsync(new FolderSource(folder));\nvar apps = await shelf.AppsAsync(\"switch\");\nConsole.WriteLine($\"{shelf.Handshake.Name}: {string.Join(\", \", apps.Select(a => a.Name))}\");\n\nvar sink = new MemorySink();\nawait shelf.DownloadAppAsync(apps[0], sink);   // checked by its size and SHA-256 before it is committed\nConsole.WriteLine($\"downloaded {apps[0].Name}: {sink.Bytes.Length} bytes\");\nreturn 0;\n"
     },
     {
       "id": "watch-library",
