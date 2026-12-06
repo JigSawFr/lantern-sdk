@@ -122,8 +122,26 @@ bool _refusedPoint(List<int> point) {
   return y >= _p;
 }
 
-final BigInt _d =
-    (-BigInt.from(121665) * BigInt.from(121666).modInverse(_p)) % _p;
+/// [base] to the power [exponent] modulo [_p], by squaring: `BigInt.modPow`
+/// and `modInverse` give wrong answers for some large operands on Dart 3.10.
+BigInt _powP(BigInt base, BigInt exponent) {
+  var out = BigInt.one;
+  var square = base % _p;
+  var rest = exponent;
+  while (rest > BigInt.zero) {
+    if (rest.isOdd) {
+      out = (out * square) % _p;
+    }
+    square = (square * square) % _p;
+    rest >>= 1;
+  }
+  return out;
+}
+
+/// The inverse of [value] modulo [_p] (Fermat).
+BigInt _invP(BigInt value) => _powP(value, _p - BigInt.two);
+
+final BigInt _d = (-BigInt.from(121665) * _invP(BigInt.from(121666))) % _p;
 
 /// Whether [key] (32 bytes) may be a device's public key (SPEC.md § 5.4): a
 /// canonical encoding of a point on the curve that is not of small order.
@@ -139,8 +157,8 @@ bool acceptableDeviceKey(List<int> key) {
     return false;
   }
   // x² = u / v must be a square in the field (Euler's criterion)
-  final w = (u * v.modInverse(_p)) % _p;
-  return w == BigInt.zero || w.modPow((_p - BigInt.one) >> 1, _p) == BigInt.one;
+  final w = (u * _invP(v)) % _p;
+  return w == BigInt.zero || _powP(w, (_p - BigInt.one) >> 1) == BigInt.one;
 }
 
 /// Whether [signature] is a valid Ed25519 signature of [message] by
