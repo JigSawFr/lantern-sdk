@@ -9,9 +9,9 @@
     { "id": "pair", "spec": "5.2", "calls": { "cpp": "start_pairing", "c": "lantern_client_start_pairing", "python": "pair", "typescript": "pair", "dart": "pair" } },
     { "id": "await_pairing", "spec": "5.4", "calls": { "cpp": "poll_pairing", "c": "lantern_client_poll_pairing", "python": "wait_for_pairing", "typescript": "waitForPairing", "dart": "pollPairing" } },
     { "id": "upload_save", "spec": "9.3", "calls": { "cpp": "upload_save", "c": "lantern_client_upload_save", "python": "upload_save", "typescript": "uploadSave", "dart": "saveUploadResumable" } },
-    { "id": "events", "spec": "18", "calls": { "cpp": "events", "c": "lantern_client_events", "python": "events", "typescript": "events", "dart": null } },
+    { "id": "events", "spec": "18", "calls": { "cpp": "events", "c": "lantern_client_events", "python": "events", "typescript": "events", "dart": "events" } },
     { "id": "serve", "spec": "17", "calls": { "cpp": "Server", "c": null, "python": "LanternApp", "typescript": "LanternApp", "dart": null } },
     { "id": "static_write", "spec": "21", "calls": { "cpp": "export_static_library", "c": "lantern_export_static_library", "python": "export", "typescript": "writeStatic", "dart": null } },
-    { "id": "static_read", "spec": "21", "calls": { "cpp": "StaticLibrary", "c": "lantern_static_files_create", "python": "StaticLibrary", "typescript": "StaticLibrary", "dart": null } }
+    { "id": "static_read", "spec": "21", "calls": { "cpp": "StaticLibrary", "c": "lantern_static_files_create", "python": "StaticLibrary", "typescript": "StaticLibrary", "dart": "StaticLibrary" } }
   ]
 }

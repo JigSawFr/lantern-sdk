@@ -16,11 +16,15 @@ library;
 
 export 'src/bytes.dart';
 export 'src/canonical.dart';
+export 'src/chunks.dart';
 export 'src/client.dart';
 export 'src/digest.dart';
+export 'src/discovery.dart';
 export 'src/documents.dart';
 export 'src/download.dart';
+export 'src/e2e.dart';
 export 'src/error.dart';
+export 'src/events.dart';
 export 'src/generated/generated.dart';
 export 'src/homebrew.dart';
 export 'src/http.dart'
@@ -28,11 +32,15 @@ export 'src/http.dart'
 export 'src/json.dart' show JsonObject;
 export 'src/limits.dart'
     show clip, ijsonProblem, jsonDepth, loadJson, printable, utf8Length;
+export 'src/missing.dart';
 export 'src/pairing.dart';
+export 'src/peers.dart';
 export 'src/problem.dart';
 export 'src/ratings.dart';
 export 'src/signatures.dart';
 export 'src/spki.dart';
+export 'src/static_library.dart';
+export 'src/sync.dart';
 export 'src/transport.dart';
 export 'src/uid.dart';
 export 'src/vocabulary.dart'

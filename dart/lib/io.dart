@@ -6,4 +6,6 @@
 /// the README); `lantern_protocol.dart` is the part that compiles there.
 library;
 
+export 'src/folder_source.dart' show FolderSource;
+export 'src/io_discovery.dart' show UdpDatagram;
 export 'src/io_transport.dart' show FileSink, IoTransport;

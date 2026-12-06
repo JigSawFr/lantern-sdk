@@ -13,24 +13,34 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'chunks.dart';
 import 'digest.dart';
 import 'documents.dart';
 import 'download.dart';
+import 'e2e.dart';
 import 'error.dart';
+import 'events.dart';
 import 'generated/models.dart';
 import 'homebrew.dart';
 import 'http.dart';
 import 'limits.dart';
 import 'pairing.dart';
+import 'peers.dart';
 import 'problem.dart';
 import 'signatures.dart';
+import 'sync.dart';
 import 'transport.dart';
 import 'vocabulary.dart' show families;
 
 part 'client_admin.dart';
+part 'client_delta.dart';
+part 'client_encrypted.dart';
+part 'client_events.dart';
 part 'client_pairing.dart';
 part 'client_saves.dart';
 part 'client_shelf.dart';
+part 'client_sources.dart';
+part 'client_sync.dart';
 
 const int _errorBody = 1 << 16;
 const List<String> _missingWants = <String>['base', 'update', 'dlc'];
@@ -224,6 +234,10 @@ final class _Call {
 
   /// The statuses that carry no document (`204`): the body is dropped.
   List<int> emptyStatuses = const <int>[];
+
+  /// The wait for the answer's headers and between two reads, when it is not
+  /// the client's (a long poll waits longer).
+  Duration? timeout;
 
   /// Sent without the account's token and key (a pairing starts so).
   bool anonymous = false;
@@ -509,7 +523,10 @@ final class Client {
     final url = await _callUrl(call);
     for (var attempt = 0; attempt < 2; attempt++) {
       final request = await _prepare(call, url, anonymous: call.anonymous);
-      final response = await transport.send(request, timeout: _options.timeout);
+      final response = await transport.send(
+        request,
+        timeout: call.timeout ?? _options.timeout,
+      );
       _lastSpki = response.spki;
       final signed = request.headers.contains('Signature');
       try {

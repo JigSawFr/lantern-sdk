@@ -40,4 +40,25 @@ void main() {
     expect(done.exitCode, 2);
     expect('${done.stderr}', contains('usage'));
   });
+
+  test('watch_library.dart sees the server say it is ready', () async {
+    final server = await reference(['--public', '--v05']);
+    addTearDown(server.stop);
+    final done = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'example/watch_library.dart',
+      server.text('url'),
+    ]);
+    expect(done.exitCode, 0, reason: '${done.stderr}');
+    expect('${done.stdout}', contains('event: ready'));
+  }, skip: skipWithoutPython);
+
+  test('watch_library.dart says how it is used', () async {
+    final done = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'example/watch_library.dart',
+    ]);
+    expect(done.exitCode, 2);
+    expect('${done.stderr}', contains('usage'));
+  });
 }
