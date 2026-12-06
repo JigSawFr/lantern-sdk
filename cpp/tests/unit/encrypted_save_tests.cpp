@@ -95,7 +95,9 @@ class MemorySource final : public UploadSource
     std::vector<std::byte> bytes;
     Result<void> read(std::uint64_t offset, std::span<std::byte> out) override
     {
-        std::ranges::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset), out.size(), out.begin());
+        std::ranges::copy(
+            std::span<const std::byte>(bytes).subspan(static_cast<std::size_t>(offset), out.size()),
+            out.begin());
         return {};
     }
 };
