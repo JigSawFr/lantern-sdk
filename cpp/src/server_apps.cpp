@@ -12,7 +12,6 @@ namespace lantern
 {
 
 using detail::Answer;
-using detail::ProblemError;
 using detail::ServerState;
 
 namespace
