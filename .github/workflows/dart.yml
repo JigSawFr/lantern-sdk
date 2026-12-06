@@ -49,6 +49,8 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
       - name: dart analyze
         run: dart analyze --fatal-infos
+      - name: The core compiles for the web
+        run: dart compile js --output "$RUNNER_TEMP/web_smoke.js" tools/web_smoke.dart
 
   test:
     name: tests (Dart ${{ matrix.dart }})

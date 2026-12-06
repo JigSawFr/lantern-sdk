@@ -8,6 +8,7 @@
 library;
 
 import '../json.dart';
+import '../vocabulary.dart' as vocabulary;
 
 /// Genres of a title or a homebrew (SPEC.md § 7.1).
 const List<String> genres = <String>[
@@ -93,6 +94,8 @@ const List<String> requestStatuses = <String>[
   'done',
   'declined',
 ];
+
+final Set<String> _genreWords = genres.toSet();
 
 /// A file the user supplies, or a group of alternatives (`one_of`) (SPEC.md § 8.6).
 sealed class RequiredData {
@@ -2467,6 +2470,17 @@ final class Homebrew {
     out.addAll(extra);
     return out;
   }
+
+  /// `kind` as a reader reads it (SPEC.md § 8.1): a kind it does not know, or none, is an app.
+  String get effectiveKind {
+    final v = kind;
+    return v != null && vocabulary.kinds.contains(v) ? v : 'app';
+  }
+
+  /// `genres` as a reader reads them (SPEC.md § 7.1): one it does not know is other.
+  List<String> get effectiveGenres => <String>{
+    for (final g in genres ?? const <String>[]) _genreWords.contains(g) ? g : 'other',
+  }.toList();
 }
 
 /// An image (SPEC.md § 7.1).
@@ -2867,6 +2881,12 @@ final class Port {
     out['requires_data'] = [for (final e46 in f4) e46.toJson()];
     out.addAll(extra);
     return out;
+  }
+
+  /// `assets` as a reader reads it (SPEC.md § 8.6): a value it does not know is user_owned.
+  String get effectiveAssets {
+    final v = assets;
+    return vocabulary.assets.contains(v) ? v : 'user_owned';
   }
 }
 
@@ -4769,6 +4789,11 @@ final class Title {
     out.addAll(extra);
     return out;
   }
+
+  /// `genres` as a reader reads them (SPEC.md § 7.1): one it does not know is other.
+  List<String> get effectiveGenres => <String>{
+    for (final g in genres ?? const <String>[]) _genreWords.contains(g) ? g : 'other',
+  }.toList();
 }
 
 /// Players.

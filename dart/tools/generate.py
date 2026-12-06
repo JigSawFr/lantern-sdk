@@ -194,6 +194,7 @@ class DartGenerator(py.Generator):  # type: ignore[misc]
             "library;",
             "",
             "import '../json.dart';",
+            "import '../vocabulary.dart' as vocabulary;",
             "",
         ]
         for const, path in py.VOCABULARIES.items():
@@ -203,6 +204,8 @@ class DartGenerator(py.Generator):  # type: ignore[misc]
             out += [f"  {quote(v)}," for v in values]
             out += ["];", ""]
         out += [
+            "final Set<String> _genreWords = genres.toSet();",
+            "",
             "/// A file the user supplies, or a group of alternatives (`one_of`) (SPEC.md § 8.6).",
             "sealed class RequiredData {",
             "  const RequiredData();",
@@ -291,7 +294,28 @@ class DartGenerator(py.Generator):  # type: ignore[misc]
                 ]
             else:
                 out += [f"    if ({local} != null) {{", f"      out[{quote(f.key)}] = {value};", "    }"]
-        out += ["    out.addAll(extra);", "    return out;", "  }", "}", ""]
+        out += ["    out.addAll(extra);", "    return out;", "  }"]
+        for (cls, key), (name, vocab, default, section, why) in py.EFFECTIVE.items():
+            if cls == model.name:
+                field = next(f for f in model.fields if f.key == key)
+                optional = not field.required or nullable(field)
+                out += [
+                    "",
+                    f"  /// `{key}` as a reader reads it (SPEC.md § {section}): {why}.",
+                    f"  String get {camel(name)} {{",
+                    f"    final v = {camel(key)};",
+                    f"    return {'v != null && ' if optional else ''}vocabulary.{vocab.lower()}.contains(v) ? v : {default.replace(chr(34), chr(39))};",
+                    "  }",
+                ]
+        if (model.name, "genres") in py.GENRE_FIELDS:
+            out += [
+                "",
+                "  /// `genres` as a reader reads them (SPEC.md § 7.1): one it does not know is other.",
+                "  List<String> get effectiveGenres => <String>{",
+                "    for (final g in genres ?? const <String>[]) _genreWords.contains(g) ? g : 'other',",
+                "  }.toList();",
+            ]
+        out += ["}", ""]
         return out
 
     def schemas_dart(self, folder: Path) -> str:
