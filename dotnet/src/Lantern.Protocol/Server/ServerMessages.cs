@@ -89,6 +89,55 @@ public sealed class StreamBody : ReplyBody
     public long Length { get; }
 }
 
+/// <summary>
+/// A body with no end known, written as it comes: the events of a stream (SPEC.md § 18.1). Whatever listens sends each
+/// chunk at once, with no <c>Content-Length</c>, and disposes it when the caller goes away.
+/// </summary>
+public sealed class LiveBody : ReplyBody, IAsyncDisposable
+{
+    private readonly Func<CancellationToken, IAsyncEnumerable<ReadOnlyMemory<byte>>> _read;
+    private readonly Action? _release;
+    private int _released;
+
+    /// <summary>A body written as it comes: <paramref name="read"/> gives its chunks, <paramref name="release"/> is called once, when it ends or is disposed.</summary>
+    public LiveBody(Func<CancellationToken, IAsyncEnumerable<ReadOnlyMemory<byte>>> read, Action? release = null)
+    {
+        _read = read ?? throw new ArgumentNullException(nameof(read));
+        _release = release;
+    }
+
+    /// <summary>The bytes, as they come, until the stream ends or <paramref name="cancellationToken"/> is cancelled.</summary>
+    public async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await foreach (var chunk in _read(cancellationToken).WithCancellation(cancellationToken).ConfigureAwait(false))
+            {
+                yield return chunk;
+            }
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    /// <summary>Lets go of what the stream holds, once.</summary>
+    public ValueTask DisposeAsync()
+    {
+        Release();
+        return default;
+    }
+
+    private void Release()
+    {
+        if (Interlocked.Exchange(ref _released, 1) == 0)
+        {
+            _release?.Invoke();
+        }
+    }
+}
+
 /// <summary>An answer: its status and headers, and its body.</summary>
 public sealed class ServerReply
 {
@@ -122,6 +171,17 @@ public sealed class ServerReply
                     await using (s.Stream.ConfigureAwait(false))
                     {
                         await s.Stream.CopyToAsync(memory, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return memory.ToArray();
+                }
+
+            case LiveBody live:
+                using (var memory = new MemoryStream())
+                {
+                    await foreach (var chunk in live.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        memory.Write(chunk.Span);
                     }
 
                     return memory.ToArray();

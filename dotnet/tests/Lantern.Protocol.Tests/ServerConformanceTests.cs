@@ -18,10 +18,10 @@ namespace Lantern.Tests;
 public sealed partial class ServerConformanceTests
 {
     /// <summary>The conformance levels the demo server reaches (SPEC.md § 17): tools/site_data.py reads them from here for the site.</summary>
-    public const string Levels = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves";
+    public const string Levels = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas";
 
     /// <summary>The levels reached without a token.</summary>
-    public const string AnonymousLevels = "Lantern Core +titles +homebrew +cheats";
+    public const string AnonymousLevels = "Lantern Core +titles +homebrew +cheats +peers +deltas";
 
     private static readonly string[] Required =
     [
@@ -29,6 +29,8 @@ public sealed partial class ServerConformanceTests
         "changes.token", "changes.bad-token", "titles.known", "titles.unknown", "titles.bulk", "titles.bulk-limit", "titles.images", "titles.changes",
         "titles.bad-token", "homebrew.entries", "homebrew.pages", "homebrew.filters", "homebrew.packages", "homebrew.manifests", "homebrew.updates",
         "homebrew.updates-platform", "homebrew.unknown", "cheats.sets", "cheats.text", "cheats.unknown", "schema.refused.homebrew",
+        "compression.json", "compression.etag", "peers.handshake", "peers.grant", "deltas.index", "deltas.cut", "deltas.route", "deltas.update",
+        "cache.immutable", "events.stream", "events.bad-token", "events.limit",
     ];
 
     /// <summary>The checks that pass only with a token that may write cheat sets, save, ask and administer.</summary>
@@ -38,6 +40,8 @@ public sealed partial class ServerConformanceTests
         "saves.upload-too-large", "saves.single", "saves.cleanup", "e2e.upload", "requests.list", "requests.create", "requests.delete",
         "admin.refused", "admin.users", "admin.pairings", "admin.rating-cap", "admin.refuse", "admin.devices", "admin.invitations",
         "admin.requests", "admin.users-write", "admin.users-delete", "invitations.rate-limit", "schema.refused.saves", "schema.refused.requests",
+        "events.resume", "events.heartbeat", "events.revoked", "events.long-poll", "sync.overview", "sync.write", "sync.future", "sync.if-match",
+        "sync.generation", "sync.installed", "sync.malformed", "sync.limits",
     ];
 
     private static readonly string[] Discovery = ["discovery.reply", "discovery.rate", "discovery.dns-sd"];
@@ -94,7 +98,7 @@ public sealed partial class ServerConformanceTests
             return; // LANTERN_PYTHON is not set
         }
 
-        await using var served = await Served.StartAsync();
+        await using var served = await Served.StartAsync(Served.Options() with { Events = new EventOptions(), Peers = new PeersOptions() });
 
         // LAN discovery: the UDP responder and the DNS-SD advertiser, answering on loopback ports the test chooses
         // (no group is joined)
@@ -140,17 +144,20 @@ public sealed partial class ServerConformanceTests
         }
 
         var accounts = new MemoryAccounts();
-        accounts.Insert(new AccountInfo("mila", ["library", "cheats.write", "saves", "requests", "admin"]));
+        accounts.Insert(new AccountInfo("mila", ["library", "cheats.write", "saves", "requests", "admin", "sync.read", "sync.write"]));
         await using var served = await Served.StartAsync(Served.Options() with
         {
             Auth = new ServerAuth(accounts, new MemoryTokens()) { PairInterval = 1, Admin = accounts },
             Saves = new SaveOptions(new MemorySaves()),
             Requests = new MemoryRequests(),
+            Sync = new MemorySyncStore(),
+            Events = new EventOptions(),
+            Peers = new PeersOptions(),
         });
         var key = SigningKey.FromSeed([.. Enumerable.Range(0, 32).Select(i => (byte)(7 * i + 1))]);
         using var transport = new HttpTransport();
         var device = new LanternClient(served.Url, transport, new ClientOptions { Platform = "switch" });
-        var pairing = await device.PairAsync("Conformance console", ["library", "cheats.write", "saves", "requests", "admin"], new PairOptions { Key = key });
+        var pairing = await device.PairAsync("Conformance console", ["library", "cheats.write", "saves", "requests", "admin", "sync.read", "sync.write"], new PairOptions { Key = key });
         await served.Server.ApprovePairingAsync(served.Server.PendingPairings().Single().Id, "mila");
         await Task.Delay(1100);
         var token = (await device.PollPairingAsync(pairing))!;

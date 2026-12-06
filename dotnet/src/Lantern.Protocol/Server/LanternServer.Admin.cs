@@ -273,6 +273,7 @@ public sealed partial class LanternServer
         await RevokePairingTokensOfAsync(name, cancellationToken).ConfigureAwait(false);
         await ForgetSavesAsync(name, cancellationToken).ConfigureAwait(false);
         await ForgetRequestsAsync(name, cancellationToken).ConfigureAwait(false);
+        await ForgetSyncAsync(name, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Revokes the tokens of <paramref name="account"/> that a pairing approved and no device has collected yet.</summary>

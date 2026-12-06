@@ -13,7 +13,7 @@ internal static class Families
     private const string Host = "127.0.0.1:8080";
 
     /// <summary>The scopes the demo's account holds.</summary>
-    public static readonly string[] Held = ["library", "cheats.write", "saves", "requests", "admin", "events", "sync.read", "sync.write"];
+    public static readonly string[] Held = ["library", "cheats.write", "saves", "requests", "admin", "sync.read", "sync.write"];
 
     public static async Task<string> RunAsync()
     {
@@ -40,6 +40,9 @@ internal static class Families
                 Entropy = Entropy,
                 Saves = new SaveOptions(new MemorySaves()),
                 Requests = new MemoryRequests(),
+                Sync = new MemorySyncStore(),
+                Events = new EventOptions(),
+                Peers = new PeersOptions(),
             });
         var seed = new byte[32];
         for (var i = 0; i < seed.Length; i++)

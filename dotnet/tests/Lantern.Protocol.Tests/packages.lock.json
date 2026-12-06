@@ -134,6 +134,11 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
+      "ZstdSharp.Port": {
+        "type": "Transitive",
+        "resolved": "0.9.1",
+        "contentHash": "aPp8RlT857yr/2KcUs1VxeSGnsdyJVoUwxcQWl1EWlt540GJ7C8ufR+nRwUX/4M5DQScwL3FkcJxw0cE7UKrAg=="
+      },
       "lantern.demo": {
         "type": "Project",
         "dependencies": {
@@ -143,7 +148,8 @@
       "lantern.protocol": {
         "type": "Project",
         "dependencies": {
-          "BouncyCastle.Cryptography": "[2.7.0, )"
+          "BouncyCastle.Cryptography": "[2.7.0, )",
+          "ZstdSharp.Port": "[0.9.1, )"
         }
       },
       "lantern.server.aspnetcore": {
