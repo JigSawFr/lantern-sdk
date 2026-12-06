@@ -471,10 +471,10 @@ Result<void> EncryptingSource::load(std::uint64_t index)
         tags_.data() + static_cast<std::size_t>(index) * save_tag_size, save_tag_size);
     if (tagged_[static_cast<std::size_t>(index)] == 0)
     {
-        std::copy(tag.begin(), tag.end(), kept.begin());
+        std::ranges::copy(tag, kept.begin());
         tagged_[static_cast<std::size_t>(index)] = 1;
     }
-    else if (!std::equal(tag.begin(), tag.end(), kept.begin()))
+    else if (!std::ranges::equal(tag, kept))
     {
         secure_wipe(std::span(sealed_));
         return fail(Category::integrity, "the archive changed since a chunk was first sealed");
