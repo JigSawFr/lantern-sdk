@@ -123,6 +123,7 @@ public sealed partial class DnssdAdvertiser : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly int _ttl;
     private readonly int _mdnsPort;
+    private readonly DiscoveryLimiter _limiter = new();
     private readonly string _group;
     private readonly string _group6;
     private readonly bool _multicast;
@@ -390,6 +391,13 @@ public sealed partial class DnssdAdvertiser : IAsyncDisposable
 
     private void Receive(Socket socket, bool v6, ReadOnlySpan<byte> data, IPEndPoint from)
     {
+        // Only a host of the local network is heard (RFC 6762 § 2): a datagram from elsewhere is spoofed or misrouted,
+        // and one probe from there would otherwise force every rename and fail the start
+        if (!DnsSd.IsLocalAddress(from.Address.ToString()))
+        {
+            return;
+        }
+
         if (_probing)
         {
             if (DnsSd.ConflictsWith(_advertised, data))
@@ -440,6 +448,12 @@ public sealed partial class DnssdAdvertiser : IAsyncDisposable
 
         if (unicast)
         {
+            // One address cannot turn this server into a flood towards a victim (L-4.1-3)
+            if (!_limiter.Allow(from.Address.ToString(), Environment.TickCount64))
+            {
+                return;
+            }
+
             // A legacy unicast answer repeats the question and the query's ID (RFC 6762 § 6.7)
             Send(socket, legacy ? DnsSd.Respond(query.Id, records, query.Section) : DnsSd.Respond(0, records), from);
             return;

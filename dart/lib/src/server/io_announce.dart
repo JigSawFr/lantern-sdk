@@ -144,6 +144,7 @@ final class DnssdAdvertiser {
       <StreamSubscription<RawSocketEvent>>[];
   final int _ttl;
   final int _mdnsPort;
+  final DiscoveryLimiter _limiter = DiscoveryLimiter();
   final String _group;
   final String _group6;
   final bool _multicast;
@@ -310,6 +311,12 @@ final class DnssdAdvertiser {
   }
 
   void _receive(_Mdns s, Datagram datagram) {
+    // Only a host of the local network is heard (RFC 6762 § 2): a datagram
+    // from elsewhere is spoofed or misrouted, and one probe from there would
+    // otherwise force every rename and fail the start
+    if (!isLocalAddress(datagram.address.address)) {
+      return;
+    }
     if (_probing) {
       if (dnsConflictsWith(advertised, datagram.data)) {
         _conflict = true;
@@ -354,11 +361,16 @@ final class DnssdAdvertiser {
 
   void _sendAll(Uint8List message) {
     for (final s in _sockets) {
-      s.socket.send(
-        message,
-        InternetAddress(s.v6 ? _group6 : _group),
-        _mdnsPort,
-      );
+      try {
+        s.socket.send(
+          message,
+          InternetAddress(s.v6 ? _group6 : _group),
+          _mdnsPort,
+        );
+      } on Object {
+        // A datagram that does not leave must not stop the others, nor the
+        // timer that sends it again
+      }
     }
   }
 
@@ -390,19 +402,37 @@ final class DnssdAdvertiser {
       return;
     }
     if (unicast) {
+      // One address cannot turn this server into a flood towards a victim
+      // (L-4.1-3)
+      if (!_limiter.allow(
+        datagram.address.address,
+        DateTime.now().millisecondsSinceEpoch,
+      )) {
+        return;
+      }
       // A legacy unicast answer repeats the question and the query's ID
       // (RFC 6762 § 6.7)
       final message = legacy
           ? dnsRespond(query.id, records, query.section)
           : dnsRespond(0, records);
-      s.socket.send(message, datagram.address, datagram.port);
+      _send(s, message, datagram.address, datagram.port);
       return;
     }
-    s.socket.send(
+    _send(
+      s,
       dnsRespond(0, records),
       InternetAddress(s.v6 ? _group6 : _group),
       _mdnsPort,
     );
+  }
+
+  void _send(_Mdns s, Uint8List message, InternetAddress to, int port) {
+    try {
+      s.socket.send(message, to, port);
+    } on Object {
+      // An answer that does not leave is not worth more, and must not end the
+      // listener
+    }
   }
 
   void _unsolicited(int ttl) {
@@ -415,7 +445,11 @@ final class DnssdAdvertiser {
     // Twice, a second apart (§ 8.3), for a network that loses a datagram
     _timer = Timer(const Duration(seconds: 1), () {
       if (!_stopped) {
-        _unsolicited(_ttl);
+        try {
+          _unsolicited(_ttl);
+        } on Object {
+          // The second announcement is a courtesy; its loss is not an error
+        }
       }
     });
   }
