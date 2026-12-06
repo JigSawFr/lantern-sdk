@@ -528,9 +528,13 @@ fn open_chunk(
 /// [`Error::RefusedBackup`] for anything § 9.4 refuses; [`Error::Io`] when
 /// reading or writing fails.
 pub fn decrypt_stream(key: &SaveKey, reader: &mut dyn Read, writer: &mut dyn Write) -> Result<u64> {
-    let mut head = vec![0_u8; HEADER];
-    let got = fill(reader, &mut head)?;
-    let head = head.get(..got).unwrap_or_default();
+    let mut head = Vec::with_capacity(HEADER);
+    (&mut *reader)
+        .take(HEADER as u64)
+        .read_to_end(&mut head)
+        .map_err(|error| Error::Io(error.to_string()))?;
+    let got = head.len();
+    let head = head.as_slice();
     if got < HEADER {
         key_id_of(head)?;
         return Err(refused("the header is cut"));
