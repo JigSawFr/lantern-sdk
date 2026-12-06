@@ -195,6 +195,10 @@ Result<String> resolve_url(const UrlParts& origin, std::string_view reference, A
     out.append("://");
     out.append(origin.authority);
     out.append(reference);
+    // A path with a space or a control character (CR, LF) would end the request line it goes into: the same
+    // checks as an absolute URL's
+    if (!split_url(std::string_view(out.data(), out.size())))
+        return fail(Category::invalid_response, "a URL the server gave is malformed");
     return out;
 }
 
