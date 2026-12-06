@@ -320,6 +320,12 @@ final class LanternServer extends _Core
   final String _uid;
   final String _name;
 
+  /// The server's `uid` (SPEC.md § 4.2).
+  String get uid => _uid;
+
+  /// The server's name.
+  String get name => _name;
+
   /// The path every route lives under.
   @override
   final String base;

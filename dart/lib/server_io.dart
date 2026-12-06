@@ -11,6 +11,9 @@ import 'dart:io' as io;
 import 'server.dart';
 import 'src/transport.dart' show Headers;
 
+export 'src/server/io_announce.dart'
+    show DiscoveryResponder, DnssdAdvertiser, instanceLabel, localAddresses;
+
 /// Serves [server] on [address] and [port] (0 takes a free one). Without a
 /// [context] the connection is plain HTTP, which SPEC.md § 2 allows on a
 /// loopback address only: that is the caller's to keep to, as is the choice of

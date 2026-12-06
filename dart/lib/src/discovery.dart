@@ -22,8 +22,10 @@ import 'dart:typed_data';
 
 import 'documents.dart' show schema;
 import 'error.dart' show InsecureTransportException;
-import 'limits.dart' show datagram, nameBytes, printable, utf8Length;
+import 'limits.dart' show clip, datagram, nameBytes, printable, utf8Length;
 import 'peers.dart' show Peer, peerUrlZone, scopedHost;
+
+part 'dnssd_server.dart';
 
 /// The UDP port of discovery.
 const int discoveryPort = 47115;
@@ -607,6 +609,11 @@ final class DnsRecord {
 
   final Uint8List _message;
   final int _start;
+
+  /// The name in the record's data at [offset] (an SRV's target is at 6),
+  /// compression resolved; `null` when it is cut.
+  List<String>? nameAt(int offset) =>
+      _readName(_message, _start + offset)?.labels;
 
   const DnsRecord._(
     this.name,

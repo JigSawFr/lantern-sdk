@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:lantern_protocol/lantern_protocol.dart';
 import 'package:lantern_protocol/server.dart';
+import 'package:lantern_protocol/server_io.dart';
 import 'package:test/test.dart';
 
 import '../example/_demo_library.dart';
@@ -117,6 +118,13 @@ const List<String> requiredWithWrite = [
   'sync.limits',
 ];
 
+/// The checks of LAN discovery, when the suite is given the responders.
+const List<String> discovery = [
+  'discovery.reply',
+  'discovery.rate',
+  'discovery.dns-sd',
+];
+
 /// The check that passes only for a caller who may not.
 const List<String> requiredWithoutWrite = ['cheats.write'];
 
@@ -162,8 +170,50 @@ void main() {
         peers: const PeersOptions(),
       );
       addTearDown(running.stop);
-      final out = await _suite([running.url, '--origin', demoOrigin]);
-      _check(out, reached: anonymousLevels, extra: requiredWithoutWrite);
+      // LAN discovery: the UDP responder and the DNS-SD advertiser, answering
+      // on loopback ports the test chooses (no group is joined)
+      final responder = await DiscoveryResponder.start(
+        uid: running.server.uid,
+        name: running.server.name,
+        base: running.server.base,
+        httpsPort: running.http.port,
+        port: 0,
+        host: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(responder.stop);
+      final probe = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final mdns = probe.port;
+      probe.close();
+      final advertiser = await DnssdAdvertiser.start(
+        name: running.server.name,
+        port: running.http.port,
+        txt: {'uid': running.server.uid, 'path': running.server.base, 'v': '1'},
+        addresses: const ['127.0.0.1'],
+        multicast: false,
+        mdnsPort: mdns,
+        host: InternetAddress.loopbackIPv4,
+        ipVersion: IpVersion.v4,
+      );
+      addTearDown(advertiser.stop);
+      final out = await _suite([
+        running.url,
+        '--origin',
+        demoOrigin,
+        '--discover',
+        '127.0.0.1',
+        '--discover-port',
+        '${responder.port}',
+        '--dns-sd',
+        '127.0.0.1:$mdns',
+      ]);
+      _check(
+        out,
+        reached: anonymousLevels,
+        extra: [...requiredWithoutWrite, ...discovery],
+      );
     },
     skip: _python == null ? 'LANTERN_PYTHON is not set' : null,
     timeout: const Timeout(Duration(minutes: 3)),
