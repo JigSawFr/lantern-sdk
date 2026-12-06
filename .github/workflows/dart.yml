@@ -1,0 +1,76 @@
+# The Dart library (dart/): the generated classes against the specification's
+# schemas, `dart format`, `dart analyze` (strict, with the lints of
+# dart/analysis_options.yaml), and the tests on the oldest Dart the package
+# declares (its `environment`) and on the newest stable one, against the
+# specification's examples.
+# The Dart SDK is the one dart.dev archives: downloaded by version and checked
+# against the SHA-256 the workflow states (no action stands between the
+# runner and the toolchain).
+# Nothing is published here: release.yml builds, attests and publishes a
+# release (RELEASING.md).
+name: dart
+
+# Called by ci.yml when the Dart library's files change: its folder, the
+# specification (the submodule), the Python generator whose graph of models
+# it follows, and this workflow (.github/scripts/changes.sh)
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: dart
+
+env:
+  PUB_ENVIRONMENT: lantern_sdk_ci
+
+jobs:
+  lint:
+    name: generated classes, format, analyze
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      DART_VERSION: "3.14.2"
+      DART_SHA256: 0cd47a07ebb8dc45d97ad8451448c08db545441005b4592773441e58640acd61
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Dart ${{ env.DART_VERSION }}
+        working-directory: ${{ runner.temp }}
+        run: ${{ github.workspace }}/.github/scripts/install-dart.sh "$DART_VERSION" "$DART_SHA256"
+      - name: The generated classes are those of the pinned specification
+        run: python3 tools/generate.py --check
+      - run: dart pub get
+      - name: dart format
+        run: dart format --output=none --set-exit-if-changed .
+      - name: dart analyze
+        run: dart analyze --fatal-infos
+
+  test:
+    name: tests (Dart ${{ matrix.dart }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # `environment.sdk` of dart/pubspec.yaml: the oldest
+          - dart: "3.10.0"
+            sha256: a27681be873c3891692285db8d656e7494ca80c74e86613b8085fc6cffa3e31d
+          - dart: "3.14.2"
+            sha256: 0cd47a07ebb8dc45d97ad8451448c08db545441005b4592773441e58640acd61
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Dart ${{ matrix.dart }}
+        working-directory: ${{ runner.temp }}
+        run: ${{ github.workspace }}/.github/scripts/install-dart.sh "${{ matrix.dart }}" "${{ matrix.sha256 }}"
+      - run: dart pub get
+      - name: Tests
+        run: dart test

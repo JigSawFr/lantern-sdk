@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 #: The columns of the table, in order, and which of them are servers that are checked.
-LIBRARIES = ("C++", "C", "Python", "TypeScript", "Go", "Rust")
+LIBRARIES = ("C++", "C", "Python", "TypeScript", "Go", "Rust", "Dart")
 CHECKED = ("Python", "TypeScript", "Go", "Rust")
 #: The C++ server's conformance runs (ctest's `conformance`): the check that shows each family, as the runner names it.
 CPP_CONFORMANCE = {
