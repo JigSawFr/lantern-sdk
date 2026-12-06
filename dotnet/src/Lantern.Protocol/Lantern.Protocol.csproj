@@ -12,6 +12,9 @@
     <None Include="../../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Lantern.Protocol.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
   </ItemGroup>

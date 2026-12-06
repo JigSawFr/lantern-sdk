@@ -54,6 +54,7 @@ import '../transport.dart' show Headers;
 import '../variants.dart' show formatWord, requiresToken, wordsMax;
 import '../vocabulary.dart' as vocabulary;
 import 'auth.dart';
+import 'compression_cache.dart';
 import 'events.dart';
 import 'library.dart';
 import 'message.dart';

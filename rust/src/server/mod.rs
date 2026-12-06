@@ -75,6 +75,7 @@ mod auth;
 #[cfg(feature = "axum")]
 pub mod axum_adapter;
 mod caps;
+mod coding_cache;
 mod cors;
 mod deltas;
 mod discovery;

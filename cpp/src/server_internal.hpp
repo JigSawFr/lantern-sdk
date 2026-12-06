@@ -16,6 +16,8 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "compression_cache.hpp"
+
 #include <lantern/accounts.hpp>
 #include <lantern/document.hpp>
 #include <lantern/error.hpp>
@@ -249,6 +251,8 @@ struct ServerState final : LibraryObserver, std::enable_shared_from_this<ServerS
     std::uint32_t wait_limit      = 0;
     std::uint32_t stream_lifetime = 0;
     mutable EventHub hub;
+    // The documents compressed lately (§ 2.1): the same list is served again and again.
+    mutable CompressionCache compressed;
 
     // Told by the library (LibraryObserver).
     void library_changed(std::span<const LibraryChange> changes) override;
@@ -267,6 +271,7 @@ struct ServerState final : LibraryObserver, std::enable_shared_from_this<ServerS
         , runtime(memory)
         , writing(memory)
         , hub(memory)
+        , compressed(memory)
     {
     }
     ServerState(const ServerState&)            = delete;

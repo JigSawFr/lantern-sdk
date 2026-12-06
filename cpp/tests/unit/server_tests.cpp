@@ -1286,3 +1286,15 @@ TEST_CASE("server: nothing is compressed that should not be, or when the client 
     f.remake();
     CHECK_FALSE(has_header(get(f, target, { { "Accept-Encoding", "gzip" } }), "Content-Encoding"));
 }
+
+TEST_CASE("server: a document served again is the same bytes from the compressed ones kept (§ 2.1)")
+{
+    Fixture f;
+    const std::string target    = "/api/lantern/v1/apps?page_size=50";
+    const ServerResponse first  = get(f, target, { { "Accept-Encoding", "gzip" } });
+    const ServerResponse second = get(f, target, { { "Accept-Encoding", "gzip" } });
+    REQUIRE(first.status == 200);
+    CHECK(header(first, "Content-Encoding") == "gzip");
+    CHECK(second.body == first.body);
+    CHECK(header(second, "ETag") == header(first, "ETag"));
+}

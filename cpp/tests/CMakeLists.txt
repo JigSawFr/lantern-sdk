@@ -37,6 +37,7 @@ if (LANTERN_BUILD_TESTS)
         unit/caseless_tests.cpp
         unit/client_tests.cpp
         unit/coding_tests.cpp
+        unit/compression_cache_tests.cpp
         unit/crypto_tests.cpp
         unit/deflate_tests.cpp
         unit/dnssd_tests.cpp
