@@ -81,7 +81,7 @@ struct Logged
     std::string method;
     std::string path;
     std::string authorization;
-    bool        injected = false;
+    bool injected = false;
 };
 
 std::vector<Logged> server_log()
