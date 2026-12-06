@@ -638,6 +638,11 @@ void main() {
       expect(await post(cheat(atmosphere)..['source'] = ' bad '), 400);
       expect(await post(cheat(atmosphere)..['note'] = 'two\nlines'), 400);
       expect(await post(cheat('[a]\u0000')), 400);
+      // A line of blanks then a stray character is refused at once, not
+      // after a quadratic scan that would freeze the server.
+      final clock = Stopwatch()..start();
+      expect(await post(cheat('[a]\n${' ' * ((1 << 20) - 100)}x\n')), 400);
+      expect(clock.elapsed, lessThan(const Duration(seconds: 20)));
       expect(await post(cheat('[big]\n')), 201);
       const line = '04000000 0123ABCD 00000063\n';
       final huge = StringBuffer('[huge]\n');
