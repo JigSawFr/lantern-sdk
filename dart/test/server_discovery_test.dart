@@ -71,6 +71,17 @@ void main() {
       expect(reply(Uint8List(1300), '10.0.0.2', limiter), isNull);
     });
 
+    test('keeps its count of an address when a full table is purged', () {
+      final limiter = DiscoveryLimiter(count: 1);
+      for (var i = 0; i < 10001; i++) {
+        expect(limiter.allow('10.1.${i ~/ 256}.${i % 256}', 0), isTrue);
+      }
+      // Purged once a window: what is over comes out, what is not stays
+      expect(limiter.allow('10.0.0.1', 1500), isTrue);
+      expect(limiter.allow('10.0.0.1', 1600), isFalse);
+      expect(limiter.allow('10.1.0.0', 1700), isTrue);
+    });
+
     test('answers an address a few times a second, then again', () {
       final limiter = DiscoveryLimiter();
       final first = [

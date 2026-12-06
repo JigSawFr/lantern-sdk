@@ -658,6 +658,21 @@ TEST_CASE("dnssd responder: claim keeps a free name, and renames a taken one")
     REQUIRE(found.servers.size() == 1);
     CHECK(found.servers[0].name == "Living room shelf (3)");
 
+    // A host outside the local network cannot take the name by answering every probe
+    auto spoofed = DnssdResponder::for_server(shelf(), addresses, "shelf");
+    REQUIRE(spoofed);
+    Wire stranger;
+    stranger.from    = "8.8.8.8";
+    stranger.on_send = [&](Wire& self, const Wire::Sent&)
+    {
+        Announced rival  = shelf();
+        rival.https_port = 9443;
+        auto made_rival  = DnssdResponder::for_server(rival, other_address, "rival");
+        self.inbox.emplace_back(raw(made_rival->announcement(120)), 5353);
+    };
+    REQUIRE(spoofed->claim(stranger, quick));
+    CHECK(spoofed->instance() == "Living room shelf");
+
     // A name that is always taken ends in an error, not a loop
     auto doomed = DnssdResponder::for_server(shelf(), addresses, "shelf");
     REQUIRE(doomed);
@@ -719,7 +734,15 @@ TEST_CASE("dnssd responder: announce says it twice, serve_once answers between, 
     REQUIRE(served);
     CHECK_FALSE(*served);
     CHECK(far.sent.empty());
-    // A question on the group is answered on the group, from wherever it came
+    // A question on the group from a global address is not answered either, nor a probe from there heard
+    Wire far_group;
+    far_group.from = "8.8.8.8";
+    far_group.inbox.emplace_back(question("_lantern._tcp.local", 12), 5353);
+    const auto ignored = made->serve_once(far_group, std::chrono::milliseconds(10));
+    REQUIRE(ignored);
+    CHECK_FALSE(*ignored);
+    CHECK(far_group.sent.empty());
+    // A question on the group is answered on the group
     Wire group;
     group.inbox.emplace_back(question("_lantern._tcp.local", 12), 5353);
     const auto answered = made->serve_once(group, std::chrono::milliseconds(10));

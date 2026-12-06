@@ -916,11 +916,12 @@ Result<bool> DnssdResponder::serve_once(UdpSocket& socket, std::chrono::millisec
     if (!*got || (*got)->size > max_query)
         return false;
     const Datagram& datagram = **got;
+    // Only a host of the local network is heard (RFC 6762 § 2): a datagram from elsewhere is spoofed or
+    // misrouted
+    if (!is_local_address(datagram.address_view()))
+        return false;
     const auto answered = answer(std::span<const std::byte>(buffer.data(), datagram.size), datagram.port);
     if (!answered)
-        return false;
-    // A legacy question comes from a host that may be on another network: the rule of the datagram reply
-    if (answered->unicast && !is_local_address(datagram.address_view()))
         return false;
     const Result<void> sent = answered->unicast
         ? socket.send_to(datagram.address_view(), datagram.port, as_span(answered->message))
@@ -948,7 +949,9 @@ Result<void> DnssdResponder::claim(UdpSocket& socket, const ProbeOptions& option
                 = socket.receive(buffer, std::max(milliseconds(1), duration_cast<milliseconds>(end - now)));
             if (!got)
                 return std::unexpected(got.error());
-            if (*got && (*got)->size <= max_query)
+            // A probe from a source outside the local network cannot claim the name: one host would force
+            // every rename
+            if (*got && (*got)->size <= max_query && is_local_address((*got)->address_view()))
                 conflict = conflict || conflicts(std::span<const std::byte>(buffer.data(), (*got)->size));
         }
     };

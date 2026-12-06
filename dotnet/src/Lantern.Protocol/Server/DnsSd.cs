@@ -73,6 +73,7 @@ public sealed class DiscoveryLimiter
 {
     private readonly Dictionary<string, List<long>> _events = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
+    private long _purged = long.MinValue;
 
     /// <summary>A limiter: <paramref name="count"/> answers in <paramref name="window"/> milliseconds per address.</summary>
     public DiscoveryLimiter(int count = 5, int window = 1000)
@@ -92,8 +93,10 @@ public sealed class DiscoveryLimiter
     {
         lock (_lock)
         {
-            if (_events.Count > 10000)
+            // At most once a window: a full table is not walked at every datagram
+            if (_events.Count > 10000 && (_purged == long.MinValue || now - _purged >= Window))
             {
+                _purged = now;
                 foreach (var key in _events.Where(e => now - e.Value[^1] >= Window).Select(e => e.Key).ToList())
                 {
                     _events.Remove(key);
