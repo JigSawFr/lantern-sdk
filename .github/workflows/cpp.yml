@@ -313,7 +313,7 @@ jobs:
   # UBSan, as Aurore's fuzz job: seeded with the repository's corpus and the
   # specification's examples, the corpus each grows kept from one run to the
   # next; an input that crashes goes up as an artifact. One target per core
-  # at a time: the eleven minutes of fuzzing take three on the runner's four.
+  # at a time: the sixteen minutes of fuzzing take four on the runner's four.
   fuzz:
     name: linux (fuzz)
     runs-on: ubuntu-26.04
@@ -353,7 +353,7 @@ jobs:
             target=$1
             mkdir -p "fuzz-corpus/$target"
             seeds=(cpp/tests/fuzz/corpus/"$target")
-            case $target in json|problem|homebrew|discovery|grant) seeds+=(spec/examples/v1 spec/examples/v1/invalid) ;; esac
+            case $target in json|problem|homebrew|discovery|grant|sync) seeds+=(spec/examples/v1 spec/examples/v1/invalid) ;; esac
             status=0
             build/fuzz/tests/fuzz/lantern_fuzz_"$target" -max_total_time=60 -max_len=16384 -timeout=10 \
               -artifact_prefix="fuzz-crashes/$target-" "fuzz-corpus/$target" "${seeds[@]}" > "fuzz-logs/$target.log" 2>&1 || status=$?
@@ -362,6 +362,7 @@ jobs:
           }
           export -f fuzz
           printf '%s\n' json paths problem homebrew signature discovery http_signature certificate sse save grant \
+            url gunzip range sync dnssd \
             | xargs -P "$(nproc)" -I {} bash -c 'fuzz {}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
