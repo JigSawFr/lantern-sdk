@@ -1,5 +1,5 @@
-#include <lantern/hkdf.hpp>
 #include <lantern/client.hpp>
+#include <lantern/hkdf.hpp>
 
 #include "client_internal.hpp"
 

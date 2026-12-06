@@ -528,8 +528,8 @@ class Client
   public:
     // Overwrites the bearer token before its memory is freed; the copies and moves stay what they were
     ~Client();
-    Client(const Client&)            = default;
-    Client(Client&&)                 = default;
+    Client(const Client&) = default;
+    Client(Client&&)      = default;
 
   private:
     Client(Transport& transport, const ClientConfig& config);

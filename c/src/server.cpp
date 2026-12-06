@@ -14,8 +14,8 @@
 #include <string_view>
 #include <utility>
 
-#include <lantern/hkdf.hpp>
 #include <lantern/accounts.hpp>
+#include <lantern/hkdf.hpp>
 #include <lantern/homebrew.hpp>
 #include <lantern/server.hpp>
 #include <lantern/sha256.hpp>

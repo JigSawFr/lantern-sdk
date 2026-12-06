@@ -8,10 +8,10 @@
 #include <span>
 #include <string_view>
 
-#include <lantern/hkdf.hpp>
 #include <lantern/device_key.hpp>
 #include <lantern/digest.hpp>
 #include <lantern/ed25519.hpp>
+#include <lantern/hkdf.hpp>
 #include <lantern/http_signature.hpp>
 #include <lantern/tls.hpp>
 

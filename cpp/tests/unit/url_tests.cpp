@@ -48,8 +48,8 @@ TEST_CASE("url: a target cannot carry a request-line or header injection")
 
 TEST_CASE("url: the characters a target may keep")
 {
-    for (const char* good : { "https://example.org/a%20b", "https://example.org/a/b.c-d_e~f", "https://example.org/?a=b&c=%2F",
-             "https://example.org/\xC3\xB8" })
+    for (const char* good : { "https://example.org/a%20b", "https://example.org/a/b.c-d_e~f",
+             "https://example.org/?a=b&c=%2F", "https://example.org/\xC3\xB8" })
     {
         CAPTURE(good);
         CHECK(split_url(good));
