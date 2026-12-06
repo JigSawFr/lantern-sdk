@@ -63,6 +63,9 @@ Future<void> main() async {
         'saves',
         'requests',
         'admin',
+        'events',
+        'sync.read',
+        'sync.write',
       ]),
     );
   final server = LanternServer(
@@ -79,6 +82,9 @@ Future<void> main() async {
       ),
       saves: SaveOptions(MemorySaves()),
       requests: MemoryRequests(),
+      events: const EventOptions(),
+      sync: MemorySyncStore(entropy: entropy),
+      peers: const PeersOptions(),
       entropy: entropy,
     ),
   );
@@ -90,7 +96,15 @@ Future<void> main() async {
     json: {
       'schema': 1,
       'device': 'Families console',
-      'scopes': ['library', 'saves', 'requests', 'admin'],
+      'scopes': [
+        'library',
+        'saves',
+        'requests',
+        'admin',
+        'events',
+        'sync.read',
+        'sync.write',
+      ],
       'key': key.document,
     },
   );

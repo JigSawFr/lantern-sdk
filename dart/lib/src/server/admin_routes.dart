@@ -336,6 +336,7 @@ extension _Admin on LanternServer {
     await _revokePairingTokensOf(name);
     await _forgetSaves(name);
     await _forgetRequests(name);
+    await _forgetSync(name);
   }
 
   /// Revokes the tokens of [account] that a pairing approved and no device has

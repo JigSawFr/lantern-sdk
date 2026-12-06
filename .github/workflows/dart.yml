@@ -135,6 +135,6 @@ jobs:
           python ../spec/conformance/run.py http://127.0.0.1:8090/ --origin https://app.example.org \
             | tee "$RUNNER_TEMP/demo.txt"
           kill "$pid"
-          grep -q '^Levels reached .*: Lantern Core +titles +homebrew +cheats$' "$RUNNER_TEMP/demo.txt"
+          grep -q '^Levels reached .*: Lantern Core +titles +homebrew +cheats +peers +deltas$' "$RUNNER_TEMP/demo.txt"
       - name: The levels reached
         run: grep -A1 'Levels reached' "$RUNNER_TEMP/demo.txt" >> "$GITHUB_STEP_SUMMARY"

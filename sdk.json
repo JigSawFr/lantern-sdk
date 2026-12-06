@@ -564,7 +564,7 @@
         },
         "dart": {
           "client": "no",
-          "server": "no"
+          "server": "yes"
         },
         "dotnet": {
           "client": "yes",
@@ -601,7 +601,7 @@
         },
         "dart": {
           "client": "no",
-          "server": "no"
+          "server": "yes"
         },
         "dotnet": {
           "client": "yes",
@@ -638,7 +638,7 @@
         },
         "dart": {
           "client": "no",
-          "server": "no"
+          "server": "yes"
         },
         "dotnet": {
           "client": "yes",
@@ -712,7 +712,7 @@
         },
         "dart": {
           "client": "no",
-          "server": "no"
+          "server": "yes"
         },
         "dotnet": {
           "client": "yes",
@@ -726,7 +726,7 @@
     "typescript": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "go": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "rust": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
-    "dart": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves"
+    "dart": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas"
   },
   "calls": [
     {
@@ -898,13 +898,14 @@
         "c": "lantern_export_static_library",
         "python": "export",
         "typescript": "writeStatic",
-        "dart": null
+        "dart": "exportStatic"
       },
       "where": {
         "cpp": "cpp/include/lantern/static_export.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/static.py",
-        "typescript": "typescript/src/node/index.ts"
+        "typescript": "typescript/src/node/index.ts",
+        "dart": "dart/lib/io.dart"
       }
     },
     {
@@ -1023,7 +1024,7 @@
       "language": "dart",
       "path": "dart/example/demo_server.dart",
       "title": "Serves a small fictional library with the Dart server, for the conformance suite and for trying a client",
-      "source": "// Serves a small fictional library with the Dart server, for the conformance\n// suite and for trying a client.\n//\n//     dart run example/demo_server.dart --addr 127.0.0.1:8090\n//     python3 spec/conformance/run.py http://127.0.0.1:8090/\n//\n// It speaks plain HTTP on a loopback address only (SPEC.md § 2): TLS is the\n// application's, and this demo has none. `--pairing public` (or `private`,\n// which asks for a token) also pairs devices (SPEC.md § 5.2) and takes tokens\n// bound to a key (§ 5.4), keeps save backups (§ 9) and requests (§ 11) and offers\n// the administration (§ 5.7). A demo has no sign-in, so it approves nothing: an\n// application's own page calls `LanternServer.approvePairing`, as the tests do.\n\nimport 'dart:io';\n\nimport 'package:lantern_protocol/server.dart';\nimport 'package:lantern_protocol/server_io.dart';\n\nimport '_demo_library.dart';\n\nString? _argument(List<String> arguments, String name) {\n  final at = arguments.indexOf(name);\n  return at >= 0 && at + 1 < arguments.length ? arguments[at + 1] : null;\n}\n\nFuture<void> main(List<String> arguments) async {\n  final addr = _argument(arguments, '--addr') ?? '127.0.0.1:8090';\n  final split = splitAddress(addr);\n  final host = split?.$1 ?? '';\n  final port = split?.$2;\n  if (port == null || !(await InternetAddress.lookup(host)).first.isLoopback) {\n    stderr.writeln(\n      'demo: plain HTTP is for a loopback address only (SPEC.md § 2); '\n      '$addr is not one',\n    );\n    exit(1);\n  }\n  ServerAuth? auth;\n  MemoryAccounts? accounts;\n  final mode = _argument(arguments, '--pairing');\n  if (mode != null) {\n    if (mode != 'public' && mode != 'private') {\n      stderr.writeln('demo: --pairing: public or private, not $mode');\n      exit(1);\n    }\n    accounts = MemoryAccounts()\n      ..insert(\n        const AccountInfo('demo', [\n          'library',\n          'cheats.write',\n          'saves',\n          'requests',\n          'admin',\n        ]),\n      );\n    auth = ServerAuth(\n      accounts,\n      MemoryTokens(),\n      public: mode == 'public',\n      admin: accounts,\n    );\n  }\n  final server = LanternServer(\n    await demoLibrary(),\n    ServerOptions(\n      uid: demoUid,\n      name: 'Demo shelf',\n      base: demoBase,\n      softwareName: 'lantern-demo-dart',\n      softwareVersion: '0.5.0',\n      motd: 'A fictional library, for tests.',\n      corsOrigins: const [demoOrigin],\n      auth: auth,\n      saves: auth == null ? null : SaveOptions(MemorySaves()),\n      requests: auth == null ? null : MemoryRequests(),\n    ),\n  );\n  final http = await serve(server, address: host, port: port);\n  final shown = host.contains(':') ? '[$host]' : host;\n  stderr.writeln('demo: serving on http://$shown:${http.port}$demoBase/v1');\n}\n"
+      "source": "// Serves a small fictional library with the Dart server, for the conformance\n// suite and for trying a client.\n//\n//     dart run example/demo_server.dart --addr 127.0.0.1:8090\n//     python3 spec/conformance/run.py http://127.0.0.1:8090/\n//\n// It speaks plain HTTP on a loopback address only (SPEC.md § 2): TLS is the\n// application's, and this demo has none. `--pairing public` (or `private`,\n// which asks for a token) also pairs devices (SPEC.md § 5.2) and takes tokens\n// bound to a key (§ 5.4), keeps save backups (§ 9) and requests (§ 11) and offers\n// the administration (§ 5.7). A demo has no sign-in, so it approves nothing: an\n// application's own page calls `LanternServer.approvePairing`, as the tests do.\n\nimport 'dart:io';\n\nimport 'package:lantern_protocol/server.dart';\nimport 'package:lantern_protocol/server_io.dart';\n\nimport '_demo_library.dart';\n\nString? _argument(List<String> arguments, String name) {\n  final at = arguments.indexOf(name);\n  return at >= 0 && at + 1 < arguments.length ? arguments[at + 1] : null;\n}\n\nFuture<void> main(List<String> arguments) async {\n  final addr = _argument(arguments, '--addr') ?? '127.0.0.1:8090';\n  final split = splitAddress(addr);\n  final host = split?.$1 ?? '';\n  final port = split?.$2;\n  if (port == null || !(await InternetAddress.lookup(host)).first.isLoopback) {\n    stderr.writeln(\n      'demo: plain HTTP is for a loopback address only (SPEC.md § 2); '\n      '$addr is not one',\n    );\n    exit(1);\n  }\n  ServerAuth? auth;\n  MemoryAccounts? accounts;\n  final mode = _argument(arguments, '--pairing');\n  if (mode != null) {\n    if (mode != 'public' && mode != 'private') {\n      stderr.writeln('demo: --pairing: public or private, not $mode');\n      exit(1);\n    }\n    accounts = MemoryAccounts()\n      ..insert(\n        const AccountInfo('demo', [\n          'library',\n          'cheats.write',\n          'saves',\n          'requests',\n          'admin',\n          'sync.read',\n          'sync.write',\n        ]),\n      );\n    auth = ServerAuth(\n      accounts,\n      MemoryTokens(),\n      public: mode == 'public',\n      admin: accounts,\n    );\n  }\n  final server = LanternServer(\n    await demoLibrary(),\n    ServerOptions(\n      uid: demoUid,\n      name: 'Demo shelf',\n      base: demoBase,\n      softwareName: 'lantern-demo-dart',\n      softwareVersion: '0.5.0',\n      motd: 'A fictional library, for tests.',\n      corsOrigins: const [demoOrigin],\n      auth: auth,\n      saves: auth == null ? null : SaveOptions(MemorySaves()),\n      requests: auth == null ? null : MemoryRequests(),\n      sync: auth == null ? null : MemorySyncStore(),\n      events: const EventOptions(),\n      peers: const PeersOptions(),\n    ),\n  );\n  final http = await serve(server, address: host, port: port);\n  final shown = host.contains(':') ? '[$host]' : host;\n  stderr.writeln('demo: serving on http://$shown:${http.port}$demoBase/v1');\n}\n"
     },
     {
       "id": "read-library",
@@ -1052,6 +1053,13 @@
       "path": "dart/example/serve_io.dart",
       "title": "Serves a library over Lantern with dart:io: the apps in a folder's files, to every client of the network",
       "source": "// Serves a library over Lantern with dart:io: the apps in a folder's files, to every client of the network.\n//\n//     dart run example/serve_io.dart ./games 8090\n//\n// Plain HTTP is for a loopback address (SPEC.md § 2): put TLS in front of it, or give `serve` a SecurityContext.\n\nimport 'dart:io';\nimport 'dart:math';\n\nimport 'package:lantern_protocol/lantern_protocol.dart';\nimport 'package:lantern_protocol/server.dart';\nimport 'package:lantern_protocol/server_io.dart';\n\nFuture<void> main(List<String> arguments) async {\n  if (arguments.length < 2) {\n    stderr.writeln('usage: serve_io.dart <folder of .nsp files> <port>');\n    exit(2);\n  }\n  final library = MemoryLibrary('/api/lantern');\n  for (final file in Directory(arguments[0]).listSync().whereType<File>()) {\n    final name = file.uri.pathSegments.last;\n    if (!name.endsWith('.nsp')) {\n      continue;\n    }\n    // A Switch game is named by its title id: 0100AB1200010000.nsp\n    final id = name.substring(0, name.length - 4);\n    await library.addAppFile(\n      App(\n        id: '',\n        platform: 'switch',\n        titleId: id,\n        appId: id,\n        type: 'base',\n        versionCode: 0,\n        name: id,\n        size: 0,\n        format: 'nsp',\n        sha256: '',\n        file: '',\n      ),\n      file.path,\n    );\n  }\n  final server = LanternServer(\n    library,\n    ServerOptions(uid: uuidV4(secureBytes(16)), name: 'My shelf'),\n  );\n  final http = await serve(server, port: int.parse(arguments[1]));\n  stdout.writeln('serving on http://127.0.0.1:${http.port}/');\n}\n\nList<int> secureBytes(int count) {\n  final out = List<int>.filled(count, 0);\n  final random = Random.secure();\n  for (var i = 0; i < count; i++) {\n    out[i] = random.nextInt(256);\n  }\n  return out;\n}\n"
+    },
+    {
+      "id": "serve-lan",
+      "language": "dart",
+      "path": "dart/example/serve_lan.dart",
+      "title": "Serves a shelf that a household finds on its network, and that tells its devices what changes: events (SPEC.md § 18), sync (§ 20), grants for peers (§ 19), answers to LAN discovery (§ 4.1) and DNS-SD",
+      "source": "// Serves a shelf that a household finds on its network, and that tells its\n// devices what changes: events (SPEC.md § 18), sync (§ 20), grants for peers\n// (§ 19), answers to LAN discovery (§ 4.1) and DNS-SD.\n//\n//     dart run example/serve_lan.dart 8443 [discovery-port] [cert.pem key.pem]\n//\n// With a certificate and its key the server speaks TLS, as one that others\n// reach must (SPEC.md § 2); without them it speaks plain HTTP on a loopback\n// address, which is for trying it. The UDP answer (port 47115 by default) and\n// the DNS-SD announcement (`_lantern._tcp`, with the `uid`, the `path` and the\n// versions) are what a client's discovery finds; a client trusts the server\n// only through TLS and pairing (SPEC.md § 4.1, L-4.1-5).\n\nimport 'dart:async';\nimport 'dart:io';\n\nimport 'package:lantern_protocol/lantern_protocol.dart';\nimport 'package:lantern_protocol/server.dart';\nimport 'package:lantern_protocol/server_io.dart';\n\nimport '_demo_library.dart';\n\nFuture<void> main(List<String> arguments) async {\n  final port = arguments.isEmpty ? 8090 : int.parse(arguments[0]);\n  final discovery = arguments.length > 1\n      ? int.parse(arguments[1])\n      : discoveryPort;\n  SecurityContext? context;\n  if (arguments.length > 3) {\n    context = SecurityContext()\n      ..useCertificateChain(arguments[2])\n      ..usePrivateKey(arguments[3]);\n  }\n\n  final accounts = MemoryAccounts()\n    ..insert(\n      const AccountInfo('family', [\n        'library',\n        'events',\n        'sync.read',\n        'sync.write',\n      ]),\n    );\n  final server = LanternServer(\n    await demoLibrary(),\n    ServerOptions(\n      uid: demoUid,\n      name: 'Household shelf',\n      base: demoBase,\n      auth: ServerAuth(accounts, MemoryTokens(), public: true),\n      // The stream and the long poll; a stream is ended after an hour and the\n      // client connects again with the last id it read.\n      events: const EventOptions(),\n      // Each account's wishes and installed lists, merged item by item, with\n      // deletions kept 30 days; a real application implements `SyncStore` over\n      // its database.\n      sync: MemorySyncStore(),\n      // Signed grants, which let one device give another a file of the shelf.\n      peers: const PeersOptions(),\n    ),\n  );\n  final http = await serve(server, port: port, context: context);\n\n  // What a client's discovery finds: a datagram's answer, and the DNS-SD\n  // service. Neither is trusted: the client checks TLS and pairs.\n  final responder = await DiscoveryResponder.start(\n    uid: server.uid,\n    name: server.name,\n    base: server.base,\n    httpsPort: http.port,\n    port: discovery,\n  );\n  stdout.writeln('discovery on UDP ${responder.port}');\n  try {\n    final advert = await DnssdAdvertiser.start(\n      name: server.name,\n      port: http.port,\n      txt: {'uid': server.uid, 'path': server.base, 'v': '1'},\n    );\n    stdout.writeln('DNS-SD: ${advert.advertised.instance}');\n    ProcessSignal.sigint.watch().listen((_) async {\n      await advert.stop();\n      await responder.stop();\n      server.shutdown();\n      await http.close();\n      exit(0);\n    });\n  } on Object catch (error) {\n    // mDNS is the network's: a host that has no group to join still serves\n    stdout.writeln('DNS-SD: not announced ($error)');\n  }\n\n  // An event of the application's own, which every stream and long poll that\n  // may read it gets (an application's own type starts with `x-`): here, once\n  // a minute.\n  Timer.periodic(const Duration(minutes: 1), (_) {\n    server.emit('x-shelf-note', {\n      'note': 'the shelf is up',\n    }, audience: const EventAudience(scope: 'library'));\n  });\n  stdout.writeln(\n    'serving on ${context == null ? 'http' : 'https'}://127.0.0.1:${http.port}/',\n  );\n}\n"
     },
     {
       "id": "serve-shelf",

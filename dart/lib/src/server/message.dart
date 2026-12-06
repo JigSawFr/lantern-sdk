@@ -5,6 +5,7 @@
 /// over, and an answer.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import '../transport.dart' show Headers;
@@ -80,6 +81,17 @@ final class StreamBody extends ReplyBody {
   const StreamBody(this.stream, this.length);
 }
 
+/// A body with no end known, written as it comes: the events of a stream
+/// (SPEC.md § 18.1). Whatever listens sends each chunk at once, with no
+/// `Content-Length`, and cancels the stream when the caller goes away.
+final class LiveBody extends ReplyBody {
+  /// The bytes, as they come.
+  final Stream<List<int>> stream;
+
+  /// A body written as it comes.
+  const LiveBody(this.stream);
+}
+
 /// An answer: its status and headers, and its body.
 final class ServerReply {
   /// The status.
@@ -98,7 +110,7 @@ final class ServerReply {
   Future<Uint8List> bytes() async => switch (body) {
     EmptyBody() => Uint8List(0),
     BytesBody(:final bytes) => bytes,
-    StreamBody(:final stream) => Uint8List.fromList([
+    StreamBody(:final stream) || LiveBody(:final stream) => Uint8List.fromList([
       for (final chunk in await stream.toList()) ...chunk,
     ]),
   };

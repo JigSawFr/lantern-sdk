@@ -9,8 +9,10 @@ import 'dart:convert' show utf8;
 import 'dart:io' as io;
 import 'dart:typed_data';
 
+import '../chunks.dart' show buildChunkIndex, chunksRefFor;
 import '../client.dart' show Entropy, secureEntropy;
 import '../digest.dart' show Sha256Sink, sha256Hex;
+import '../error.dart' show DocumentException;
 import '../generated/models.dart';
 import '../homebrew.dart' show checkPackage, manifestOf;
 import '../limits.dart' as limits;
@@ -82,6 +84,30 @@ Future<String> _hash(io.File file) async {
   return sink.closeHex();
 }
 
+/// Something of a library that changed, for the event `library` (SPEC.md
+/// § 18.2): its family (`apps`, `titles`, `sections`, `homebrew` or `cheats`),
+/// its platform, and what a rating cap reads it by: the title it is about, or
+/// its own ratings (a homebrew entry's).
+final class LibraryChange {
+  /// `apps`, `titles`, `sections`, `homebrew` or `cheats`.
+  final String family;
+
+  /// The platform's name.
+  final String platform;
+
+  /// The title it is about, when it is about one.
+  final String? titleId;
+
+  /// Its own ratings, when it has them (a homebrew entry).
+  final List<Rating>? ratings;
+
+  /// A change of [family] on [platform].
+  const LibraryChange(this.family, this.platform, {this.titleId, this.ratings});
+}
+
+/// What a library calls at each of its changes ([LanternLibrary.subscribe]).
+typedef ChangeListener = void Function(List<LibraryChange> changes);
+
 /// What a server serves. A library is asked for what it has when a request
 /// needs it; it answers, or throws a [ServerProblem] to answer with it. Any
 /// other error is a 500, told to `ServerOptions.onError`.
@@ -131,6 +157,17 @@ abstract class LanternLibrary {
   /// The journal of its changes, which `changes` and the title changes read;
   /// none by default.
   Journal? get journal => null;
+
+  /// Takes the [listener] to call at each change of the library, for the event
+  /// `library` (SPEC.md § 18.2); a library that does not tell its changes
+  /// leaves it as it is, and a server then records none.
+  void subscribe(ChangeListener listener) {}
+
+  /// The chunk index (SPEC.md § 22.1, the bytes of the document) of the file
+  /// with this SHA-256, or `null` when it has none: the family `deltas` is
+  /// offered when [offers] says so, and the server answers 404 for a file
+  /// without an index.
+  Future<Uint8List?> chunks(String sha256) async => null;
 
   /// Whether clients may write cheat sets (scope `cheats.write`, SPEC.md § 10):
   /// then [writeCheat] and [deleteCheat] are the library's to implement. A
@@ -243,6 +280,7 @@ App _rebuilt(
   String? sha256,
   String? file,
   String? added,
+  ChunksRef? chunks,
 }) => App(
   id: id ?? a.id,
   platform: a.platform,
@@ -262,7 +300,7 @@ App _rebuilt(
   atlas: a.atlas,
   installedSize: a.installedSize,
   mirrors: a.mirrors,
-  chunks: a.chunks,
+  chunks: chunks ?? a.chunks,
   extra: a.extra,
 );
 
@@ -282,6 +320,8 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
   final List<Section> _sections = <Section>[];
   final Map<String, LibraryFile> _media = <String, LibraryFile>{};
   final List<_Entry> _journal = <_Entry>[];
+  final List<ChangeListener> _listeners = <ChangeListener>[];
+  final Map<String, Uint8List> _chunks = <String, Uint8List>{};
   final String _epoch;
   int _position = 0;
   int _floor = 0;
@@ -310,6 +350,61 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
     'cheats',
     'sections',
   ];
+
+  void _announce(LibraryChange change) {
+    for (final listener in List<ChangeListener>.of(_listeners)) {
+      listener([change]);
+    }
+  }
+
+  @override
+  void subscribe(ChangeListener listener) => _listeners.add(listener);
+
+  /// Keeps the chunk index [index] (SPEC.md § 22.1: the document as served,
+  /// from `chunk_index` of the generator) of the file with this [sha256]; the
+  /// family `deltas` is then offered. The index is not checked: a client does.
+  void addChunks(String sha256, List<int> index) {
+    _chunks[sha256] = Uint8List.fromList(index);
+  }
+
+  @override
+  Future<Uint8List?> chunks(String sha256) async => _chunks[sha256];
+
+  /// Writes the chunk index (SPEC.md § 22.1) of the app with [id]: the file is
+  /// cut as `lantern-cdc-1` cuts it (by [chunkerSize], one of the chunker's,
+  /// else the smallest that keeps its chunks about 16,384), the app gives its
+  /// `chunks`, and the family `deltas` is offered. The app as served is
+  /// returned; an empty file has none. Throws an [ArgumentError] for an app the
+  /// library does not hold, or a file no index can describe.
+  Future<App> addChunkIndex(String id, {int? chunkerSize}) async {
+    final at = _apps.indexWhere((a) => a.id == id);
+    if (at < 0) {
+      throw ArgumentError('no app $id');
+    }
+    final app = _apps[at];
+    final file = _files[app.file.split('/').last];
+    if (file == null || file.size == 0) {
+      return app;
+    }
+    final data = BytesBuilder(copy: false);
+    await for (final chunk in file.open(0, file.size)) {
+      data.add(chunk);
+    }
+    final bytes = data.takeBytes();
+    final Uint8List raw;
+    try {
+      raw = buildChunkIndex(Uint8List.fromList(bytes), chunkerSize).$2;
+    } on DocumentException catch (error) {
+      throw ArgumentError(error.message);
+    }
+    _chunks[app.sha256] = raw;
+    final indexed = _rebuilt(
+      app,
+      chunks: chunksRefFor('$base/v1/chunks/sha256/${app.sha256}', raw),
+    );
+    _apps[at] = indexed;
+    return indexed;
+  }
 
   void _record(_Change kind, String key, String platform) {
     _position++;
@@ -370,6 +465,7 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
     _record(_Change.added, id, added.platform);
     _apps.add(added);
     _files[fileId] = file;
+    _announce(LibraryChange('apps', added.platform, titleId: added.titleId));
     return added;
   }
 
@@ -390,6 +486,7 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
     final app = _apps.removeAt(at);
     _files.remove(app.file.split('/').last);
     _record(_Change.removed, app.id, app.platform);
+    _announce(LibraryChange('apps', app.platform, titleId: app.titleId));
   }
 
   /// Adds a title's sheet (SPEC.md § 7.1), or replaces the one of its platform
@@ -425,6 +522,9 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
       stored.platform,
     );
     _titles['${stored.platform}/${stored.titleId}'] = stored;
+    _announce(
+      LibraryChange('titles', stored.platform, titleId: stored.titleId),
+    );
     return stored;
   }
 
@@ -432,6 +532,7 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
   void removeTitle(String platform, String titleId) {
     if (_titles.remove('$platform/$titleId') != null) {
       _record(_Change.title, '$platform/$titleId', platform);
+      _announce(LibraryChange('titles', platform, titleId: titleId));
     }
   }
 
@@ -502,6 +603,13 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
     }
     _homebrew[key] = placedEntry;
     _files.addAll(stored);
+    _announce(
+      LibraryChange(
+        'homebrew',
+        placedEntry.platform,
+        ratings: placedEntry.ratings,
+      ),
+    );
     return placedEntry;
   }
 
@@ -512,6 +620,7 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
       for (final p in [old.package, ...?old.packages]) {
         _files.remove(p.file.split('/').last);
       }
+      _announce(LibraryChange('homebrew', platform, ratings: old.ratings));
     }
   }
 
@@ -550,6 +659,7 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
     );
     _cheats[id] = set;
     _cheatFiles[id] = file;
+    _announce(LibraryChange('cheats', set.platform, titleId: set.titleId));
     return set;
   }
 
@@ -568,11 +678,29 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
     _sections
       ..removeWhere((s) => s.id == id)
       ..add(section);
+    _announceSection(apps);
     return section;
   }
 
   /// Removes a shelf; nothing for one it does not hold.
-  void removeSection(String id) => _sections.removeWhere((s) => s.id == id);
+  void removeSection(String id) {
+    final old = _sections.where((s) => s.id == id).toList();
+    _sections.removeWhere((s) => s.id == id);
+    for (final section in old) {
+      _announceSection(section.apps);
+    }
+  }
+
+  // A shelf changed: for each platform of the apps it lists.
+  void _announceSection(List<String> apps) {
+    final platforms = <String>{
+      for (final a in _apps)
+        if (apps.contains(a.id)) a.platform,
+    }.toList()..sort();
+    for (final platform in platforms) {
+      _announce(LibraryChange('sections', platform));
+    }
+  }
 
   /// Serves an image on this library's origin (SPEC.md § 7.1): its name is
   /// `<sha256>.<extension>` (png, jpg, webp or gif), and a title's image has
@@ -605,7 +733,8 @@ final class MemoryLibrary extends LanternLibrary implements Journal {
       (throw ServerProblem.notFound('No such file; read the app again.'));
 
   @override
-  bool offers(String family) => _families.contains(family);
+  bool offers(String family) =>
+      _families.contains(family) || (family == 'deltas' && _chunks.isNotEmpty);
 
   @override
   Future<List<Title>> titles(List<String> languages) async =>

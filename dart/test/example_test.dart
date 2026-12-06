@@ -14,6 +14,7 @@ import 'package:lantern_protocol/io.dart';
 import 'package:lantern_protocol/lantern_protocol.dart';
 import 'package:test/test.dart';
 
+import '../example/_demo_library.dart' show demoUid;
 import 'support/servers.dart';
 
 void main() {
@@ -227,6 +228,57 @@ void main() {
       expect([for (final u in users) u.name], ['admin', 'family']);
       expect((await admin.adminRequests()).items.single.user, 'family');
       expect((await admin.adminDevices()).items, hasLength(2));
+    });
+
+    test('serve_lan.dart serves a shelf and answers LAN discovery', () async {
+      final port = await freePort();
+      final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final discovery = udp.port;
+      udp.close();
+      final process = await Process.start(Platform.resolvedExecutable, [
+        'run',
+        'example/serve_lan.dart',
+        '$port',
+        '$discovery',
+      ]);
+      addTearDown(process.kill);
+      final ready = Completer<void>();
+      process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
+            if (line.contains('serving on') && !ready.isCompleted) {
+              ready.complete();
+            }
+          });
+      await ready.future.timeout(const Duration(seconds: 90));
+
+      final transport = IoTransport();
+      addTearDown(transport.close);
+      final client = Client(
+        'http://127.0.0.1:$port/',
+        transport,
+        ClientOptions(platform: 'switch', userAgent: 'ExampleTest/1.0'),
+      );
+      final hello = await client.handshake();
+      expect(hello.uid, demoUid);
+
+      final socket = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(socket.close);
+      final answer = Completer<String>();
+      socket.listen((event) {
+        final datagram = socket.receive();
+        if (datagram != null && !answer.isCompleted) {
+          answer.complete(utf8.decode(datagram.data));
+        }
+      });
+      socket.send(discoveryRequest, InternetAddress.loopbackIPv4, discovery);
+      final reply = await answer.future.timeout(const Duration(seconds: 5));
+      expect(reply, contains('"uid":"$demoUid"'));
+      expect(reply, contains('"port":$port'));
     });
 
     test(

@@ -11,6 +11,9 @@ import 'dart:io' as io;
 import 'server.dart';
 import 'src/transport.dart' show Headers;
 
+export 'src/server/io_announce.dart'
+    show DiscoveryResponder, DnssdAdvertiser, instanceLabel, localAddresses;
+
 /// Serves [server] on [address] and [port] (0 takes a free one). Without a
 /// [context] the connection is plain HTTP, which SPEC.md § 2 allows on a
 /// loopback address only: that is the caller's to keep to, as is the choice of
@@ -70,6 +73,34 @@ Future<void> _handle(
         response.add(bytes);
       case StreamBody(:final stream):
         await response.addStream(stream);
+      case LiveBody(:final stream):
+        // No length, no chunks: the body ends when the connection does, and
+        // with the socket in hand a caller who goes away is seen at once, so
+        // that the server stops writing to them (SPEC.md § 18.4)
+        response
+          ..headers.chunkedTransferEncoding = false
+          ..headers.set('Connection', 'close');
+        final socket = await response.detachSocket();
+        final ended = Completer<void>();
+        late final StreamSubscription<List<int>> subscription;
+        void end() {
+          if (!ended.isCompleted) {
+            ended.complete();
+            unawaited(subscription.cancel());
+          }
+        }
+
+        subscription = stream.listen(
+          socket.add,
+          onDone: end,
+          onError: (Object _) => end(),
+          cancelOnError: true,
+        );
+        socket.listen((_) {}, onDone: end, onError: (Object _) => end());
+        await ended.future;
+        await socket.close().then<void>((_) {}, onError: (Object _) {});
+        socket.destroy();
+        return;
     }
     await response.close();
   } on Object {

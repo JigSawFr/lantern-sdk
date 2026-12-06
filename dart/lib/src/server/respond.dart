@@ -36,7 +36,8 @@ String? _chooseCoding(String header) {
     }
     accepted[name] = q;
   }
-  const supported = ['gzip'];
+  // A tie goes to br, then zstd, then gzip
+  const supported = ['br', 'zstd', 'gzip'];
   String? best;
   var top = 0.0;
   for (final coding in supported) {
@@ -48,6 +49,14 @@ String? _chooseCoding(String header) {
   }
   return best;
 }
+
+/// [body] in [coding] (`br`, `zstd` or `gzip`): Brotli at effort 4 and Zstandard
+/// at level 3 give JSON most of what more effort would, for a request's time.
+Uint8List _encode(String coding, Uint8List body) => switch (coding) {
+  'br' => BrotliCodec(level: 4, maxSize: null).compress(body),
+  'zstd' => ZstdCodec(level: 3, maxSize: null).compress(body),
+  _ => Uint8List.fromList(io.gzip.encode(body)),
+};
 
 /// `If-None-Match` as HTTP says (SPEC.md § 14): `*`, or a tag compared weakly.
 bool _etagMatches(String header, String etag) => header.split(',').any((raw) {
@@ -65,11 +74,13 @@ bool _etagMatches(String header, String etag) => header.split(',').any((raw) {
 Future<ServerReply> _jsonReply(
   ServerRequest request,
   int status,
-  Object? document,
-) async {
-  var body = Uint8List.fromList(utf8.encode(jsonEncode(document)));
+  Object? document, {
+  Uint8List? bytes,
+}) async {
+  var body = bytes ?? Uint8List.fromList(utf8.encode(jsonEncode(document)));
   final headers = Headers();
   _setCaching(headers, request);
+
   headers.set(
     'Vary',
     'Authorization, Lantern-Platform, Accept-Language, Accept-Encoding',
@@ -78,10 +89,10 @@ Future<ServerReply> _jsonReply(
   var tag = sha256Hex(body).substring(0, 32);
   if (body.length >= _compressFrom) {
     final coding = _chooseCoding(request.headers['Accept-Encoding'] ?? '');
-    if (coding == 'gzip') {
-      body = Uint8List.fromList(io.gzip.encode(body));
-      headers.set('Content-Encoding', 'gzip');
-      tag = '$tag-gzip';
+    if (coding != null) {
+      body = _encode(coding, body);
+      headers.set('Content-Encoding', coding);
+      tag = '$tag-$coding';
     }
   }
   final head = request.method == 'HEAD';

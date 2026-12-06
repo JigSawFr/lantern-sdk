@@ -204,6 +204,17 @@ extension _Backups on LanternServer {
   Map<String, Object?> _saveDocument(Save save) =>
       Save.fromJson(save.toJson()..['schema'] = docs.schema).toJson();
 
+  /// A backup kept: its event (SPEC.md § 18.2).
+  void _savedEvent(String owner, Save save) {
+    _record('save', {
+      'platform': save.platform,
+      'title_id': save.titleId,
+      'save_id': save.saveId,
+      'created': save.created,
+      if (save.device != null) 'device': save.device,
+    }, EventAudience(user: owner, platform: save.platform));
+  }
+
   /// Follows a backup that was kept: the oldest beyond `kept` per title and
   /// platform are dropped (SPEC.md § 9.1). Called under the saves' lock.
   Future<void> _prune(String owner, Save save) async {
@@ -352,6 +363,7 @@ extension _Backups on LanternServer {
       await saves.store.keep(owner, save, request.body);
       await _prune(owner, save);
     });
+    _savedEvent(owner, save);
     return _jsonReply(request, 201, _saveDocument(save));
   }
 
@@ -557,6 +569,7 @@ extension _Backups on LanternServer {
     );
     await saves.store.keepUpload(session.id, done);
     await _prune(session.user, done);
+    _savedEvent(session.user, done);
     final reply = await _jsonReply(request, 201, _saveDocument(done));
     reply.headers.set('Upload-Offset', '$received');
     return reply;
