@@ -71,7 +71,7 @@ LANGUAGES: list[dict[str, Any]] = [
     },
     {
         "id": "dotnet", "name": "C#", "folder": "dotnet", "status": "building", "role": "both",
-        "package": "Lantern.Protocol", "install": None, "adapters": [],
+        "package": "Lantern.Protocol", "install": None, "adapters": ["HttpClient (pinned TLS)", "ASP.NET Core"],
     },
 ]
 #: Where each language's calls are looked for.
@@ -85,6 +85,7 @@ LEVEL_FILES = {
     "go": ("go/server/conformance_test.go", r'^const LEVELS = "(.*)"$'),
     "rust": ("rust/tests/server_conformance.rs", r'^const LEVELS: &str = "(.*)";$'),
     "dart": ("dart/test/server_conformance_test.dart", r"^const String levels =\s*'(.*)';$"),
+    "dotnet": ("dotnet/tests/Lantern.Protocol.Tests/ServerConformanceTests.cs", r'^    public const string Levels = "(.*)";$'),
 }
 SUPPORT = {"✓": "yes", "◐": "partial", "–": "no"}
 COLUMN_ID = {"C++": "cpp", "C": "c", "Python": "python", "TypeScript": "typescript", "Go": "go", "Rust": "rust", "Dart": "dart", "C#": "dotnet"}

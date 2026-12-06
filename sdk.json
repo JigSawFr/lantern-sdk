@@ -122,7 +122,10 @@
       "role": "both",
       "package": "Lantern.Protocol",
       "install": null,
-      "adapters": [],
+      "adapters": [
+        "HttpClient (pinned TLS)",
+        "ASP.NET Core"
+      ],
       "requires": ".NET 10+",
       "readme": "dotnet/README.md"
     }
@@ -161,7 +164,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -726,7 +729,8 @@
     "typescript": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "go": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "rust": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
-    "dart": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas"
+    "dart": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
+    "dotnet": "Lantern Core"
   },
   "calls": [
     {

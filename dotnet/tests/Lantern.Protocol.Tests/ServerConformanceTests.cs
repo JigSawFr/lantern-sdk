@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MIT
+
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.RegularExpressions;
+using Lantern.Demo;
+using Lantern.Server;
+using Xunit;
+
+namespace Lantern.Tests;
+
+/// <summary>
+/// The specification's conformance suite (spec/conformance/run.py) against the demo server over loopback, as a library
+/// served to everyone. It needs a Python with <c>jsonschema</c> and <c>referencing</c> (spec/tools/requirements.txt):
+/// <c>LANTERN_PYTHON</c> names it, and the test does nothing without it.
+/// </summary>
+public sealed partial class ServerConformanceTests
+{
+    /// <summary>The conformance levels the demo server reaches (SPEC.md § 17): tools/site_data.py reads them from here for the site.</summary>
+    public const string Levels = "Lantern Core";
+
+    private static readonly string[] Required =
+    [
+        "handshake.well-known", "handshake.v1", "handshake.platforms", "auth.unknown-token", "apps.list", "files.range", "cors.preflight",
+    ];
+
+    private static readonly string[] Discovery = ["discovery.reply", "discovery.rate", "discovery.dns-sd"];
+
+    private static string? Python => Environment.GetEnvironmentVariable("LANTERN_PYTHON");
+
+    private static string Suite()
+    {
+        var folder = AppContext.BaseDirectory;
+        while (folder is not null && !File.Exists(Path.Combine(folder, "spec", "conformance", "run.py")))
+        {
+            folder = Path.GetDirectoryName(folder);
+        }
+
+        return Path.Combine(folder ?? throw new InvalidOperationException("no spec/conformance/run.py above the tests"), "spec", "conformance", "run.py");
+    }
+
+    private static async Task<string> RunAsync(IEnumerable<string> arguments)
+    {
+        var info = new ProcessStartInfo(Python!)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,   // the suite writes "§", and Windows reads the console's code page
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
+        };
+        info.Environment["PYTHONUTF8"] = "1";
+        info.ArgumentList.Add(Suite());
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(info)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var errors = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        var text = (await output).Replace("\r\n", "\n", StringComparison.Ordinal);   // Python writes CRLF on Windows
+        Assert.True(process.ExitCode == 0, text + await errors);
+        return text;
+    }
+
+    private static int FreeUdpPort()
+    {
+        using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        return ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+    }
+
+    [Fact]
+    public async Task TheSuitePassesOverTheDemoLibraryServedToEveryone()
+    {
+        if (Python is null)
+        {
+            return; // LANTERN_PYTHON is not set
+        }
+
+        await using var served = await Served.StartAsync();
+
+        // LAN discovery: the UDP responder and the DNS-SD advertiser, answering on loopback ports the test chooses
+        // (no group is joined)
+        await using var responder = DiscoveryResponder.Start(
+            served.Server.Uid, served.Server.Name, served.Server.Base, served.Port, port: 0, host: IPAddress.Loopback);
+        var mdns = FreeUdpPort();
+        await using var advertiser = await DnssdAdvertiser.StartAsync(
+            served.Server.Name,
+            served.Port,
+            new Dictionary<string, string> { ["uid"] = served.Server.Uid, ["path"] = served.Server.Base, ["v"] = "1" },
+            addresses: ["127.0.0.1"],
+            multicast: false,
+            mdnsPort: mdns,
+            host: IPAddress.Loopback,
+            ipVersion: IpVersion.V4);
+        var output = await RunAsync(
+        [
+            served.Url, "--origin", DemoLibrary.Origin, "--discover", "127.0.0.1", "--discover-port", responder.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "--dns-sd", "127.0.0.1:" + mdns.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ]);
+        Assert.Matches(Passed(), output);
+        Assert.Contains("Levels reached (SPEC.md § 17, draft 0.11): " + Levels + "\n", output, StringComparison.Ordinal);
+        foreach (var id in Required.Concat(Discovery))
+        {
+            var lines = output.Split('\n').Where(l => Regex.IsMatch(l, @"^\w+\s+§ \S+\s+" + Regex.Escape(id) + @"\s")).ToList();
+
+            // A check the suite runs more than once passes each time; one it does not run for this server is not here
+            if (Discovery.Contains(id))
+            {
+                Assert.NotEmpty(lines);
+            }
+
+            Assert.All(lines, l => Assert.StartsWith("PASS", l, StringComparison.Ordinal));
+        }
+    }
+
+    [GeneratedRegex(@"\d+ passed, 0 failed")]
+    private static partial Regex Passed();
+}

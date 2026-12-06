@@ -1,8 +1,10 @@
 # The C# library (dotnet/): the generated models against the specification's
 # schemas, restore from the lock files, the build with every
 # warning an error, dotnet format, the tests (the specification's vectors
-# among them, and the client against the malicious test server) on Linux, macOS and Windows, the packages checked for known
-# vulnerabilities, and the NuGet package built (not published: a release is
+# among them, the client against the malicious test server, and the server
+# against the specification's conformance suite, in the tests and as a
+# program) on Linux, macOS and Windows, the packages checked for known
+# vulnerabilities, and the NuGet packages built (not published: a release is
 # one version for every language, RELEASING.md).
 name: dotnet
 
@@ -52,7 +54,9 @@ jobs:
           dotnet list Lantern.slnx package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
           if grep -q "has the following vulnerable packages" vulnerable.txt; then exit 1; fi
       - name: The NuGet package builds
-        run: dotnet pack src/Lantern.Protocol --no-restore -c Release -o ${{ runner.temp }}/nupkg
+        run: |
+          dotnet pack src/Lantern.Protocol --no-restore -c Release -o ${{ runner.temp }}/nupkg
+          dotnet pack src/Lantern.Server.AspNetCore --no-restore -c Release -o ${{ runner.temp }}/nupkg
 
   test:
     name: tests (${{ matrix.os }})
@@ -75,9 +79,48 @@ jobs:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
           activate-environment: true
-      - name: Install the malicious test server's requirements
-        run: uv pip install "cryptography>=42"
+      - name: Install the malicious test server's and the conformance suite's requirements
+        run: |
+          uv pip install "cryptography>=42"
+          uv pip install -r ../spec/tools/requirements.txt
       - name: dotnet test (the client against every scenario of the malicious test server, python/tools/hostile_server.py)
         env:
           LANTERN_PYTHON: python
         run: dotnet test -c Release
+
+  conformance:
+    name: the conformance suite against the demo server, as a program
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: dotnet/global.json
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+      - name: Install the suite's requirements
+        working-directory: ${{ github.workspace }}
+        run: uv pip install -r spec/tools/requirements.txt
+      - run: dotnet build src/Lantern.Demo -c Release
+      - name: The demo server, as a program, answers the suite from outside
+        run: |
+          set -o pipefail
+          dotnet run --no-build -c Release --project src/Lantern.Demo -- --addr 127.0.0.1:8090 &
+          pid=$!
+          for _ in $(seq 100); do
+            curl -fsS http://127.0.0.1:8090/.well-known/lantern >/dev/null && break
+            sleep 0.3
+          done
+          python ../spec/conformance/run.py http://127.0.0.1:8090/ --origin https://app.example.org \
+            | tee "$RUNNER_TEMP/demo.txt"
+          kill "$pid"
+          grep -q '^Levels reached .*: Lantern Core$' "$RUNNER_TEMP/demo.txt"
+      - name: The levels reached
+        run: grep -A1 'Levels reached' "$RUNNER_TEMP/demo.txt" >> "$GITHUB_STEP_SUMMARY"
