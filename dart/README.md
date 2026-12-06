@@ -4,7 +4,7 @@ The Dart library of the [Lantern protocol](https://lantern.boreale.dev/), the
 open protocol between console homebrews and the library servers people run at
 home. Pure Dart: it runs on the Dart VM, in Flutter (Android, iOS, desktop, web)
 and, for what does not touch the network, anywhere Dart compiles. Draft 0.11,
-nothing released yet. The plan is in the workbench; this README says what is
+published on pub.dev with the SDK's releases. The plan is in the workbench; this README says what is
 there.
 
 ## What is there

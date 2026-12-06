@@ -65,9 +65,15 @@ npm install lantern-protocol@0.5.0
 npm audit signatures
 ```
 
-The Python package, the npm tarball and the source archive can also be
+pub.dev keeps no attestation: the Dart package's files are the ones of
+`lantern-dart-0.5.0.tar.gz`, attested on GitHub (the release builds the
+package again from the tag before it uploads it, and fails unless it holds
+the same files), and `dart pub get` checks each downloaded package against
+the SHA-256 pub.dev states.
+
+The Python package, the npm tarball, the Dart archive and the source archive can also be
 built again, byte for byte, and compared with the release:
-`tools/reproduce.sh release v0.5.0`.
+`tools/reproduce.sh release v0.5.0 python npm dart source`.
 
 A file that fails any of these checks is not ours: please report it as a
 flaw, as above.

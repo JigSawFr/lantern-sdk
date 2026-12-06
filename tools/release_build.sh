@@ -9,6 +9,9 @@
 #           (needs a Python with tools/release-requirements.txt installed: $PYTHON)
 #   npm     the npm tarball of lantern-protocol, as published (without
 #           "private"), and its SBOM (needs Node and npm)
+#   dart    the Dart package's files as pub.dev will have them (lantern-dart-VERSION.tar.gz,
+#           what `dart pub publish` uploads, without `publish_to: none`), and its
+#           SBOM (needs a Dart on the PATH: the release's is the one dart.yml pins)
 #   source  lantern-sdk-VERSION.tar.gz, git archive of the commit
 #   cpp     the C++ library installed for this machine (static library,
 #           headers, CMake package Lantern), and its SBOM
@@ -33,12 +36,12 @@ parts=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) OUT=$2; shift 2 ;;
-    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
-    python|npm|source|cpp|c) parts+=("$1"); shift ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    python|npm|dart|source|cpp|c) parts+=("$1"); shift ;;
     *) echo "release_build.sh: unknown part $1" >&2; exit 2 ;;
   esac
 done
-[ ${#parts[@]} -gt 0 ] || { echo "release_build.sh: which part? (python npm source cpp c)" >&2; exit 2; }
+[ ${#parts[@]} -gt 0 ] || { echo "release_build.sh: which part? (python npm dart source cpp c)" >&2; exit 2; }
 
 REF=${LANTERN_REF:-HEAD}
 COMMIT=$(git -C "$ROOT" rev-parse --verify "$REF^{commit}")
@@ -136,6 +139,28 @@ for part in "${parts[@]}"; do
       info "echo node \$(node --version)" "echo npm \$(npm --version)" \
         "cd '$WORK/src/typescript' && echo typescript \$(npx --no-install tsc --version)"
       ls "$OUT"/lantern-protocol-*
+      ;;
+    dart)
+      (
+        cd "$WORK/src/dart"
+        # Published: `publish_to: none` keeps a checkout from being published by
+        # mistake; the release's archive is the one without it
+        sed -i '/^publish_to:/d' pubspec.yaml
+        dart pub get > /dev/null
+        dart pub publish --to-archive="$WORK/pub.tar.gz" > /dev/null
+        # pub stamps the files with the time of the build: the same files,
+        # packed again with the commit's time, as the other archives are
+        mkdir -p "$WORK/dart-pkg/lantern-dart-$VERSION"
+        tar -xzf "$WORK/pub.tar.gz" -C "$WORK/dart-pkg/lantern-dart-$VERSION"
+        pack "$WORK/dart-pkg" "lantern-dart-$VERSION" "$WORK/lantern-dart-$VERSION.tar.gz"
+        # What it was built against: pub's resolution, the day of the build
+        dart pub deps --json > "$WORK/dart-deps.json"
+        python3 "$ROOT/tools/sbom.py" dart --deps "$WORK/dart-deps.json" --lock pubspec.lock \
+          --version "$VERSION" -o "$WORK/lantern-dart-$VERSION.cdx.json"
+      )
+      cp "$WORK/lantern-dart-$VERSION.tar.gz" "$WORK/lantern-dart-$VERSION.cdx.json" "$OUT/"
+      info "dart --version"
+      ls "$OUT"/lantern-dart-"$VERSION"*
       ;;
     source)
       # The libraries' sources; the specification (the spec submodule) is

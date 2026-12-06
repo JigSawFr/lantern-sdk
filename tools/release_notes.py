@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 REPO = "https://github.com/JigSawFr/lantern-sdk"
 
 # Scope -> language; any other scope (sdk, spec, repo, release…) is everyone's
-LANGUAGES = {"cpp": "C++", "c": "C", "python": "Python", "typescript": "TypeScript"}
-ORDER = ["C++", "C", "Python", "TypeScript", "Every language"]
+LANGUAGES = {"cpp": "C++", "c": "C", "python": "Python", "typescript": "TypeScript", "dart": "Dart"}
+ORDER = ["C++", "C", "Python", "TypeScript", "Dart", "Every language"]
 
 
 def draft(path: str, pattern: str) -> str:
@@ -42,6 +42,7 @@ def drafts() -> dict[str, str]:
         "C": draft("c/include/lantern/lantern.h", r'#define LANTERN_SPEC_DRAFT "([^"]+)"'),
         "Python": draft("python/src/lantern/_version.py", r'SPEC_DRAFT = "([^"]+)"'),
         "TypeScript": draft("typescript/README.md", r"\*\*draft (\d+\.\d+)\*\*"),
+        "Dart": draft("dart/README.md", r"\bDraft (\d+\.\d+)\b"),
     }
 
 
@@ -105,6 +106,9 @@ def notes(version: str, sums_path: Path | None) -> str:
         f"draft {draft_of['Python']} | `pip install lantern-protocol=={version}` |",
         f"| TypeScript | [`lantern-protocol`](https://www.npmjs.com/package/lantern-protocol/v/{version}) | "
         f"draft {draft_of['TypeScript']} | `npm install lantern-protocol@{version}` |",
+        f"| Dart | [`lantern_protocol`](https://pub.dev/packages/lantern_protocol/versions/{version}) | "
+        f"draft {draft_of['Dart']} | `dart pub add lantern_protocol:{version}`; the package's files: "
+        f"[`lantern-dart-{version}.tar.gz`]({download}/lantern-dart-{version}.tar.gz) |",
         "",
     ]
     entries = changelog(version)
@@ -150,7 +154,8 @@ def notes(version: str, sums_path: Path | None) -> str:
         "```",
         "",
         "PyPI keeps the Python package's own attestations (PEP 740), npm the TypeScript package's provenance "
-        f"(`npm audit signatures`). The Python package, the npm tarball and the source archive can be rebuilt "
+        f"(`npm audit signatures`); pub.dev has no attestation of its own, the Dart archive here is the one attested. "
+        f"The Python package, the npm tarball, the Dart archive and the source archive can be rebuilt "
         f"byte for byte: `tools/reproduce.sh release {tag}`. "
         f"[SECURITY.md]({REPO}/blob/{tag}/SECURITY.md#verifying-a-release) says more.",
     ]
