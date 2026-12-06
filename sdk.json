@@ -308,7 +308,7 @@
           "server": "yes"
         },
         "dotnet": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -345,7 +345,7 @@
           "server": "yes"
         },
         "dotnet": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -382,7 +382,7 @@
           "server": "yes"
         },
         "dotnet": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -419,7 +419,7 @@
           "server": "yes"
         },
         "dotnet": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -530,7 +530,7 @@
           "server": "yes"
         },
         "dotnet": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
@@ -678,7 +678,7 @@
           "server": "yes"
         },
         "dotnet": {
-          "client": "no",
+          "client": "yes",
           "server": "no"
         }
       }
