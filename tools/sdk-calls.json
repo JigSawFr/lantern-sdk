@@ -11,7 +11,7 @@
     { "id": "upload_save", "spec": "9.3", "calls": { "cpp": "upload_save", "c": "lantern_client_upload_save", "python": "upload_save", "typescript": "uploadSave", "dart": "saveUploadResumable" } },
     { "id": "events", "spec": "18", "calls": { "cpp": "events", "c": "lantern_client_events", "python": "events", "typescript": "events", "dart": "events" } },
     { "id": "serve", "spec": "17", "calls": { "cpp": "Server", "c": null, "python": "LanternApp", "typescript": "LanternApp", "dart": "LanternServer" } },
-    { "id": "static_write", "spec": "21", "calls": { "cpp": "export_static_library", "c": "lantern_export_static_library", "python": "export", "typescript": "writeStatic", "dart": null } },
+    { "id": "static_write", "spec": "21", "calls": { "cpp": "export_static_library", "c": "lantern_export_static_library", "python": "export", "typescript": "writeStatic", "dart": "exportStatic" } },
     { "id": "static_read", "spec": "21", "calls": { "cpp": "StaticLibrary", "c": "lantern_static_files_create", "python": "StaticLibrary", "typescript": "StaticLibrary", "dart": "StaticLibrary" } }
   ]
 }

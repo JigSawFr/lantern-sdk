@@ -179,9 +179,24 @@ there.
   as a program (Lantern Core with titles, homebrew and cheats), and, with a
   device paired and the scopes of a household, over the families of accounts
   (`example/serve_accounts.dart` shows them: an invitation, an admin's token).
-  Not there yet, in slices (`plans/lantern/sdk-dart.md` of the workbench):
-  `events`, `peers`, `sync`, `deltas`, zstd and brotli, announcing the server
-  (UDP, DNS-SD), the static library's writer.
+  Past the library and the accounts, the server also offers `events` (SPEC.md
+  § 18: the stream `GET /events` and the long poll `GET /changes?wait=`, each
+  event seen only by a caller whose scope and rating cap allow it, from the
+  `EventHub` that `ServerOptions.events` turns on; `LanternServer.emit` adds an
+  event of the application's own, `shutdown` ends the streams with `shutdown`),
+  `peers` (§ 19: the signed grants, from a seed or a key it draws), `sync`
+  (§ 20: the collections of an account, merged item by item, over a `SyncStore`
+  that `MemorySyncStore` implements) and `deltas` (§ 22: the chunk indexes a
+  `MemoryLibrary` cuts with `addChunkIndex`). Answers are coded in br, zstd or
+  gzip, the client's choice. `server_io.dart` also has the two answers of
+  discovery (§ 4.1): `DiscoveryResponder` (UDP 47115, local addresses only, ten
+  replies a second at most to an address) and `DnssdAdvertiser`
+  (`_lantern._tcp`, with probing, announcing and goodbyes), and `io.dart` the
+  generator of static libraries (§ 21): `exportStatic(library, folder, uid:,
+  name:)`, which the specification's suite then checks (`--static`). The
+  conformance suite passes against the demo at every level, anonymous and
+  paired, with discovery asked for. A stream that the client closed is noticed at
+  the next heartbeat when it runs over `shelf`.
 - **The errors** are all a `LanternException` (`DocumentException`,
   `ProblemException`, `PinMismatchException`…); nothing else is thrown on
   purpose.
