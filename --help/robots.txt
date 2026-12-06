@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://sdk.lantern.boreale.dev/sitemap.xml

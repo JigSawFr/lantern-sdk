@@ -91,6 +91,14 @@ public sealed partial class LanternServer
     private readonly Gate? _gate;
     private readonly SaveOptions? _saves;
     private readonly IRequestStore? _requests;
+    private readonly ISyncStore? _sync;
+    private readonly int _syncItems;
+    private readonly Serial _syncLock = new();
+    private readonly SigningKey? _grantKey;
+    private readonly int _grantLifetime;
+    private readonly EventHub? _hub;
+    private readonly EventOptions? _eventOptions;
+    private readonly Dictionary<string, int> _openStreams = new(StringComparer.Ordinal);
     private readonly Serial _savesLock = new();
     private readonly Serial _requestsLock = new();
     private readonly Serial _cheatsLock = new();
@@ -138,9 +146,32 @@ public sealed partial class LanternServer
             throw new DocumentException(bad.Name, bad.Detail);
         }
 
-        if (options.Auth is null && (options.Saves is not null || options.Requests is not null))
+        if (options.Events?.Problem is { } eventsProblem)
         {
-            throw new DocumentException("auth", "backups and requests belong to accounts: give auth");
+            throw new DocumentException(eventsProblem.Name, eventsProblem.Rule);
+        }
+
+        if (options.Peers is { } peers)
+        {
+            if (peers.Lifetime is < 1 or > PeerRules.GrantLifetimeLimit)
+            {
+                throw new DocumentException("peers.lifetime", "a grant lives 900 seconds at most (SPEC.md § 19.3)");
+            }
+
+            if (peers.Seed is { Length: not 32 })
+            {
+                throw new DocumentException("peers.seed", "a 32-byte seed");
+            }
+        }
+
+        if (options.SyncItems is < 1 or > 100000)
+        {
+            throw new DocumentException("sync_items", "1 to 100000 (SPEC.md § 13)");
+        }
+
+        if (options.Auth is null && (options.Saves is not null || options.Requests is not null || options.Sync is not null))
+        {
+            throw new DocumentException("auth", "backups, requests and sync belong to accounts: give auth");
         }
 
         _bodyMax = BodyLimit;
@@ -215,7 +246,57 @@ public sealed partial class LanternServer
         _gate = options.Auth is null ? null : new Gate(options.Auth);
         _saves = options.Saves;
         _requests = options.Requests;
+        _sync = options.Sync;
+        _syncItems = options.SyncItems;
+        if (options.Peers is { } grants)
+        {
+            var seed = grants.Seed;
+            if (seed is null)
+            {
+                seed = new byte[32];
+                options.Entropy(seed);
+            }
+
+            _grantKey = SigningKey.FromSeed(seed);
+            _grantLifetime = grants.Lifetime;
+        }
+
+        if (options.Events is { } events)
+        {
+            _eventOptions = events;
+            _hub = new EventHub(events.Keep, options.Entropy);
+        }
+
+        if (_hub is not null || _requests is not null)
+        {
+            library.Subscribe(changes =>
+            {
+                _ = LibraryChangedAsync(changes).ContinueWith(
+                    task => _onError?.Invoke(new ServerRequest("EVENT", Base + "/v1/events"), task.Exception!.GetBaseException()),
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted,
+                    TaskScheduler.Default);
+            });
+        }
     }
+
+    /// <summary>
+    /// Records an event of the application's own: each caller gets it when its scopes, account and platform allow
+    /// (SPEC.md § 18.2), the scope being its type's unless the <paramref name="audience"/> says. Nothing without
+    /// <see cref="ServerOptions.Events"/>.
+    /// </summary>
+    public void Emit(string type, JsonObject data, EventAudience? audience = null)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(data);
+        Record(type, data, audience);
+    }
+
+    /// <summary>The server stops: every stream gets <c>shutdown</c>, then ends (SPEC.md § 18.2, L-18.2-2). A client connects again after <paramref name="retry"/> seconds at least.</summary>
+    public void Shutdown(int retry = 30) => _hub?.Shutdown(retry);
+
+    private void Record(string type, JsonObject data, EventAudience? audience = null) =>
+        _hub?.Emit(type, data, audience, position: _library.Journal?.Position ?? 0);
 
     /// <summary>The server's <c>uid</c>.</summary>
     public string Uid { get; }
@@ -372,6 +453,17 @@ public sealed partial class LanternServer
             throw new ServerProblemException(403, "account_frozen", "This account may do nothing for now.");
         }
 
+        if (family == "events")
+        {
+            // Whoever may read one kind of event (SPEC.md § 18.2)
+            if (!caller.Scopes.Any(EventScopeSet.Contains))
+            {
+                throw new ServerProblemException(403, "forbidden", "This account may read no event.");
+            }
+
+            return;
+        }
+
         if (!caller.Scopes.Contains(family))
         {
             throw new ServerProblemException(403, "forbidden", Text.Format($"This account lacks the scope {family}."));
@@ -474,7 +566,14 @@ public sealed partial class LanternServer
                 SaveBody = _saves?.Limits.Body,
                 SaveSize = _saves?.Limits.Size,
                 SavesKeptPerTitle = _saves?.Limits.Kept,
+                Heartbeat = features["events"] == Documents.Schema ? _eventOptions?.Heartbeat : null,
+                EventStreams = features["events"] == Documents.Schema ? _eventOptions?.Streams : null,
+                Wait = features["events"] == Documents.Schema ? _eventOptions?.Wait : null,
+                SyncItems = features["sync"] == Documents.Schema ? _syncItems : null,
             },
+            Peers = features["peers"] == Documents.Schema && _grantKey is not null
+                ? new HandshakePeers { Key = _grantKey.PublicKeyBase64, GrantLifetime = _grantLifetime }
+                : null,
             Language = _motd?.Language,
         };
         var reply = JsonReply(request, 200, hello.ToJson());

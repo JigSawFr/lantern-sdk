@@ -7,6 +7,12 @@
         "requested": "[2.7.0, )",
         "resolved": "2.7.0",
         "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
+      },
+      "ZstdSharp.Port": {
+        "type": "Direct",
+        "requested": "[0.9.1, )",
+        "resolved": "0.9.1",
+        "contentHash": "aPp8RlT857yr/2KcUs1VxeSGnsdyJVoUwxcQWl1EWlt540GJ7C8ufR+nRwUX/4M5DQScwL3FkcJxw0cE7UKrAg=="
       }
     }
   }

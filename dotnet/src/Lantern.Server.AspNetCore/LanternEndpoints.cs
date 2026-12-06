@@ -136,6 +136,20 @@ public static class LanternEndpoints
                 }
 
                 break;
+            case LiveBody live:
+                await using (live.ConfigureAwait(false))
+                {
+                    // A stream ends with its connection: a client reads the end of it from the socket
+                    response.Headers.Connection = "close";
+                    await response.Body.FlushAsync(ct).ConfigureAwait(false);
+                    await foreach (var chunk in live.ReadAsync(ct).ConfigureAwait(false))
+                    {
+                        await response.Body.WriteAsync(chunk, ct).ConfigureAwait(false);
+                        await response.Body.FlushAsync(ct).ConfigureAwait(false);
+                    }
+                }
+
+                break;
         }
     }
 }

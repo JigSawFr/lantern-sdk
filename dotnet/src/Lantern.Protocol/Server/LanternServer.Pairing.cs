@@ -384,6 +384,19 @@ public sealed partial class LanternServer
             table.Entries[poll] = new Entry(id, code, device, wanted, key, phase, now, now + table.Expires);
         }
 
+        if (invited is null)
+        {
+            // A pairing waiting for approval (SPEC.md § 18.2): for the administration
+            var waiting = new JsonObject { ["id"] = id, ["code"] = code, ["device"] = device };
+            if (key is not null)
+            {
+                waiting["key"] = Signatures.ShortKeyFingerprint(key);
+            }
+
+            waiting["expires"] = ServerTime.FormatRfc3339(now + table.Expires);
+            Record("pairing", waiting);
+        }
+
         var verify = Origin(request) + gate.Auth.PairPath;
         var shown = PairingText.Shown(code);
         var reply = JsonReply(

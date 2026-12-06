@@ -270,7 +270,7 @@ public sealed class ServerTests
         Assert.Equal(304, (await Ask(server, "GET", Api + "/apps", headers: new Headers().Set("If-None-Match", "\"x\", *"))).Reply.Status);
         Assert.Equal(200, (await Ask(server, "GET", Api + "/apps", headers: new Headers().Set("If-None-Match", "\"x\""))).Reply.Status);
 
-        var (zipped, zippedBody) = await Ask(server, "GET", Api + "/apps", headers: new Headers().Set("Accept-Encoding", "br;q=1, gzip;q=0.5"));
+        var (zipped, zippedBody) = await Ask(server, "GET", Api + "/apps", headers: new Headers().Set("Accept-Encoding", "gzip;q=1, br;q=0.5"));
         Assert.Equal("gzip", zipped.Headers["Content-Encoding"]);
         Assert.NotEqual(etag, zipped.Headers["ETag"]);
         Assert.EndsWith("-gzip\"", zipped.Headers["ETag"], StringComparison.Ordinal);
@@ -282,8 +282,53 @@ public sealed class ServerTests
         }
 
         Assert.Null((await Ask(server, "GET", Api + "/apps", headers: new Headers().Set("Accept-Encoding", "gzip;q=0"))).Reply.Headers["Content-Encoding"]);
-        Assert.Equal("gzip", (await Ask(server, "GET", Api + "/apps", headers: new Headers().Set("Accept-Encoding", "*"))).Reply.Headers["Content-Encoding"]);
+        Assert.Equal("br", (await Ask(server, "GET", Api + "/apps", headers: new Headers().Set("Accept-Encoding", "*"))).Reply.Headers["Content-Encoding"]);
         Assert.Null((await Ask(server, "GET", Api + "/apps", headers: new Headers().Set("Accept-Encoding", "identity"))).Reply.Headers["Content-Encoding"]);
+    }
+
+    [Theory]
+    [InlineData("br", "br")]
+    [InlineData("zstd", "zstd")]
+    [InlineData("gzip, br, zstd", "br")]
+    [InlineData("gzip, zstd", "zstd")]
+    [InlineData("br;q=0.2, zstd;q=0.4, gzip;q=0.9", "gzip")]
+    public async Task ADocumentIsCodedByTheBestCodingAskedFor(string asked, string coding)
+    {
+        var server = Make();
+        var (plain, plainBody) = await Ask(server, "GET", Api + "/apps");
+        var (reply, body) = await Ask(server, "GET", Api + "/apps", headers: new Headers().Set("Accept-Encoding", asked));
+        Assert.Equal(coding, reply.Headers["Content-Encoding"]);
+        Assert.EndsWith("-" + coding + "\"", reply.Headers["ETag"], StringComparison.Ordinal);
+        Assert.True(body.Length < plainBody.Length);
+        using var source = new MemoryStream(body);
+        using var whole = new MemoryStream();
+        switch (coding)
+        {
+            case "br":
+                using (var s = new BrotliStream(source, CompressionMode.Decompress))
+                {
+                    await s.CopyToAsync(whole);
+                }
+
+                break;
+            case "gzip":
+                using (var s = new GZipStream(source, CompressionMode.Decompress))
+                {
+                    await s.CopyToAsync(whole);
+                }
+
+                break;
+            default:
+                using (var s = new ZstdSharp.DecompressionStream(source))
+                {
+                    await s.CopyToAsync(whole);
+                }
+
+                break;
+        }
+
+        Assert.Equal(plainBody, whole.ToArray());
+        Assert.NotEqual(plain.Headers["ETag"], reply.Headers["ETag"]);
     }
 
     private static byte[] Wanted(object document) => Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(document));

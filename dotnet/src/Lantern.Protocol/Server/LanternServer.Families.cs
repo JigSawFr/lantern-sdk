@@ -54,6 +54,9 @@ public sealed partial class LanternServer
         "saves" => _gate is not null && _saves is not null,
         "encrypted_saves" => _gate is not null && _saves is { Encrypted: true },
         "requests" => _gate is not null && _requests is not null,
+        "events" => _hub is not null,
+        "sync" => _gate is not null && _sync is not null,
+        "peers" => _grantKey is not null,
         "admin" => _gate?.Auth.Admin is not null,
         "admin.requests" => _gate?.Auth.Admin is not null && _requests is not null,
         _ => _library.Offers(family),
@@ -186,6 +189,12 @@ public sealed partial class LanternServer
                 case "apps":
                     Add("library", Read, (r, c, _, t) => AppsAsync(r, c, t));
                     break;
+                case "events":
+                    Add("events", ["GET"], (r, c, _, t) => EventsAsync(r, c, t));
+                    break;
+                case "sync":
+                    Add("sync", ["GET", "HEAD", "DELETE"], (r, c, _, t) => SyncRootAsync(r, c, t));
+                    break;
                 case "changes":
                     // Long polling is `changes` with `wait`: it needs events, not a journal
                     Add(_library.Journal is not null ? "changes" : "events", Read, (r, c, _, t) => ChangesAsync(r, c, t));
@@ -228,6 +237,9 @@ public sealed partial class LanternServer
                 case "media":
                     Add("titles", Read, (r, _, _, t) => MediaRouteAsync(r, second, t));
                     break;
+                case "sync":
+                    Add("sync", ["GET", "HEAD", "PATCH", "DELETE"], (r, c, _, t) => SyncCollectionRouteAsync(r, c, second, t));
+                    break;
                 case "titles" when second == "changes":
                     Add("titles", Read, (r, c, _, t) => TitleChangesRouteAsync(r, c, t));
                     break;
@@ -253,6 +265,21 @@ public sealed partial class LanternServer
                 case "requests":
                     Add("requests", ["DELETE"], (r, c, _, t) => RequestDeleteAsync(r, c, second, t));
                     break;
+            }
+
+            return routes;
+        }
+
+        if (n == 3 && segments[1] == "sha256" && segments[2].Length > 0)
+        {
+            var sha = segments[2];
+            if (first == "grants")
+            {
+                Add("peers", Read, (r, c, _, t) => GrantAsync(r, c, sha, t));
+            }
+            else if (first == "chunks")
+            {
+                Add("deltas", Read, (r, c, _, t) => ChunksRouteAsync(r, c, sha, t));
             }
 
             return routes;
@@ -311,8 +338,13 @@ public sealed partial class LanternServer
     {
         var q = Query(request);
 
-        // Long polling (`wait`) comes with the family `events`, which this server does not have.
-        if (q.ContainsKey("wait") || _library.Journal is null)
+        // Long polling (`wait`) is the family `events`' (SPEC.md § 18.3)
+        if (q.TryGetValue("wait", out var wait))
+        {
+            return _hub is null ? throw NotOffered : await LongPollAsync(request, caller, q, wait, ct).ConfigureAwait(false);
+        }
+
+        if (_library.Journal is null)
         {
             throw NotOffered;
         }
@@ -320,7 +352,7 @@ public sealed partial class LanternServer
         var platform = PlatformOf(request, q, required: false);
         var journal = JournalOf();
         var current = journal.Position;
-        var token = SinceToken("s", journal.Epoch, current);
+        var token = _hub is null ? SinceToken("s", journal.Epoch, current) : EventToken(_hub.Seq, current);
         IReadOnlyList<App> added = [];
         IReadOnlyList<string> removed = [];
         if (q.TryGetValue("since", out var since))

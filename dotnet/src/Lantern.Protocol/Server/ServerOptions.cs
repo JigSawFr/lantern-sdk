@@ -73,6 +73,20 @@ public sealed record ServerOptions
     /// <summary>Where the requests for games (SPEC.md § 11) are kept. They belong to accounts, so <see cref="Auth"/> is needed.</summary>
     public IRequestStore? Requests { get; init; }
 
+    /// <summary>
+    /// Events (SPEC.md § 18): the stream and the long poll, with these limits; <c>null</c>, the default, offers none.
+    /// </summary>
+    public EventOptions? Events { get; init; }
+
+    /// <summary>Sync (SPEC.md § 20): where the accounts' collections are kept; <c>null</c> offers none. It belongs to accounts: it needs <see cref="Auth"/>.</summary>
+    public ISyncStore? Sync { get; init; }
+
+    /// <summary><c>limits.sync_items</c>: the items a collection holds at most (10000 by default, 1 to 100000).</summary>
+    public int SyncItems { get; init; } = 10000;
+
+    /// <summary>Grants (SPEC.md § 19.3), with these options; <c>null</c> offers none: the family <c>peers</c> needs them.</summary>
+    public PeersOptions? Peers { get; init; }
+
     /// <summary>Told of what fails in the server (a library's error), before it answers 500.</summary>
     public ErrorHook? OnError { get; init; }
 
@@ -81,4 +95,17 @@ public sealed record ServerOptions
 
     /// <summary>Draws the cursors' secret when none is given.</summary>
     public Action<Span<byte>> Entropy { get; init; } = RandomNumberGenerator.Fill;
+}
+
+/// <summary>How a server signs grants (SPEC.md § 19.3): the key, and how long a grant lives.</summary>
+public sealed record PeersOptions
+{
+    /// <summary>
+    /// The 32-byte seed of the server's grant key, kept with its secrets: a new key (random) when <c>null</c>, its
+    /// grants then void at a restart.
+    /// </summary>
+    public byte[]? Seed { get; init; }
+
+    /// <summary>A grant's lifetime in seconds: 900 at most (600 by default).</summary>
+    public int Lifetime { get; init; } = 600;
 }

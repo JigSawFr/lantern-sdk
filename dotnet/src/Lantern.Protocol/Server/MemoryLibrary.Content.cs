@@ -135,19 +135,27 @@ public sealed partial class MemoryLibrary
             _titles[key] = stored;
         }
 
+        Announce(new LibraryChange("titles", stored.Platform, stored.TitleId));
         return stored;
     }
 
     /// <summary>Removes a title's sheet; nothing for one it does not hold.</summary>
     public void RemoveTitle(string platform, string titleId)
     {
+        bool removed;
         lock (_lock)
         {
             var key = platform + "/" + titleId;
-            if (_titles.Remove(key))
+            removed = _titles.Remove(key);
+            if (removed)
             {
                 Record(Change.Title, key, platform);
             }
+        }
+
+        if (removed)
+        {
+            Announce(new LibraryChange("titles", platform, titleId));
         }
     }
 
@@ -227,21 +235,28 @@ public sealed partial class MemoryLibrary
             }
         }
 
+        Announce(new LibraryChange("homebrew", placed.Platform, null, placed.Ratings));
         return placed;
     }
 
     /// <summary>Removes a homebrew entry and its files; nothing for one it does not hold.</summary>
     public void RemoveHomebrew(string platform, string id)
     {
+        Homebrew? old;
         lock (_lock)
         {
-            if (_homebrew.Remove(platform + "/" + id, out var old))
+            if (_homebrew.Remove(platform + "/" + id, out old))
             {
                 foreach (var p in PackagesOf(old))
                 {
                     _files.Remove(p.File[(p.File.LastIndexOf('/') + 1)..]);
                 }
             }
+        }
+
+        if (old is not null)
+        {
+            Announce(new LibraryChange("homebrew", platform, null, old.Ratings));
         }
     }
 
@@ -345,6 +360,7 @@ public sealed partial class MemoryLibrary
             _cheatFiles[id] = file;
         }
 
+        Announce(new LibraryChange("cheats", set.Platform, set.TitleId));
         return set;
     }
 
@@ -366,15 +382,38 @@ public sealed partial class MemoryLibrary
             _sections.Add(section);
         }
 
+        AnnounceSection(section.Apps);
         return section;
     }
 
     /// <summary>Removes a shelf; nothing for one it does not hold.</summary>
     public void RemoveSection(string id)
     {
+        List<Section> old;
         lock (_lock)
         {
+            old = [.. _sections.Where(s => s.Id == id)];
             _sections.RemoveAll(s => s.Id == id);
+        }
+
+        foreach (var section in old)
+        {
+            AnnounceSection(section.Apps);
+        }
+    }
+
+    // A shelf changed: for each platform of the apps it lists.
+    private void AnnounceSection(IReadOnlyList<string> apps)
+    {
+        string[] platforms;
+        lock (_lock)
+        {
+            platforms = [.. _apps.Where(a => apps.Contains(a.Id)).Select(a => a.Platform).Distinct().Order(StringComparer.Ordinal)];
+        }
+
+        foreach (var platform in platforms)
+        {
+            Announce(new LibraryChange("sections", platform));
         }
     }
 

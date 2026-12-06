@@ -65,6 +65,22 @@ public sealed partial class LanternServer
         return null;
     }
 
+    /// <summary>The event <c>request</c> (SPEC.md § 18.2): to the account's devices, of the request's platform, and to the administration.</summary>
+    private void RequestEvent(StoredRequest r, bool deleted = false)
+    {
+        var data = new JsonObject { ["id"] = r.Id, ["platform"] = r.Platform, ["title_id"] = r.TitleId };
+        if (deleted)
+        {
+            data["deleted"] = true;
+        }
+        else
+        {
+            data["status"] = r.Status;
+        }
+
+        Record("request", data, new EventAudience { User = r.User, Platform = r.Platform });
+    }
+
     /// <summary>Marks done the open requests of a title that has arrived in the library (SPEC.md § 11): the server sees it. Called under the requests' lock.</summary>
     private async Task SettleRequestsAsync(IRequestStore store, CancellationToken ct)
     {
@@ -77,7 +93,8 @@ public sealed partial class LanternServer
         var have = (await AllAppsAsync(ct).ConfigureAwait(false)).Select(a => (a.Platform, a.TitleId)).ToHashSet();
         foreach (var q in open.Where(q => have.Contains((q.Platform, q.TitleId))))
         {
-            await store.SetStatusAsync(q.Id, "done", null, Now(), ct).ConfigureAwait(false);
+            var after = await store.SetStatusAsync(q.Id, "done", null, Now(), ct).ConfigureAwait(false);
+            RequestEvent(after ?? q);
         }
     }
 
@@ -138,6 +155,7 @@ public sealed partial class LanternServer
                 Name = await TitleNameAsync(platform, body.TitleId, ct).ConfigureAwait(false),
             };
             await store.AddAsync(made, ct).ConfigureAwait(false);
+            RequestEvent(made);
             return JsonReply(request, 201, made.Document(withUser: false, Documents.Schema).ToJson());
         }).ConfigureAwait(false);
     }
@@ -150,8 +168,9 @@ public sealed partial class LanternServer
         Query(request);
         return await _requestsLock.RunAsync(async () =>
         {
-            _ = await store.RemoveAsync(owner, id, ct).ConfigureAwait(false)
+            var removed = await store.RemoveAsync(owner, id, ct).ConfigureAwait(false)
                 ?? throw ServerProblemException.NotFound("No such request of this account.");
+            RequestEvent(removed, deleted: true);
             return NoContent(request);
         }).ConfigureAwait(false);
     }
@@ -238,6 +257,7 @@ public sealed partial class LanternServer
 
             var after = await store.SetStatusAsync(id, status, reason, Now(), ct).ConfigureAwait(false)
                 ?? throw ServerProblemException.NotFound("No such request.");
+            RequestEvent(after);
             return JsonReply(request, 200, after.Document(withUser: true, Documents.Schema).ToJson());
         }).ConfigureAwait(false);
     }

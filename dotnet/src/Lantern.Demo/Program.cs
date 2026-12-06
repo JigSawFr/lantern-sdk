@@ -64,6 +64,9 @@ var server = new LanternServer(
         CorsOrigins = [DemoLibrary.Origin],
         Saves = auth is null ? null : new SaveOptions(new MemorySaves()),
         Requests = auth is null ? null : new MemoryRequests(),
+        Sync = auth is null ? null : new MemorySyncStore(),
+        Events = new EventOptions(),
+        Peers = new PeersOptions(),
     });
 var builder = WebApplication.CreateSlimBuilder();
 builder.Logging.ClearProviders();

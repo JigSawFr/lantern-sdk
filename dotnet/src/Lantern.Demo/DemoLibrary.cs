@@ -64,9 +64,12 @@ public static class DemoLibrary
         {
             var (name, titleId, appId, type, code, versionName, format, size) = games[i];
             var added = FormattableString.Invariant($"2026-10-{10 + i:00}T12:00:00Z");
-            library.AddAppBytes(
+            var app = library.AddAppBytes(
                 Make(name, titleId, appId, type, code, versionName.Length == 0 ? null : versionName, format, added),
                 Blob(FormattableString.Invariant($"{appId}v{code}"), size));
+
+            // Their chunk indexes (SPEC.md § 22.1), for the family `deltas`
+            library.AddChunkIndexAsync(app.Id).GetAwaiter().GetResult();
         }
 
         library.AddAppBytes(

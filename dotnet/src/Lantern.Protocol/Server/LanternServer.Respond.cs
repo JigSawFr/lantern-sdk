@@ -51,9 +51,10 @@ public sealed partial class LanternServer
             accepted[name] = q;
         }
 
+        // A tie goes to br, then zstd, then gzip
         string? best = null;
         var top = 0.0;
-        foreach (var coding in new[] { "gzip" })
+        foreach (var coding in new[] { "br", "zstd", "gzip" })
         {
             var q = accepted.TryGetValue(coding, out var named) ? named : accepted.GetValueOrDefault("*");
             if (q > top)
@@ -64,6 +65,32 @@ public sealed partial class LanternServer
         }
 
         return best;
+    }
+
+    /// <summary><paramref name="body"/> in <paramref name="coding"/> (<c>br</c>, <c>zstd</c> or <c>gzip</c>): Brotli at quality 4 and Zstandard at level 3 give JSON most of what more effort would, for a request's time.</summary>
+    private static byte[] Encode(string coding, byte[] body)
+    {
+        switch (coding)
+        {
+            case "zstd":
+                using (var compressor = new ZstdSharp.Compressor(3))
+                {
+                    return compressor.Wrap(body).ToArray();
+                }
+
+            default:
+                using (var packed = new MemoryStream())
+                {
+                    using (Stream stream = coding == "br"
+                        ? new BrotliStream(packed, new BrotliCompressionOptions { Quality = 4 }, leaveOpen: true)
+                        : new GZipStream(packed, CompressionLevel.Optimal, leaveOpen: true))
+                    {
+                        stream.Write(body);
+                    }
+
+                    return packed.ToArray();
+                }
+        }
     }
 
     /// <summary><c>If-None-Match</c> as HTTP says (SPEC.md § 14): <c>*</c>, or a tag compared weakly.</summary>
@@ -83,25 +110,22 @@ public sealed partial class LanternServer
     /// that holds it (SPEC.md § 14), compressed as <c>Accept-Encoding</c> asks, with an <c>ETag</c> of its own
     /// (SPEC.md § 2.1). A document is written as I-JSON: UTF-8, no byte order mark.
     /// </summary>
-    private static ServerReply JsonReply(ServerRequest request, int status, JsonNode document)
+    private static ServerReply JsonReply(ServerRequest request, int status, JsonNode document) =>
+        BytesReply(request, status, Encoding.UTF8.GetBytes(document.ToJsonString(Plain)));
+
+    /// <summary><see cref="JsonReply"/> for a document already written as bytes (a chunk index).</summary>
+    private static ServerReply BytesReply(ServerRequest request, int status, byte[] body)
     {
-        var body = Encoding.UTF8.GetBytes(document.ToJsonString(Plain));
         var headers = new Headers();
         SetCaching(headers, request);
         headers.Set("Vary", "Authorization, Lantern-Platform, Accept-Language, Accept-Encoding");
         headers.Set("Content-Type", "application/json");
         var tag = Digests.Sha256Hex(body)[..32];
-        if (body.Length >= CompressFrom && ChooseCoding(request.Headers["Accept-Encoding"] ?? string.Empty) == "gzip")
+        if (body.Length >= CompressFrom && ChooseCoding(request.Headers["Accept-Encoding"] ?? string.Empty) is { } coding)
         {
-            using var packed = new MemoryStream();
-            using (var gzip = new GZipStream(packed, CompressionLevel.Optimal, leaveOpen: true))
-            {
-                gzip.Write(body);
-            }
-
-            body = packed.ToArray();
-            headers.Set("Content-Encoding", "gzip");
-            tag += "-gzip";
+            body = Encode(coding, body);
+            headers.Set("Content-Encoding", coding);
+            tag += "-" + coding;
         }
 
         var head = request.Method == "HEAD";

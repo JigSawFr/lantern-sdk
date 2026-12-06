@@ -211,6 +211,22 @@ public abstract class LanternLibrary
     public virtual Task<bool> DeleteCheatAsync(string id, CancellationToken cancellationToken = default) =>
         throw ServerProblemException.MethodNotAllowed(["GET", "HEAD"]);
 
+    /// <summary>
+    /// Takes the <paramref name="listener"/> to call at each change of the library, for the event <c>library</c>
+    /// (SPEC.md § 18.2); a library that does not tell its changes leaves it as it is, and a server then records none.
+    /// </summary>
+    public virtual void Subscribe(ChangeListener listener)
+    {
+    }
+
+    /// <summary>
+    /// The chunk index (SPEC.md § 22.1, the bytes of the document) of the file with this SHA-256, or <c>null</c> when
+    /// it has none: the family <c>deltas</c> is offered when <see cref="Offers"/> says so, and the server answers 404
+    /// for a file without an index.
+    /// </summary>
+    public virtual Task<byte[]?> ChunksAsync(string sha256, CancellationToken cancellationToken = default) =>
+        Task.FromResult<byte[]?>(null);
+
     /// <summary>The path of a file's bytes under <paramref name="baseUrl"/>.</summary>
     public static string FilePath(string baseUrl, string id) => baseUrl + "/v1/files/" + id;
 }
@@ -228,6 +244,21 @@ public sealed record CheatDraft(string Platform, string TitleId, string Source, 
     /// <summary>A note for people, on one line.</summary>
     public string? Note { get; init; }
 }
+
+/// <summary>
+/// Something of a library that changed, for the event <c>library</c> (SPEC.md § 18.2): its family (<c>apps</c>,
+/// <c>titles</c>, <c>sections</c>, <c>homebrew</c> or <c>cheats</c>), its platform, and what a rating cap reads it by: the
+/// title it is about, or its own ratings (a homebrew entry's).
+/// </summary>
+/// <param name="Family"><c>apps</c>, <c>titles</c>, <c>sections</c>, <c>homebrew</c> or <c>cheats</c>.</param>
+/// <param name="Platform">The platform's name.</param>
+/// <param name="TitleId">The title it is about, when it is about one.</param>
+/// <param name="Ratings">Its own ratings, when it has them (a homebrew entry).</param>
+public sealed record LibraryChange(string Family, string Platform, string? TitleId = null, IReadOnlyList<Rating>? Ratings = null);
+
+/// <summary>What a library calls at each of its changes (<see cref="LanternLibrary.Subscribe"/>).</summary>
+/// <param name="changes">What changed.</param>
+public delegate void ChangeListener(IReadOnlyList<LibraryChange> changes);
 
 /// <summary>
 /// A library's change journal, for <c>GET &lt;base&gt;/v1/changes</c> and <c>GET &lt;base&gt;/v1/titles/changes</c> (SPEC.md
@@ -263,6 +294,8 @@ public sealed partial class MemoryLibrary : LanternLibrary, IJournal
     private readonly Dictionary<string, LibraryFile> _files = new(StringComparer.Ordinal);
     private readonly List<string> _families;
     private readonly string _epoch;
+    private readonly List<ChangeListener> _listeners = [];
+    private readonly Dictionary<string, byte[]> _chunks = new(StringComparer.Ordinal);
 
     /// <summary>
     /// An empty library for a server whose routes live under <paramref name="baseUrl"/>. <paramref name="entropy"/> draws
@@ -318,6 +351,7 @@ public sealed partial class MemoryLibrary : LanternLibrary, IJournal
         }
 
         CheckApp(app);
+        App added;
         lock (_lock)
         {
             var fileId = RandomId("f_", 12);
@@ -327,12 +361,14 @@ public sealed partial class MemoryLibrary : LanternLibrary, IJournal
                 throw new ArgumentException(Text.Format($"the app id {id} is taken"), nameof(app));
             }
 
-            var added = AppCopy.With(app, id, file.Size, file.Sha256, FilePath(Base, fileId), app.Added ?? ServerTime.FormatRfc3339(_clock()));
+            added = AppCopy.With(app, id, file.Size, file.Sha256, FilePath(Base, fileId), app.Added ?? ServerTime.FormatRfc3339(_clock()));
             Record(Change.Added, id, added.Platform);
             _apps.Add(added);
             _files[fileId] = file;
-            return added;
         }
+
+        Announce(new LibraryChange("apps", added.Platform, added.TitleId));
+        return added;
     }
 
     /// <summary><see cref="AddApp"/> with the bytes in memory.</summary>
@@ -345,6 +381,7 @@ public sealed partial class MemoryLibrary : LanternLibrary, IJournal
     /// <summary>Removes the app with <paramref name="id"/>, and its file.</summary>
     public void RemoveApp(string id)
     {
+        App app;
         lock (_lock)
         {
             var at = _apps.FindIndex(a => a.Id == id);
@@ -353,15 +390,125 @@ public sealed partial class MemoryLibrary : LanternLibrary, IJournal
                 return;
             }
 
-            var app = _apps[at];
+            app = _apps[at];
             _apps.RemoveAt(at);
             _files.Remove(app.File[(app.File.LastIndexOf('/') + 1)..]);
             Record(Change.Removed, app.Id, app.Platform);
         }
+
+        Announce(new LibraryChange("apps", app.Platform, app.TitleId));
     }
 
     /// <inheritdoc />
-    public override bool Offers(string family) => _families.Contains(family);
+    public override bool Offers(string family)
+    {
+        lock (_lock)
+        {
+            return _families.Contains(family) || (family == "deltas" && _chunks.Count > 0);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Subscribe(ChangeListener listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        lock (_lock)
+        {
+            _listeners.Add(listener);
+        }
+    }
+
+    private void Announce(LibraryChange change)
+    {
+        ChangeListener[] listeners;
+        lock (_lock)
+        {
+            listeners = [.. _listeners];
+        }
+
+        foreach (var listener in listeners)
+        {
+            listener([change]);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the chunk index <paramref name="index"/> (SPEC.md § 22.1: the document as served, from
+    /// <see cref="ChunkRules.BuildChunkIndex"/>) of the file with this <paramref name="sha256"/>; the family
+    /// <c>deltas</c> is then offered. The index is not checked: a client does.
+    /// </summary>
+    public void AddChunks(string sha256, ReadOnlySpan<byte> index)
+    {
+        ArgumentNullException.ThrowIfNull(sha256);
+        lock (_lock)
+        {
+            _chunks[sha256] = index.ToArray();
+        }
+    }
+
+    /// <summary>
+    /// Writes the chunk index (SPEC.md § 22.1) of the app with <paramref name="id"/>: the file is cut as
+    /// <c>lantern-cdc-1</c> cuts it (by <paramref name="chunkerSize"/>, one of the chunker's, else the smallest that
+    /// keeps its chunks about 16,384), the app gives its <c>chunks</c>, and the family <c>deltas</c> is offered. The app
+    /// as served is returned; an empty file has none.
+    /// </summary>
+    /// <exception cref="ArgumentException">An app the library does not hold, or a file no index can describe.</exception>
+    public async Task<App> AddChunkIndexAsync(string id, int? chunkerSize = null, CancellationToken cancellationToken = default)
+    {
+        App app;
+        LibraryFile? file;
+        lock (_lock)
+        {
+            app = _apps.Find(a => a.Id == id) ?? throw new ArgumentException(Text.Format($"no app {id}"), nameof(id));
+            _files.TryGetValue(app.File[(app.File.LastIndexOf('/') + 1)..], out file);
+        }
+
+        if (file is null || file.Size == 0)
+        {
+            return app;
+        }
+
+        byte[] data;
+        await using (var stream = file.Open(0, file.Size))
+        {
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory, cancellationToken).ConfigureAwait(false);
+            data = memory.ToArray();
+        }
+
+        byte[] raw;
+        try
+        {
+            raw = ChunkRules.BuildChunkIndex(data, chunkerSize).Raw;
+        }
+        catch (DocumentException error)
+        {
+            throw new ArgumentException(error.Message, nameof(id), error);
+        }
+
+        lock (_lock)
+        {
+            _chunks[app.Sha256] = raw;
+            var at = _apps.FindIndex(a => a.Id == id);
+            if (at < 0)
+            {
+                return app;
+            }
+
+            var indexed = AppCopy.With(_apps[at], chunks: ChunkRules.ChunksRefFor(Base + "/v1/chunks/sha256/" + app.Sha256, raw));
+            _apps[at] = indexed;
+            return indexed;
+        }
+    }
+
+    /// <inheritdoc />
+    public override Task<byte[]?> ChunksAsync(string sha256, CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(_chunks.GetValueOrDefault(sha256));
+        }
+    }
 
     /// <inheritdoc />
     public override Task<IReadOnlyList<App>> AppsAsync(CancellationToken cancellationToken = default)
@@ -413,7 +560,7 @@ public sealed partial class MemoryLibrary : LanternLibrary, IJournal
 /// <summary>A copy of an app with some of its fields changed.</summary>
 internal static class AppCopy
 {
-    internal static App With(App a, string? id = null, long? size = null, string? sha256 = null, string? file = null, string? added = null) => new()
+    internal static App With(App a, string? id = null, long? size = null, string? sha256 = null, string? file = null, string? added = null, ChunksRef? chunks = null) => new()
     {
         Id = id ?? a.Id,
         Platform = a.Platform,
@@ -433,7 +580,7 @@ internal static class AppCopy
         Atlas = a.Atlas,
         InstalledSize = a.InstalledSize,
         Mirrors = a.Mirrors,
-        Chunks = a.Chunks,
+        Chunks = chunks ?? a.Chunks,
         Extra = a.Extra,
     };
 }

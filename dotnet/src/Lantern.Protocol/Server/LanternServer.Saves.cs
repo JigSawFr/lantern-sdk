@@ -2,6 +2,7 @@
 
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Lantern.Server;
@@ -189,6 +190,24 @@ public sealed partial class LanternServer
     /// Follows a backup that was kept: the oldest beyond <c>kept</c> per title and platform are dropped (SPEC.md § 9.1).
     /// Called under the saves' lock.
     /// </summary>
+    /// <summary>A backup kept: its event (SPEC.md § 18.2).</summary>
+    private void SavedEvent(string owner, Save save)
+    {
+        var data = new JsonObject
+        {
+            ["platform"] = save.Platform,
+            ["title_id"] = save.TitleId,
+            ["save_id"] = save.SaveId,
+            ["created"] = save.Created,
+        };
+        if (save.Device is not null)
+        {
+            data["device"] = save.Device;
+        }
+
+        Record("save", data, new EventAudience { User = owner, Platform = save.Platform });
+    }
+
     private async Task PruneAsync(string owner, Save save, CancellationToken ct)
     {
         var saves = SavesOf();
@@ -306,6 +325,7 @@ public sealed partial class LanternServer
             await PruneAsync(owner, save, ct).ConfigureAwait(false);
             return 0;
         }).ConfigureAwait(false);
+        SavedEvent(owner, save);
         return JsonReply(request, 201, Docs.Replied(save.ToJson()));
     }
 
@@ -487,6 +507,7 @@ public sealed partial class LanternServer
         var done = Save.FromJson(System.Text.Json.JsonSerializer.SerializeToElement(json));
         await saves.Store.KeepUploadAsync(session.Id, done, ct).ConfigureAwait(false);
         await PruneAsync(session.User, done, ct).ConfigureAwait(false);
+        SavedEvent(session.User, done);
         var reply = JsonReply(request, 201, Docs.Replied(done.ToJson()));
         reply.Headers.Set("Upload-Offset", Text.Format($"{received}"));
         return reply;
