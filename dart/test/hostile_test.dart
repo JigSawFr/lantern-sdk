@@ -5,7 +5,7 @@
 // from its command line as every language's CI does: for each one, the client
 // refuses what it must, and sends nothing it must not. The scenarios are read
 // from the server's --list: each one has its test here, or is named in
-// [later] (the slice that owns it); one that is neither fails by its name.
+// [later] (the file that owns it); one that is neither fails by its name.
 
 import 'dart:convert';
 import 'dart:io';
@@ -16,14 +16,14 @@ import 'package:test/test.dart';
 
 import 'support/servers.dart';
 
-/// What the scenarios of a later slice need (SPEC.md: events, mirrors, the
-/// static library).
+/// The scenarios tested in a file of their own (SPEC.md: events, mirrors, the
+/// static library): the name of the file that owns each.
 const Map<String, String> later = {
-  'forged-grant': 'D5, peers',
-  'expired-grant': 'D5, peers',
-  'oversized-event': 'D5, events',
-  'mirror-wrong-bytes': 'D5, peers and mirrors',
-  'static-newer-schema': 'D5, the static library',
+  'forged-grant': 'hostile_events_test.dart',
+  'expired-grant': 'hostile_events_test.dart',
+  'oversized-event': 'hostile_events_test.dart',
+  'mirror-wrong-bytes': 'hostile_events_test.dart',
+  'static-newer-schema': 'hostile_static_test.dart',
 };
 
 final Set<String> covered = <String>{};

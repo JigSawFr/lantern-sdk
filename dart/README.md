@@ -97,6 +97,29 @@ there.
   `adminInvitations`, `adminRequests` with their `all…` forms and the writes.
   The client sends nothing it knows the specification refuses (a slot, a
   note, a scope, a name that does not fit): a `DocumentException` first.
+- **Events, peers, sync** (SPEC.md §§ 18, 8.4, 15): `events` is a `Stream` of
+  `ServerEvent` that reconnects with `Last-Event-ID`, waits for the server's
+  `retry`, and ends on `shutdown`; `waitChanges` and `pollEvents` are the long
+  poll. `grant`, `downloadVia` and `downloadAppVia` fetch from peers and
+  mirrors (a grant is verified, a mirror's bytes are checked against the
+  digest, a private address is the only one a peer may be at over plain HTTP).
+  `syncer(state)` pulls, pushes and deletes the collections of § 15 with
+  `If-Match`.
+- **Encrypted saves and deltas** (SPEC.md §§ 9.4, 6.7): `SaveKey` (from a
+  recovery phrase, a QR text or fresh entropy), `saveUploadEncrypted`,
+  `saveUploadEncryptedResumable`, `saveDownloadEncrypted` (XChaCha20-Poly1305,
+  nothing sent for a key that does not match); `downloadWithSeeds`,
+  `downloadAppWithSeeds` and `downloadPackageWithSeeds` read only the chunks
+  a file lacks, by `Range`, and fall back to the whole file when the index or
+  an answer cannot be trusted.
+- **Static libraries** (SPEC.md § 21): `StaticLibrary.open` reads one from a
+  `TransportSource` (a web host) or a `FolderSource` (`io.dart`); `findLibrary`
+  tells a server from a static library at an address. A newer `schema` is a
+  `NewerSchemaException`, never written over.
+- **Discovery** (SPEC.md § 14): `discover` and `discoverPeers` over a
+  `Datagram` (`UdpDatagram` in `io.dart`), and DNS-SD over mDNS, IPv4 and IPv6
+  (`browse`); what is not understood is ignored and nothing reads beyond its
+  buffer.
 - **On the Dart VM** (`package:lantern_protocol/io.dart`): `IoTransport`,
   over `dart:io`'s `HttpClient`, with the server's key pinned (SPEC.md § 5.3:
   checked as the handshake ends, before a byte of the request is written;
@@ -113,9 +136,8 @@ there.
   purpose.
 
 The core compiles for the web too (`tools/web_smoke.dart` is compiled to
-JavaScript, and run, in CI). Not there yet: encrypted saves, events, peers,
-sync, deltas, discovery and the server toolkit, in slices (`plans/lantern/sdk-dart.md` of the
-workbench).
+JavaScript, and run, in CI). Not there yet: the web `Transport` and the
+server toolkit, in slices (`plans/lantern/sdk-dart.md` of the workbench).
 
 ## Working on it
 
