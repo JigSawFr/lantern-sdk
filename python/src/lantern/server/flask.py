@@ -13,6 +13,7 @@ every method (the toolkit answers 405 where a route does not take one).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from urllib.parse import quote
 
 import flask
@@ -20,14 +21,17 @@ import flask
 from lantern.http import Headers
 from lantern.server.app import LanternApp
 from lantern.server.http import BODY_LIMIT, ProblemError, ServerRequest, ServerResponse, problem_response
+from lantern.server.proxies import TrustedProxies
 
 METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 _WITH_BODY = ("POST", "PUT", "PATCH")
 
 
-def to_request(req: flask.Request, body_limit: int = BODY_LIMIT) -> ServerRequest | ServerResponse:
+def to_request(
+    req: flask.Request, body_limit: int = BODY_LIMIT, proxies: TrustedProxies | None = None
+) -> ServerRequest | ServerResponse:
     """The toolkit's request from Flask's, its body read up to `body_limit`
-    (a response, 413, when it is larger)."""
+    (a response, 413, when it is larger). `proxies`: see `init_app`."""
     query = {k: req.args.getlist(k)[-1] for k in req.args}
     env = req.environ
     target = env.get("RAW_URI") or env.get("REQUEST_URI") or ""
@@ -41,7 +45,7 @@ def to_request(req: flask.Request, body_limit: int = BODY_LIMIT) -> ServerReques
         Headers(list(req.headers.items())),
         scheme=req.scheme,
         target=target,
-        remote=req.remote_addr or "",
+        remote=_remote(req, proxies),
     )
     if req.method in _WITH_BODY:
         if req.content_length is not None and req.content_length > body_limit:
@@ -53,6 +57,11 @@ def to_request(req: flask.Request, body_limit: int = BODY_LIMIT) -> ServerReques
     return out
 
 
+def _remote(req: flask.Request, proxies: TrustedProxies | None) -> str:
+    remote = req.remote_addr or ""
+    return proxies.client(remote, req.headers.get("X-Forwarded-For")) if proxies else remote
+
+
 def to_response(resp: ServerResponse) -> flask.Response:
     out = flask.Response(resp.iter_body(), status=resp.status, direct_passthrough=True)
     out.headers.clear()
@@ -62,14 +71,23 @@ def to_response(resp: ServerResponse) -> flask.Response:
 
 
 def init_app(
-    app: flask.Flask, lantern: LanternApp, *, body_limit: int | None = None, endpoint: str = "lantern"
+    app: flask.Flask,
+    lantern: LanternApp,
+    *,
+    body_limit: int | None = None,
+    endpoint: str = "lantern",
+    trusted_proxies: Iterable[str] = (),
 ) -> None:
     """Serve `lantern`'s routes from `app`. `body_limit`: the largest body read, by default the app's own
-    (`lantern.body_limit`: a request document, a cheat set, a save sent in one request or a chunk)."""
+    (`lantern.body_limit`: a request document, a cheat set, a save sent in one request or a chunk).
+    `trusted_proxies`: the networks of the reverse proxies in front of the server (`["10.0.0.0/8"]`); the
+    limiters then key a client by its `X-Forwarded-For` address, as far as these proxies vouch for it
+    (`lantern.server.proxies`). By default, none: the socket's address is the client's."""
     limit = lantern.body_limit if body_limit is None else body_limit
+    proxies = TrustedProxies(trusted_proxies)
 
     def view(rest: str = "") -> flask.Response:
-        request = to_request(flask.request, limit)
+        request = to_request(flask.request, limit, proxies)
         if isinstance(request, ServerResponse):
             return to_response(request)
         return to_response(lantern.handle(request))

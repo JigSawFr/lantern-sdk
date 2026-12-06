@@ -14,11 +14,10 @@ bytes and documents.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
-import os
 import re
 import secrets
-import tempfile
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -26,8 +25,9 @@ from pathlib import Path
 from typing import Protocol
 
 from lantern._base import SCHEMA, DocumentError, JSONObject, JSONValue
+from lantern._files import replace_file
 from lantern._generated.models import Save
-from lantern.digest import sha256_file, sha256_hex
+from lantern.digest import sha256_hex
 from lantern.server.files import FileRef
 from lantern.server.http import ProblemError
 
@@ -55,17 +55,25 @@ class SaveLimits:
     """The handshake's limits of saves (SPEC.md § 4.2, § 9): `body`, the largest save sent in one request
     (limits.save_body); `size`, the largest at all (limits.save_size); `kept`, the backups kept per title,
     platform and account (limits.saves_kept_per_title); `chunk`, an upload's chunk_size; `upload_hours`,
-    how long an upload may take before it is gone."""
+    how long an upload may take before it is gone; `uploads`, the uploads one account may have open at once
+    (more are refused with 429 until one ends: each may hold up to `size` bytes of disk)."""
 
     body: int = 8 << 20
     size: int = 1 << 30
     kept: int = 10
     chunk: int = 1 << 20
     upload_hours: int = 24
+    uploads: int = 8
 
     def __post_init__(self) -> None:
-        if not (1 <= self.body <= self.size and self.kept >= 1 and self.chunk >= 1 and self.upload_hours >= 1):
-            raise ValueError("save limits: 1 <= body <= size, kept, chunk and upload_hours 1 or more")
+        if not (
+            1 <= self.body <= self.size
+            and self.kept >= 1
+            and self.chunk >= 1
+            and self.upload_hours >= 1
+            and self.uploads >= 1
+        ):
+            raise ValueError("save limits: 1 <= body <= size, kept, chunk, upload_hours and uploads 1 or more")
 
 
 @dataclass
@@ -246,15 +254,7 @@ class FileSaveStore:
         self.index = doc
 
     def _write(self) -> None:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".index-", dir=self.folder)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(self.index, f, ensure_ascii=False, separators=(",", ":"))
-            os.replace(tmp, self.path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        replace_file(self.path, json.dumps(self.index, ensure_ascii=False, separators=(",", ":")).encode())
 
     def _check_writable(self) -> None:
         if not self.writable:
@@ -314,11 +314,7 @@ class FileSaveStore:
     def keep(self, user: str, save: Save, data: bytes) -> None:
         with self._lock:
             self._check_writable()
-            target = self._archive_path(save.save_id)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            tmp = target.with_name(target.name + ".tmp")
-            tmp.write_bytes(data)
-            tmp.replace(target)
+            replace_file(self._archive_path(save.save_id), data)
             self._record(user, save)
             self._write()
 
@@ -384,11 +380,19 @@ class FileSaveStore:
             return part.stat().st_size
 
     def upload_digest(self, upload_id: str) -> tuple[str, bytes]:
+        # The file is opened under the lock and read outside it: hashing a gigabyte must not stop the store, and
+        # an abandon meanwhile only unlinks a name (the bytes read are the ones that were there).
         with self._lock:
-            part = self._part(upload_id)
-            with part.open("rb") as f:
-                head = f.read(16)
-            return sha256_file(part).hexdigest(), head
+            try:
+                f = self._part(upload_id).open("rb")
+            except FileNotFoundError:
+                raise KeyError(upload_id) from None
+        with f:
+            head = f.read(16)
+            digest = hashlib.sha256(head)
+            while block := f.read(1 << 20):
+                digest.update(block)
+        return digest.hexdigest(), head
 
     def keep_upload(self, upload_id: str, save: Save) -> None:
         with self._lock:

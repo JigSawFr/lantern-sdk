@@ -119,20 +119,48 @@ class SqliteSync:
                 out[name] = (rev, int(live))
             return self._generation(db, user), out
 
+    def _quiet(self, db: sqlite3.Connection, user: str, name: str) -> tuple[str, int, int] | None:
+        """(generation, rev, floor) of a collection that a read leaves as it is: its account and its row
+        exist and no deletion is past its retention. None when a read has something to write first."""
+        account = db.execute("SELECT generation FROM accounts WHERE user = ?", (user,)).fetchone()
+        row = db.execute("SELECT rev, floor FROM collections WHERE user = ? AND name = ?", (user, name)).fetchone()
+        if account is None or row is None:
+            return None
+        cutoff = (datetime.now(UTC) - self.retention).isoformat()
+        if db.execute(
+            "SELECT 1 FROM items WHERE user = ? AND collection = ? AND deleted = 1 AND kept < ? LIMIT 1",
+            (user, name, cutoff),
+        ).fetchone():
+            return None
+        return str(account[0]), int(row[0]), int(row[1])
+
     def read(self, user: str, collection: str, since: int | None) -> tuple[str, int, list[syncing.Item]]:
+        # The usual read writes nothing: it takes a snapshot, which waits for no writer. Only the first read
+        # of an account or a collection, and one with deletions to drop, takes the write lock.
+        with self._file.snapshot() as db:
+            quiet = self._quiet(db, user, collection)
+            if quiet is not None:
+                return self._rows(db, user, collection, since, quiet)
         with self._file.transaction() as db:
             generation = self._generation(db, user)
             rev, floor = self._collection(db, user, collection)
-            base = f"SELECT {_ITEM} FROM items WHERE user = ? AND collection = ?"  # noqa: S608
-            if since is None:
-                rows = db.execute(base + " AND deleted = 0 ORDER BY rowid", (user, collection)).fetchall()
-            else:
-                if since > rev:
-                    raise bad_request("This revision was never given: read the collection whole.")
-                if since < floor:
-                    raise ProblemError(410, "gone", "Its deletions are gone: read the collection whole.")
-                rows = db.execute(base + " AND rev > ? ORDER BY rowid", (user, collection, since)).fetchall()
-            return generation, rev, [_item(r) for r in rows]
+            return self._rows(db, user, collection, since, (generation, rev, floor))
+
+    @staticmethod
+    def _rows(
+        db: sqlite3.Connection, user: str, collection: str, since: int | None, state: tuple[str, int, int]
+    ) -> tuple[str, int, list[syncing.Item]]:
+        generation, rev, floor = state
+        base = f"SELECT {_ITEM} FROM items WHERE user = ? AND collection = ?"  # noqa: S608
+        if since is None:
+            rows = db.execute(base + " AND deleted = 0 ORDER BY rowid", (user, collection)).fetchall()
+        else:
+            if since > rev:
+                raise bad_request("This revision was never given: read the collection whole.")
+            if since < floor:
+                raise ProblemError(410, "gone", "Its deletions are gone: read the collection whole.")
+            rows = db.execute(base + " AND rev > ? ORDER BY rowid", (user, collection, since)).fetchall()
+        return generation, rev, [_item(r) for r in rows]
 
     def merge(
         self,

@@ -1961,6 +1961,13 @@ class LanternApp:
         session = UploadSession(new_upload_id(), self.owner(account), save, expires)
         with self._saves_lock:
             self._purge_uploads()
+            owner = self.owner(account)
+            if sum(1 for u in self._store().uploads() if u.user == owner) >= self.save_limits.uploads:
+                raise slow_down(
+                    60,
+                    f"At most {self.save_limits.uploads} uploads open at once for an account: "
+                    "finish or abandon one (SPEC.md § 9.3).",
+                )
             self._store().open_upload(session)
         address = f"{self.base}/v1/uploads/{session.id}"
         body: JSONObject = {
@@ -1976,7 +1983,8 @@ class LanternApp:
         return response
 
     def h_upload(self, request: ServerRequest, account: Account, args: Sequence[str]) -> ServerResponse:
-        """An upload under way (SPEC.md § 9.3): HEAD where it stands, PATCH a chunk, DELETE it."""
+        """An upload under way (SPEC.md § 9.3): HEAD where it stands, PATCH a chunk, DELETE it. The SHA-256 of
+        a finished upload is computed after the lock of saves is released: it reads the whole file."""
         store = self._store()
         with self._saves_lock:
             session = store.upload(args[0])
@@ -2000,9 +2008,14 @@ class LanternApp:
                     }
                 )
                 return state
-            return self._chunk(request, account, session)
+            chunk = self._chunk(request, session)
+        if isinstance(chunk, ServerResponse):
+            return chunk
+        return self._finish_upload(request, account, session, chunk)
 
-    def _chunk(self, request: ServerRequest, account: Account, session: UploadSession) -> ServerResponse:
+    def _chunk(self, request: ServerRequest, session: UploadSession) -> ServerResponse | int:
+        """Appends a chunk, under the lock of saves. The response when the upload goes on; the size reached
+        when it is complete, to finish outside the lock."""
         store = self._store()
         if media_type(request.header("Content-Type")) != "application/offset+octet-stream":
             raise bad_request("A chunk is application/offset+octet-stream (SPEC.md § 9.3).")
@@ -2026,7 +2039,18 @@ class LanternApp:
             response = _no_content(request)
             response.headers.update({"Upload-Offset": str(at), "Cache-Control": "no-store"})
             return response
-        digest, head = store.upload_digest(session.id)
+        return at
+
+    def _finish_upload(
+        self, request: ServerRequest, account: Account, session: UploadSession, at: int
+    ) -> ServerResponse:
+        """A complete upload: its SHA-256 (outside the lock of saves: the whole file is read), then kept.
+        The upload is gone for good, 404, when its owner abandoned it meanwhile."""
+        store = self._store()
+        try:
+            digest, head = store.upload_digest(session.id)
+        except (KeyError, OSError):
+            raise not_found("No such upload: it finished, expired or was abandoned.") from None
         try:
             if digest != session.save.sha256:
                 raise ProblemError(
@@ -2037,11 +2061,16 @@ class LanternApp:
                 )
             self._check_archive(head, session.save.encryption)
         except ProblemError:
-            store.abandon(session.id)
+            with self._saves_lock:
+                store.abandon(session.id)
             raise
         save = dataclasses.replace(session.save, save_id=new_save_id(), created=utc())
-        store.keep_upload(session.id, save)
-        self._kept(account, save)
+        with self._saves_lock:
+            try:
+                store.keep_upload(session.id, save)
+            except KeyError:
+                raise not_found("No such upload: it finished, expired or was abandoned.") from None
+            self._kept(account, save)
         response = json_response(request, self._save_doc(save), 201)
         response.headers["Upload-Offset"] = str(at)
         return response

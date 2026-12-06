@@ -33,6 +33,9 @@ class SqliteFile:
                 )
             self.db.execute("PRAGMA busy_timeout = 5000")
             self.db.execute("PRAGMA journal_mode = WAL")
+            # In WAL, NORMAL syncs at checkpoints, not at each commit: a crash may lose the last commits but
+            # never corrupts the file; the default (FULL) costs an fsync per write transaction.
+            self.db.execute("PRAGMA synchronous = NORMAL")
             if version == 0:
                 with self.transaction():
                     if self.db.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (sentinel,)).fetchone() is None:
@@ -47,6 +50,17 @@ class SqliteFile:
     def close(self) -> None:
         with self.lock:
             self.db.close()
+
+    @contextlib.contextmanager
+    def snapshot(self) -> Iterator[sqlite3.Connection]:
+        """A consistent read, without the write lock: what is read is one state of the file, and writers
+        go on. It must not write (use `transaction`)."""
+        with self.lock:
+            self.db.execute("BEGIN")
+            try:
+                yield self.db
+            finally:
+                self.db.execute("ROLLBACK")
 
     @contextlib.contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
