@@ -134,10 +134,22 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
+      "lantern.demo": {
+        "type": "Project",
+        "dependencies": {
+          "Lantern.Server.AspNetCore": "[1.0.0, )"
+        }
+      },
       "lantern.protocol": {
         "type": "Project",
         "dependencies": {
           "BouncyCastle.Cryptography": "[2.7.0, )"
+        }
+      },
+      "lantern.server.aspnetcore": {
+        "type": "Project",
+        "dependencies": {
+          "Lantern.Protocol": "[1.0.0, )"
         }
       }
     }

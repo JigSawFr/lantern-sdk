@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Lantern.Server</RootNamespace>
+    <AssemblyName>Lantern.Server.AspNetCore</AssemblyName>
+    <PackageId>Lantern.Server.AspNetCore</PackageId>
+    <Description>Lantern (https://lantern.boreale.dev/): serves a library over ASP.NET Core. MapLantern puts a Lantern.Protocol server on the routes of an application.</Description>
+    <PackageTags>lantern;server;aspnetcore;homebrew</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Lantern.Protocol/Lantern.Protocol.csproj" />
+  </ItemGroup>
+</Project>

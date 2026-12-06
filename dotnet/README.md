@@ -3,7 +3,7 @@
 [Lantern](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme) on .NET: the documents of the protocol as typed values, and (being built, a family at a time) a client and a server that mounts on ASP.NET Core.
 
 > [!NOTE]
-> **The core and most of the client, not all of it.** There: the documents of the protocol as typed classes generated from the specification's JSON Schemas (each keeps the fields it does not know, and writes them back), a validator of those schemas, the limits of SPEC.md § 13 and a JSON reader that keeps to them, canonical JSON (RFC 8785), the digests (`Repr-Digest`), error answers, rating caps and platform profiles; the device keys and signed requests (Ed25519, RFC 9421, with the strict equation of SPEC.md § 8.4); and a client that finds a server on the LAN, reads its handshake, pairs with it, keeps its token and signs what it sends, over a transport that pins the server's key; and the library's reads (apps page by page as `IAsyncEnumerable`, what is missing, titles, what changed, the shelves) with downloads that resume with a `Range` and are kept only once their size and SHA-256 are right; homebrew (device paths, manifests, the author's signature and its pinned key, where a package writes, what a device can run), cheats, requests, saves (in one request or in resumable chunks, and end-to-end encrypted backups) and the administration; and the rest of the client: events (`Events`, a Server-Sent Events stream that reconnects from the last id, and `PollEventsAsync`), mirrors and peers with the grants that open them (`GrantAsync`, `DownloadViaAsync`), sync of wishes and installed titles (`Syncer`: merge, consent, generations, `If-Match`) and differential downloads (`DownloadWithSeedsAsync`, § 22), all of it run in CI against the specification's vectors and against the malicious test server. The server on ASP.NET Core and the static library come next, one slice each; the README's table says which family C# has.
+> **The core and most of the client, not all of it.** There: the documents of the protocol as typed classes generated from the specification's JSON Schemas (each keeps the fields it does not know, and writes them back), a validator of those schemas, the limits of SPEC.md § 13 and a JSON reader that keeps to them, canonical JSON (RFC 8785), the digests (`Repr-Digest`), error answers, rating caps and platform profiles; the device keys and signed requests (Ed25519, RFC 9421, with the strict equation of SPEC.md § 8.4); and a client that finds a server on the LAN, reads its handshake, pairs with it, keeps its token and signs what it sends, over a transport that pins the server's key; and the library's reads (apps page by page as `IAsyncEnumerable`, what is missing, titles, what changed, the shelves) with downloads that resume with a `Range` and are kept only once their size and SHA-256 are right; homebrew (device paths, manifests, the author's signature and its pinned key, where a package writes, what a device can run), cheats, requests, saves (in one request or in resumable chunks, and end-to-end encrypted backups) and the administration; and the rest of the client: events (`Events`, a Server-Sent Events stream that reconnects from the last id, and `PollEventsAsync`), mirrors and peers with the grants that open them (`GrantAsync`, `DownloadViaAsync`), sync of wishes and installed titles (`Syncer`: merge, consent, generations, `If-Match`) and differential downloads (`DownloadWithSeedsAsync`, § 22), all of it run in CI against the specification's vectors and against the malicious test server. And the server: the `library` family (apps, what is missing, files with `Range` and `Repr-Digest`), written without a web framework (`LanternServer`) and mounted on ASP.NET Core by `Lantern.Server.AspNetCore` (`MapLantern`), with the datagram and DNS-SD announcement of SPEC.md § 4.1 and a demo that reaches Lantern Core in the conformance suite. Tokens, pairing and signatures on the server, and the other families, come next, one slice each; the README's table says which family C# has.
 
 ```sh
 dotnet add package Lantern.Protocol
@@ -41,6 +41,9 @@ Not published yet: a release is one version for every language, made once all of
 | `Lantern.Spki` | A server's key (SPEC.md § 5.3): the SHA-256 of a certificate's `SubjectPublicKeyInfo`, whole and short, read with a small DER reader of its own |
 | `Lantern.LanternClient` (network) | `Events` (an `EventSubscription`: read it with `ReadAsync`, which reconnects from the last id, gives up at a refused stream and keeps a `410` resumable) and `PollEventsAsync`; `GrantAsync` (checked against the server's grant key before it is given), `DownloadViaAsync` and `DownloadAppViaAsync` (peers, then the file's mirrors, then the server, each checked by size and SHA-256 and given none of the server's credentials, in `Sources`); `Syncer(state)`, with `InfoAsync`, `PullAsync`, `PushAsync` and `DeleteAsync` (nothing leaves the device without the user's consent kept in `SyncState`); `DownloadWithSeedsAsync`, `DownloadAppWithSeedsAsync` and `DownloadPackageWithSeedsAsync` (the chunks the device already holds are reused, the others read as ranges, and the file is read whole when anything fails) |
 | `Lantern.ServerDiscovery` | Finding servers on the LAN (SPEC.md § 4.1): the datagram (`DiscoverAsync`), a reply (`ReadReply`), a DNS-SD record (`FromTxt`, the program's own mDNS library browses `_lantern._tcp`), `DirectedBroadcast`. A hint only: trust comes from TLS and pairing |
+| `Lantern.Server.LanternServer` | A server of one library, with no web framework: `HandleAsync(ServerRequest)` gives a `ServerReply` (handshake, `apps`, `apps/missing`, `files/{id}` with `Range`), with ETag and `304`, gzip, CORS, HSTS, cursors sealed by HMAC and errors as `application/problem+json`. `ServerOptions` carries its identity, limits, clock and random bytes; `LanternLibrary` is what it serves (`MemoryLibrary` keeps apps in memory) |
+| `Lantern.Server.DiscoveryResponder`, `DnssdAdvertiser` | The server's announcement (SPEC.md § 4.1): the UDP datagram on port 47115 (it answers local addresses only, and not more than five a second), and the DNS-SD records of `_lantern._tcp` (probe, announce, conflict, goodbye) written to the wire by hand |
+| `Lantern.Server.AspNetCore` | `app.MapLantern(server)` mounts the server on `/.well-known/lantern` and `<base>/v1/`; the raw request target is read from Kestrel so a percent-encoded id reaches the server as it was sent |
 
 ```csharp
 using Lantern;
@@ -70,6 +73,24 @@ string json = page!.ToJson().ToJsonString();   // ..."from_a_later_version":true
 // The strict check a server runs on what it is about to serve
 var problems = Schemas.Validate("apps", LanternJson.Load(raw));   // none
 ```
+
+```csharp
+using System.Security.Cryptography;
+using Lantern;
+using Lantern.Server;
+
+var library = new MemoryLibrary();
+library.AddAppBytes(app, File.ReadAllBytes("game.nsp"));   // an App, as the apps schema describes it, and its file
+
+var server = new LanternServer(library, new ServerOptions { Uid = Uid.V4(RandomNumberGenerator.GetBytes(16)), Name = "My shelf" });
+
+var builder = WebApplication.CreateSlimBuilder();   // TLS is the application's, as for any Lantern server
+var app = builder.Build();
+app.MapLantern(server);
+await app.RunAsync();
+```
+
+`src/Lantern.Demo` serves a fictional library this way (`dotnet run --project src/Lantern.Demo -- --addr 127.0.0.1:8090`), and CI runs the specification's conformance suite against it: it reaches Lantern Core.
 
 The models are generated: `python3 tools/generate.py` writes them from the specification (the submodule), `--check` fails when what is committed is stale (CI runs it).
 

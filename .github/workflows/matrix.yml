@@ -1,12 +1,12 @@
 # The README's table of families by language (tools/check_matrix.py): its rows
-# are the specification's families, and its Python, TypeScript, Go, Rust and Dart servers are
+# are the specification's families, and its Python, TypeScript, Go, Rust, Dart and C# servers are
 # those the libraries' demo servers offer. And sdk.json (tools/site_data.py),
 # what the SDK says about itself to lantern.boreale.dev's SDK page: it is what
 # the sources say, and the calls it names exist.
 name: matrix
 
 # Called by ci.yml on every run: the table is the README's, and the check reads
-# the Python, TypeScript, Go, Rust and Dart libraries
+# the Python, TypeScript, Go, Rust, Dart and C# libraries
 on:
   workflow_call:
 
@@ -48,6 +48,9 @@ jobs:
           cache-dependency-path: go/go.mod
       - name: Rust ${{ env.RUST_VERSION }}
         run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: dotnet/global.json
       - name: Dart ${{ env.DART_VERSION }}
         working-directory: ${{ runner.temp }}
         run: ${{ github.workspace }}/.github/scripts/install-dart.sh "$DART_VERSION" "$DART_SHA256"
@@ -56,6 +59,7 @@ jobs:
           (cd python && uv sync)
           (cd typescript && npm ci)
           (cd dart && dart pub get)
+          (cd dotnet && dotnet build src/Lantern.Demo)
       - name: The table agrees with the servers
         run: python3 tools/check_matrix.py
       - name: sdk.json is what the sources say

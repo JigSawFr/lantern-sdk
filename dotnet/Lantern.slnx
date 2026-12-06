@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Lantern.Demo/Lantern.Demo.csproj" />
     <Project Path="src/Lantern.Protocol/Lantern.Protocol.csproj" />
+    <Project Path="src/Lantern.Server.AspNetCore/Lantern.Server.AspNetCore.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Lantern.Protocol.Tests/Lantern.Protocol.Tests.csproj" />
