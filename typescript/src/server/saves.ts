@@ -259,10 +259,12 @@ export class FileSaveStore implements SaveStore {
   }
 
   #archive(saveId: string): string {
+    if (!SAFE_ID.test(saveId)) throw new RangeError("unsafe save id");
     return join(this.folder, "archives", saveId);
   }
 
   #part(id: string): string {
+    if (!SAFE_ID.test(id)) throw new RangeError("unsafe upload id");
     return join(this.folder, "uploads", `${id}.part`);
   }
 
@@ -392,6 +394,7 @@ export class FileSaveStore implements SaveStore {
       const u = Object.hasOwn(this.#pending, id) ? uploadOf(id, this.#pending[id], 0) : undefined;
       const part = this.#part(id);
       delete this.#pending[id];
+      let failure: unknown;
       try {
         if (u === undefined) return false;
         const h = createHash("sha256");
@@ -403,9 +406,17 @@ export class FileSaveStore implements SaveStore {
         await syncFolder(dirname(archive));
         this.#records.push({ user: u.user, ...save });
         return true;
+      } catch (error) {
+        failure = error;
+        throw error;
       } finally {
-        await rm(part, { force: true });
-        await this.#write();
+        // a failure here must not hide the one that brought us here
+        try {
+          await rm(part, { force: true });
+          await this.#write();
+        } catch (error) {
+          if (failure === undefined) throw error;
+        }
       }
     });
   }

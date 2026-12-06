@@ -3,6 +3,7 @@
 package server_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -367,5 +368,22 @@ func TestDNSSDOverUDPIPv6(t *testing.T) {
 	conn.Close()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDNSSDHostileQueries(t *testing.T) {
+	f := newFixture(t, server.Options{Name: "Living room: shelf"})
+	d := server.NewDNSSD(f.s, 8443, "nas-box", netip.MustParseAddr("192.168.1.20"))
+	// a name over 255 bytes is not answered
+	long := strings.Repeat("a", 60)
+	if d.Answer(dnsQuery(1, strings.Join([]string{long, long, long, long, long, "local"}, "."), 1), true) != nil {
+		t.Fatal("a name of more than 255 bytes was answered")
+	}
+	// a header that claims thousands of questions is dropped before it allocates
+	q := binary.BigEndian.AppendUint16(nil, 1)
+	q = append(q, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0)
+	q = append(q, bytes.Repeat([]byte{0, 0, 1, 0, 1}, 9000)...)
+	if d.Answer(q, true) != nil {
+		t.Fatal("a query with 65535 questions was answered")
 	}
 }
