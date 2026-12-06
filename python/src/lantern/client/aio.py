@@ -48,16 +48,14 @@ from lantern._generated.models import (
     TitleRequest,
     TitleRequests,
     Titles,
-    UploadRequest,
 )
 from lantern._generated.models import Homebrew as HomebrewEntry
 from lantern.canonical import canonical
-from lantern.chunks import INDEX_LIMIT, Collector, Index, Piece, Refused, Seed, UnusableIndex, read_index
+from lantern.chunks import INDEX_LIMIT, Collector, Index, Piece, Seed, UnusableIndex, read_index
 from lantern.client.auth import DeviceSigner, Pairing, check_pairing_code
 from lantern.client.core import (
     ERROR_BODY,
     JSON_DOCUMENT,
-    RESUME_CHUNK,
     USER_AGENT,
     Call,
     ClientCore,
@@ -80,13 +78,31 @@ from lantern.client.delta import (
     range_headers,
 )
 from lantern.client.download import Verifier
+from lantern.client.shared import (
+    SOURCE_FAILURES,
+    Source,
+    Span,
+    delta_failure,
+    delta_skip_reason,
+    download_headers,
+    group_window,
+    mirror_sources,
+    next_offset,
+    opened_upload,
+    part_path,
+    peer_sources,
+    peers_to_ask,
+    range_request,
+    resumed_upload,
+    upload_request,
+    whole_request,
+)
 from lantern.client.streams import AsyncEventStream
 from lantern.client.transport import (
     AsyncResponse,
     AsyncTransport,
     BearerToken,
     Credentials,
-    Request,
     RequestSigner,
 )
 from lantern.digest import Sha256, sha256_file
@@ -95,16 +111,11 @@ from lantern.errors import (
     Conflict,
     DocumentError,
     Gone,
-    InsecureTransport,
     IntegrityError,
-    ProblemError,
     SlowDown,
-    TransportError,
     UnexpectedResponse,
 )
 from lantern.events import ServerEvent
-from lantern.grants import plain_http_to
-from lantern.http import Headers
 from lantern.limits import CHEAT_SET
 from lantern.pinning import ServerRecord, ServerStore
 from lantern.signatures import DeviceKey
@@ -634,24 +645,20 @@ class AsyncLanternClient:
         size = (await asyncio.to_thread(source.stat)).st_size
         digest = (await asyncio.to_thread(sha256_file, source)).hexdigest()
         if resume is None:
-            request = UploadRequest(
-                schema=1,
-                size=size,
-                sha256=digest,
+            request = upload_request(
+                size,
+                digest,
                 kind=kind,
                 slot=slot,
                 game_version_code=game_version_code,
                 profile=profile,
                 note=note,
             )
-            upload = await self._send(self.core.upload_open(title_id, request, platform))
-            address, chunk_size, offset = upload.upload, upload.chunk_size, upload.offset
+            opened = await self._send(self.core.upload_open(title_id, request, platform))
+            address, chunk_size, offset = opened_upload(opened)
         else:
             address = resume
-            state = await self._send(self.core.upload_state(resume))  # Lantern-Chunk-Size (L-9.3-3)
-            offset, chunk_size = state.offset, state.chunk_size or RESUME_CHUNK
-        if chunk_size < 1:
-            raise UnexpectedResponse("upload: a chunk_size under 1")
+            offset, chunk_size = resumed_upload(await self._send(self.core.upload_state(resume)))
         self.last_upload = address
         while True:
             chunk = await asyncio.to_thread(_read_at, source, offset, chunk_size)
@@ -661,9 +668,7 @@ class AsyncLanternClient:
                 if progress is not None:
                     progress(size, size)
                 return result
-            if not offset < result <= size:
-                raise UnexpectedResponse(f"upload: the server's offset {result}, after {offset} of {size}")
-            offset = result
+            offset = next_offset(result, offset, size)
             if progress is not None:
                 progress(offset, size)
 
@@ -721,10 +726,9 @@ class AsyncLanternClient:
         size = e2e.encrypted_size((await asyncio.to_thread(source.stat)).st_size)
         if resume is None:
             digest = await asyncio.to_thread(_encrypted_digest, key, source, header)
-            request = UploadRequest(
-                schema=1,
-                size=size,
-                sha256=digest,
+            request = upload_request(
+                size,
+                digest,
                 kind=kind,
                 slot=slot,
                 game_version_code=game_version_code,
@@ -732,14 +736,11 @@ class AsyncLanternClient:
                 note=note,
                 encryption=Encryption(scheme=e2e.SCHEME, key_id=key.key_id),
             )
-            upload = await self._send(self.core.upload_open(title_id, request, platform))
-            address, chunk_size, offset = upload.upload, upload.chunk_size, upload.offset
+            opened = await self._send(self.core.upload_open(title_id, request, platform))
+            address, chunk_size, offset = opened_upload(opened)
         else:
             address = resume
-            state = await self._send(self.core.upload_state(resume))  # Lantern-Chunk-Size (L-9.3-3)
-            offset, chunk_size = state.offset, state.chunk_size or RESUME_CHUNK
-        if chunk_size < 1:
-            raise UnexpectedResponse("upload: a chunk_size under 1")
+            offset, chunk_size = resumed_upload(await self._send(self.core.upload_state(resume)))
         self.last_upload, self.last_header = address, header
         while True:
             chunk = await asyncio.to_thread(_encrypted_at, key, source, header, offset, chunk_size)
@@ -749,9 +750,7 @@ class AsyncLanternClient:
                 if progress is not None:
                     progress(size, size)
                 return result
-            if not offset < result <= size:
-                raise UnexpectedResponse(f"upload: the server's offset {result}, after {offset} of {size}")
-            offset = result
+            offset = next_offset(result, offset, size)
             if progress is not None:
                 progress(offset, size)
 
@@ -968,7 +967,7 @@ class AsyncLanternClient:
         """LanternClient.download(), awaited; the file is written from a worker thread."""
         verifier = Verifier(sha256, size, url)
         target = Path(dest)
-        part = target.with_name(target.name + ".part")
+        part = part_path(target)
         for _ in range(3):
             offset = await asyncio.to_thread(_part_size, part, resume)
             if offset > size:
@@ -985,8 +984,7 @@ class AsyncLanternClient:
                     continue
                 await asyncio.to_thread(_files.commit_part, part, target)
                 return target
-            headers = {"Accept": "*/*"} | ({"Range": f"bytes={offset}-"} if offset else {})
-            request = self.core.prepare("GET", self.core.url(url), headers=headers)
+            request = self.core.prepare("GET", self.core.url(url), headers=download_headers(offset))
             async with await self.transport.send(request, timeout=self.timeout) as response:
                 if response.status == 416 and offset:
                     await asyncio.to_thread(part.unlink)
@@ -1021,14 +1019,10 @@ class AsyncLanternClient:
 
     async def _sources(
         self, file: App | Package, mirrors: bool, peers: Sequence[FoundPeer], platform: str | None
-    ) -> list[tuple[str, bool, dict[str, str]]]:
+    ) -> list[Source]:
         """LanternClient._sources(), awaited: (url, from a peer, headers) of the mirrors, then the peers."""
-        sources: list[tuple[str, bool, dict[str, str]]] = []
-        if mirrors:
-            for m in (file.mirrors or [])[:8]:
-                if plain_http_to(m.url):
-                    sources.append((m.url, False, {}))
-        chosen = [p for p in peers if self.core.hello is None or self.core.hello.uid in p.servers][:2]
+        sources = mirror_sources(file, mirrors)
+        chosen = peers_to_ask(self.core.hello, peers)
         if chosen:
             if self.core.hello is None:
                 await self.handshake()
@@ -1036,11 +1030,7 @@ class AsyncLanternClient:
                 grant = await self.grant(file.sha256, file.size, platform=platform)
             except (LanternError, ValueError):
                 grant = None
-            if grant is not None:
-                for peer in chosen:
-                    url = peer.blob_url(file.sha256)
-                    if plain_http_to(url):
-                        sources.append((url, True, {"Lantern-Grant": grant.grant}))
+            sources += peer_sources(file, chosen, grant)
         return sources
 
     async def download_from(
@@ -1059,18 +1049,18 @@ class AsyncLanternClient:
         left for the next (L-19.1-3). No token, signature or cookie goes to a mirror or a peer; a peer gets
         a grant, asked for once (L-19.1-2). Plain HTTP only to a private network's address (L-19.2-1,
         L-19.4-6); at most 2 peers are tried (L-19.5-2)."""
-        for url, from_peer, headers in await self._sources(file, mirrors, peers, platform):
+        for source in await self._sources(file, mirrors, peers, platform):
             try:
                 return await self._download_source(
-                    url,
-                    transport=self._side_transport(from_peer),
-                    headers=headers,
+                    source.url,
+                    transport=self._side_transport(bool(source.peer)),
+                    headers=source.headers,
                     sha256=file.sha256,
                     size=file.size,
                     dest=dest,
                     progress=progress,
                 )
-            except (IntegrityError, TransportError, UnexpectedResponse, DocumentError, ProblemError):
+            except SOURCE_FAILURES:
                 continue
         return await self.download(file.file, dest, sha256=file.sha256, size=file.size, resume=False, progress=progress)
 
@@ -1111,10 +1101,10 @@ class AsyncLanternClient:
         when anything fails (L-22.3-4). What an interrupted call left (`<dest>.part`) is one more seed, as in
         LanternClient.download_delta(). The seeds are cut, and written pieces are read, in a worker thread."""
         report = self.last_delta = DeltaReport()
-        part = Path(dest).with_name(Path(dest).name + ".part")
+        part = part_path(dest)
         seeded = bool(seeds) or await asyncio.to_thread(has_leftover, dest)
         if file.chunks is None or not seeded:
-            report.reason = "the file has no chunk index" if file.chunks is None else "no seed"
+            report.reason = delta_skip_reason(file)
         else:
             try:
                 return await self._delta(
@@ -1130,7 +1120,7 @@ class AsyncLanternClient:
                 )
             except (LanternError, ValueError, OSError) as e:
                 await asyncio.to_thread(part.unlink, missing_ok=True)
-                self.last_delta = DeltaReport(reason=f"{type(e).__name__}: {str(e)[:160]}")
+                self.last_delta = delta_failure(e)
         return await self.download_from(file, dest, mirrors=mirrors, peers=peers, platform=platform, progress=progress)
 
     async def _delta(
@@ -1155,10 +1145,7 @@ class AsyncLanternClient:
             assembly.report = report
             if not assembly.shares:
                 raise NothingShared("no chunk of the seeds is in the file")
-            sources: list[tuple[str, bool | None, dict[str, str]]] = [
-                *await self._sources(file, mirrors, peers, platform),
-                (file.file, None, {}),
-            ]
+            sources = [*await self._sources(file, mirrors, peers, platform), Source(file.file, None, {})]
             f = await asyncio.to_thread(_open, part, "wb")
             try:
                 for read, group in assembly.groups:
@@ -1188,19 +1175,21 @@ class AsyncLanternClient:
         file: App | Package,
         assembly: Assembly,
         group: list[Piece],
-        sources: list[tuple[str, bool | None, dict[str, str]]],
+        sources: list[Source],
         out: BinaryIO,
         progress: Progress | None,
     ) -> None:
         """LanternClient._read_group(), awaited."""
         done = 0
         last: LanternError | None = None
-        for url, from_peer, headers in sources:
+        for source in sources:
             rest = group[done:]
             collector = Collector(rest)
-            start, end = rest[0].offset, rest[-1].offset + rest[-1].length - 1
+            start, end = group_window(rest)
             try:
-                chunks = self._range(file=file, url=url, from_peer=from_peer, headers=headers, start=start, end=end)
+                chunks = self._range(
+                    file=file, url=source.url, from_peer=source.peer, headers=source.headers, start=start, end=end
+                )
                 async with aclosing(chunks):
                     async for data in chunks:
                         for piece, body in collector.feed(data):
@@ -1212,7 +1201,7 @@ class AsyncLanternClient:
                 collector.finish()
                 assembly.report.ranges += 1
                 return
-            except (IntegrityError, TransportError, UnexpectedResponse, DocumentError, ProblemError) as e:
+            except SOURCE_FAILURES as e:
                 last = e
         raise last or UnexpectedResponse("no source for a range")
 
@@ -1232,13 +1221,9 @@ class AsyncLanternClient:
             request = self.core.prepare("GET", self.core.url(url), headers=range_headers(start, end))
             transport = self.transport
         else:
-            if not plain_http_to(url):
-                raise InsecureTransport(f"{url}: plain HTTP only to a private network's address (SPEC.md § 19.2)")
-            h = Headers({"User-Agent": self.core.user_agent, **range_headers(start, end)})
-            for k, v in headers.items():
-                h[k] = v
-            request = Request("GET", url, h)
+            request = range_request(self.core.user_agent, url, headers, start, end)
             transport = self._side_transport(from_peer)
+        span = Span(url, start, end)
         async with await transport.send(request, timeout=self.timeout) as response:
             if response.status >= 400:
                 raise self.core.error(url, response.status, response.headers, await _error_body(response))
@@ -1251,14 +1236,10 @@ class AsyncLanternClient:
                 sha256=file.sha256,
                 what=url,
             )
-            got = 0
             async for chunk in response.iter_bytes():
-                got += len(chunk)
-                if got > end - start + 1:
-                    raise Refused(f"{url}: more than the {end - start + 1} bytes asked for")
+                span.add(chunk)
                 yield chunk
-            if got != end - start + 1:
-                raise Refused(f"{url}: {got} of the {end - start + 1} bytes asked for")
+            span.finish()
 
     async def _download_source(
         self,
@@ -1273,16 +1254,12 @@ class AsyncLanternClient:
     ) -> Path:
         """One mirror's or peer's file: a bare request (no credential, no signature), checked as it arrives,
         kept only once whole and right."""
-        if not plain_http_to(url):
-            raise InsecureTransport(f"{url}: plain HTTP only to a private network's address (SPEC.md § 19.2)")
+        request = whole_request(self.core.user_agent, url, headers)
         verifier = Verifier(sha256, size, url)
-        h = Headers({"User-Agent": self.core.user_agent, "Accept": "*/*", "Accept-Encoding": "identity"})
-        for k, v in headers.items():
-            h[k] = v
         target = Path(dest)
-        part = target.with_name(target.name + ".part")
+        part = part_path(target)
         hasher = Sha256()
-        async with await transport.send(Request("GET", url, h), timeout=self.timeout) as response:
+        async with await transport.send(request, timeout=self.timeout) as response:
             if response.status != 200:
                 raise self.core.error(url, response.status, response.headers, await _error_body(response))
             verifier.start(response.status, response.headers, 0)
