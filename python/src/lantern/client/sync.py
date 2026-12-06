@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import BinaryIO, TypeVar
 from urllib.parse import quote
 
-from lantern import e2e
+from lantern import _files, e2e
 from lantern import sync as syncing
 from lantern._base import LanternError
 from lantern._generated.models import (
@@ -561,7 +561,7 @@ class LanternClient:
                 *self._sources(file, mirrors, peers, platform),
                 (file.file, None, {}),
             ]
-            with part.open("wb") as f:
+            with _files.open_part(part, resume=False) as f:
                 for read, group in assembly.groups:
                     if read:
                         self._read_group(
@@ -576,7 +576,7 @@ class LanternClient:
         finally:
             if left:
                 left.unlink(missing_ok=True)
-        Path(part).replace(dest)
+        _files.commit_part(Path(part), dest)
         report.used = True
         return Path(dest)
 
@@ -684,7 +684,7 @@ class LanternClient:
                 raise self.core.error(url, response.status, response.headers, _error_body(response))
             verifier.start(response.status, response.headers, 0)
             try:
-                with part.open("wb") as f:
+                with _files.open_part(part, resume=False) as f:
                     for chunk in response.iter_bytes():
                         verifier.feed(hasher, chunk)
                         f.write(chunk)
@@ -694,7 +694,7 @@ class LanternClient:
             except BaseException:
                 part.unlink(missing_ok=True)
                 raise
-        part.replace(target)
+        _files.commit_part(part, target)
         return target
 
     # Sync (SPEC.md § 20), with the user's consent alone.
@@ -1379,13 +1379,13 @@ class LanternClient:
             hasher = sha256_file(part, offset) if offset else Sha256()
             if offset == size:
                 if not part.exists():  # an empty file: nothing was ever written, nothing to resume
-                    part.touch()
+                    _files.open_part(part, resume=True).close()
                 try:
                     verifier.finish(hasher)
                 except IntegrityError:
                     part.unlink()
                     continue
-                part.replace(target)
+                _files.commit_part(part, target)
                 return target
             headers = {"Accept": "*/*"} | ({"Range": f"bytes={offset}-"} if offset else {})
             request = self.core.prepare("GET", self.core.url(url), headers=headers)
@@ -1399,7 +1399,7 @@ class LanternClient:
                 if start == 0:
                     hasher = Sha256()
                 try:
-                    with part.open("ab" if start else "wb") as f:
+                    with _files.open_part(part, resume=bool(start)) as f:
                         for chunk in response.iter_bytes():
                             verifier.feed(hasher, chunk)
                             f.write(chunk)
@@ -1413,7 +1413,7 @@ class LanternClient:
             except IntegrityError:
                 part.unlink(missing_ok=True)
                 raise
-            part.replace(target)
+            _files.commit_part(part, target)
             return target
         raise LanternError(f"{url}: the download could not be resumed")
 

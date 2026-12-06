@@ -318,3 +318,20 @@ fn platforms_can_be_chosen() {
     let read = StaticLibrary::open(FolderSource::new(&folder.0).unwrap()).unwrap();
     assert_eq!(read.platforms(), ["switch"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_part_that_is_a_link_is_replaced_and_what_it_points_to_is_left_alone() {
+    use lantern_protocol::server::static_export::StaticSink;
+    let folder = Folder::new();
+    let victim = folder.0.join("victim");
+    fs::write(&victim, b"keep").unwrap();
+    let site = folder.0.join("site");
+    let mut sink = FolderSink::new(&site).unwrap();
+    std::os::unix::fs::symlink(&victim, site.join("page.json.part")).unwrap();
+    sink.begin("page.json").unwrap();
+    sink.append(b"new").unwrap();
+    sink.end(true).unwrap();
+    assert_eq!(fs::read(&victim).unwrap(), b"keep");
+    assert_eq!(fs::read(site.join("page.json")).unwrap(), b"new");
+}

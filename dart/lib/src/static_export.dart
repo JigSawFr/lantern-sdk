@@ -19,6 +19,7 @@ import 'digest.dart' show Sha256Sink, sha256Hex;
 import 'error.dart' show DocumentException;
 import 'generated/models.dart';
 import 'homebrew.dart' show caselessKey;
+import 'safe_files.dart';
 import 'server/library.dart';
 import 'static_library.dart';
 import 'vocabulary.dart' show families;
@@ -174,8 +175,7 @@ final class StaticWriter {
 
   Future<void> _put(String rel, Map<String, Object?> doc) async {
     final target = _at(rel);
-    await target.parent.create(recursive: true);
-    await target.writeAsString(jsonEncode(doc));
+    await writeAtomic(target, utf8.encode(jsonEncode(doc)));
     _documents++;
   }
 
@@ -223,8 +223,7 @@ final class StaticWriter {
         return out;
       }
       final target = _at(Layout.chunks(sha));
-      await target.parent.create(recursive: true);
-      await target.writeAsBytes(raw);
+      await writeAtomic(target, raw);
       _indexes.add(sha);
     }
     out['chunks'] = {...ref, 'url': Layout.chunks(sha)};
@@ -398,9 +397,7 @@ final class StaticWriter {
     };
     // The handshake last, through a temporary file: a reader never sees one
     // before its pages
-    final temp = _at('.$staticHandshake.part');
-    await temp.writeAsString(jsonEncode(hello));
-    await temp.rename(_at(Layout.handshake()).path);
+    await writeAtomic(_at(Layout.handshake()), utf8.encode(jsonEncode(hello)));
     _documents++;
     return (
       documents: _documents,
@@ -438,7 +435,7 @@ Future<StaticInput> libraryInput(
     for (final c in cheats) c.platform,
   };
   Future<void> write(LibraryFile ref, File dest) async {
-    final sink = dest.openWrite();
+    final sink = await createReplacing(dest);
     final hash = Sha256Sink();
     try {
       await for (final chunk in ref.open(0, ref.size)) {

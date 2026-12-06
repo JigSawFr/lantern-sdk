@@ -14,10 +14,11 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { isObject, SCHEMA } from "../base.ts";
 import type { Save } from "../generated/models.ts";
+import { openPart, syncFolder, writeFileAtomic } from "../node/fsafe.ts";
 import { FileRef } from "./files.ts";
 
 type Maybe<T> = T | Promise<T>;
@@ -276,9 +277,7 @@ export class FileSaveStore implements SaveStore {
     if (!this.available) throw new Error("this store's index is of a newer schema: it is never written over");
     await mkdir(this.folder, { recursive: true });
     const path = join(this.folder, "index.json");
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile(tmp, `${JSON.stringify(this.#index, null, 1)}\n`);
-    await rename(tmp, path);
+    await writeFileAtomic(path, `${JSON.stringify(this.#index, null, 1)}\n`, 0o600);
   }
 
   async #purge(): Promise<void> {
@@ -319,8 +318,7 @@ export class FileSaveStore implements SaveStore {
     return this.#serial(async () => {
       await mkdir(join(this.folder, "archives"), { recursive: true });
       const path = this.#archive(save.save_id);
-      await writeFile(`${path}.tmp`, data);
-      await rename(`${path}.tmp`, path);
+      await writeFileAtomic(path, data, 0o600);
       this.#records.push({ user, ...save });
       await this.#write();
     });
@@ -341,7 +339,7 @@ export class FileSaveStore implements SaveStore {
     return this.#serial(async () => {
       await this.#purge();
       await mkdir(join(this.folder, "uploads"), { recursive: true });
-      await writeFile(this.#part(upload.id), new Uint8Array());
+      await (await openPart(this.#part(upload.id), { truncate: true })).close();
       const { id: _id, offset: _offset, ...kept } = upload;
       this.#pending[upload.id] = kept;
       await this.#write();
@@ -379,7 +377,12 @@ export class FileSaveStore implements SaveStore {
   append(id: string, chunk: Uint8Array): Promise<number> {
     return this.#serial(async () => {
       if (!Object.hasOwn(this.#pending, id)) throw new RangeError("no such upload");
-      await appendFile(this.#part(id), chunk);
+      const handle = await openPart(this.#part(id), { append: true });
+      try {
+        await handle.write(chunk);
+      } finally {
+        await handle.close();
+      }
       return this.#offset(id);
     });
   }
@@ -395,7 +398,9 @@ export class FileSaveStore implements SaveStore {
         for await (const c of createReadStream(part)) h.update(c as Buffer);
         if (h.digest("hex") !== u.sha256) return false;
         await mkdir(join(this.folder, "archives"), { recursive: true });
-        await rename(part, this.#archive(save.save_id));
+        const archive = this.#archive(save.save_id);
+        await rename(part, archive);
+        await syncFolder(dirname(archive));
         this.#records.push({ user: u.user, ...save });
         return true;
       } finally {

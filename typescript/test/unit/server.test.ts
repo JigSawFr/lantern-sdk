@@ -31,7 +31,9 @@ describe("cursors and since tokens", () => {
     const sealer = new Sealer();
     const token = sealer.seal("c", { s: "scope", k: ["a", 1], t: 1 });
     assert.deepEqual(sealer.open("c", token), { s: "scope", k: ["a", 1], t: 1 });
-    assert.throws(() => sealer.open("c", `${token.slice(0, -2)}AA`), RangeError);
+    // The last two characters changed to ones the token does not already end with (it ends with "AA" once in 4096)
+    const tampered = `${token.slice(0, -2)}${token.endsWith("AA") ? "BB" : "AA"}`;
+    assert.throws(() => sealer.open("c", tampered), RangeError);
     assert.throws(() => sealer.open("s", token), RangeError);
     assert.throws(() => new Sealer().open("c", token), RangeError);
   });

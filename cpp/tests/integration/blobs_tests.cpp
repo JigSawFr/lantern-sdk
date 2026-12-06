@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -14,6 +15,7 @@
 #include <lantern/lantern.hpp>
 
 #include "posix_blobs.hpp"
+#include "posix_static.hpp"
 
 using namespace lantern;
 
@@ -123,4 +125,38 @@ TEST_CASE("blobs on disk: a durable store reads back what the one before it wrot
     REQUIRE(contents->has_value());
     CHECK((*contents)->lines.size() == 1);
     ::unlink((dir.path() + "/events").c_str());
+}
+
+TEST_CASE("static sink on disk: a .part that is a link is replaced, never followed")
+{
+    const TempDir dir;
+    const std::string victim = dir.path() + "/victim";
+    {
+        const int fd = ::open(victim.c_str(), O_WRONLY | O_CREAT, 0600);
+        REQUIRE(fd >= 0);
+        REQUIRE(::write(fd, "keep", 4) == 4);
+        ::close(fd);
+    }
+    auto sink = posix::DirectoryStaticSink::open(dir.path() + "/site");
+    REQUIRE(sink);
+    REQUIRE(::symlink(victim.c_str(), (dir.path() + "/site/page.json.part").c_str()) == 0);
+    REQUIRE(sink->begin("page.json"));
+    const std::string text = "new";
+    REQUIRE(sink->append(std::as_bytes(std::span(text))));
+    REQUIRE(sink->end(true));
+
+    char got[8] {};
+    const int fd = ::open(victim.c_str(), O_RDONLY);
+    REQUIRE(fd >= 0);
+    CHECK(::read(fd, got, sizeof got) == 4);
+    ::close(fd);
+    CHECK(std::string(got, 4) == "keep");
+    struct stat file
+    {
+    };
+    REQUIRE(::stat((dir.path() + "/site/page.json").c_str(), &file) == 0);
+    CHECK(file.st_size == 3);
+    ::unlink((dir.path() + "/site/page.json").c_str());
+    ::unlink(victim.c_str());
+    ::rmdir((dir.path() + "/site").c_str());
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 )
 
 // End-to-end encrypted save backups (SPEC.md § 9.4): the archive is encrypted on the device, with a
@@ -110,7 +111,7 @@ func (c *Client) DownloadEncryptedSave(ctx context.Context, key *lantern.SaveKey
 	}
 	defer r.Close()
 	part := path + ".part"
-	out, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := fsx.OpenPart(part, 0o600, true)
 	if err != nil {
 		return err
 	}
@@ -123,8 +124,5 @@ func (c *Client) DownloadEncryptedSave(ctx context.Context, key *lantern.SaveKey
 		out.Close()
 		return err
 	}
-	if err = out.Close(); err != nil {
-		return err
-	}
-	return os.Rename(part, path)
+	return fsx.Commit(out, part, path)
 }

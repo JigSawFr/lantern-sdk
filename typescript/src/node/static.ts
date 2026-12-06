@@ -11,7 +11,7 @@
  */
 
 import { createReadStream } from "node:fs";
-import { copyFile, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, realpath, rm, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DocumentError, SCHEMA } from "../base.ts";
 import type { LanternClient } from "../client/client.ts";
@@ -21,6 +21,7 @@ import { sha256Hex } from "../sha256.ts";
 import { HANDSHAKE, layoutPath, relativeOk, type StaticSource } from "../static.ts";
 import { caseless } from "../text.ts";
 import { FAMILIES } from "../vocabulary.ts";
+import { writeFileAtomic } from "./fsafe.ts";
 import { FileSink, sha256File } from "./index.ts";
 
 /** A static library in a folder: its files read below it, never outside (no `..`, no link out). */
@@ -164,7 +165,7 @@ export class StaticWriter {
   async #put(rel: string, doc: unknown): Promise<void> {
     const target = join(this.out, ...rel.split("/"));
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, JSON.stringify(doc));
+    await writeFileAtomic(target, JSON.stringify(doc), 0o644);
     this.#documents++;
   }
 
@@ -203,7 +204,7 @@ export class StaticWriter {
       const rel = layoutPath("chunks", { id: doc.sha256 });
       const target = join(this.out, ...rel.split("/"));
       await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, raw);
+      await writeFileAtomic(target, raw, 0o644);
       this.#indexes.add(doc.sha256);
     }
     out.chunks = { ...ref, url: layoutPath("chunks", { id: doc.sha256 }) };
@@ -325,9 +326,7 @@ export class StaticWriter {
       static: { generated, page_size: this.pageSize },
     });
     // The handshake last, through a temporary file: a reader never sees one before its pages.
-    const temp = join(this.out, `.${HANDSHAKE}.part`);
-    await writeFile(temp, JSON.stringify(hello));
-    await rename(temp, join(this.out, HANDSHAKE));
+    await writeFileAtomic(join(this.out, HANDSHAKE), JSON.stringify(hello), 0o644);
     this.#documents++;
     return { documents: this.#documents, files: this.#files, indexes: this.#indexes.size, platforms };
   }
@@ -355,7 +354,7 @@ export async function libraryInput(
   const cheats = has("cheats") ? [...(await library.cheats())] : [];
   const platforms = new Set<string>([...apps, ...titles, ...homebrew, ...cheats].map((x) => x.platform));
   const write = async (ref: { path: string; data: Uint8Array | undefined; sha256: string }, dest: string) => {
-    if (ref.data !== undefined) await writeFile(dest, ref.data);
+    if (ref.data !== undefined) await writeFileAtomic(dest, ref.data, 0o644);
     else await copyFile(ref.path, dest);
     if ((await sha256File(dest)) !== ref.sha256) throw new DocumentError(`${dest}: not the file's SHA-256`);
   };
@@ -430,7 +429,7 @@ export async function clientInput(client: LanternClient & { downloadToFile?: unk
     cheats,
     copy: fetchTo,
     async cheatText(cheat, dest) {
-      await writeFile(dest, await client.cheatText(cheat));
+      await writeFileAtomic(dest, await client.cheatText(cheat), 0o644);
     },
     // The index as the server serves it, checked (SPEC.md § 22.3): one it cannot use is left out.
     chunkIndex: async (doc) => {

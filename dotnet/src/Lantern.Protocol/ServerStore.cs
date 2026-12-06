@@ -351,30 +351,6 @@ public sealed class FileServerStore(string path) : IServerStore, IDisposable
     /// <summary>Writes through a temporary file, readable by its owner alone.</summary>
     private async Task WriteAtomicAsync(string text, CancellationToken cancellationToken)
     {
-        var dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!;
-        Directory.CreateDirectory(dir);
-        var temporary = System.IO.Path.Combine(dir, ".lantern-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-            if (!OperatingSystem.IsWindows())
-            {
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            }
-
-            await using (var stream = new FileStream(temporary, options))
-            {
-                await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(text), cancellationToken).ConfigureAwait(false);
-            }
-
-            File.Move(temporary, Path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary))
-            {
-                File.Delete(temporary);
-            }
-        }
+        await SafeFiles.WriteAtomicAsync(Path, System.Text.Encoding.UTF8.GetBytes(text), published: false, cancellationToken).ConfigureAwait(false);
     }
 }

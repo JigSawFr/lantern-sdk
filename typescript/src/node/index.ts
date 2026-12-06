@@ -9,8 +9,8 @@
 import { createHash } from "node:crypto";
 import * as dgram from "node:dgram";
 import { createReadStream } from "node:fs";
-import { chmod, type FileHandle, mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { chmod, type FileHandle, mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
+import { dirname } from "node:path";
 import { isObject, type JSONObject, LanternError, SCHEMA } from "../base.ts";
 import {
   type ClientOptions,
@@ -38,6 +38,7 @@ import type { FileHashes } from "../homebrew.ts";
 import { DATAGRAM, loadJson } from "../limits.ts";
 import type { Peer } from "../peers.ts";
 import { type KeyPins, readServerRecord, type ServerRecord, type ServerStore } from "../pinning.ts";
+import { commitPart, openPart, writeFileAtomic } from "./fsafe.ts";
 import { nodeSha256 } from "./hash.ts";
 import { families, linkLocalZones, openSocket, sendTo } from "./multicast.ts";
 import { NodeTransport, type NodeTransportOptions } from "./transport.ts";
@@ -109,8 +110,7 @@ export class FileSink implements DownloadSink {
 
   async append(chunk: Uint8Array): Promise<void> {
     if (this.#handle === undefined) {
-      await mkdir(dirname(this.part), { recursive: true });
-      this.#handle = await open(this.part, "a");
+      this.#handle = await openPart(this.part, { append: true });
     }
     await this.#handle.write(chunk);
   }
@@ -127,14 +127,16 @@ export class FileSink implements DownloadSink {
   }
 
   async commit(): Promise<void> {
-    await this.#close();
+    const handle = this.#handle;
+    this.#handle = undefined;
     try {
-      await rename(this.part, this.dest);
+      if (handle !== undefined) await commitPart(handle, this.part, this.dest);
+      else await rename(this.part, this.dest);
     } catch (e) {
       // A file of size 0 never had a chunk appended: make it.
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
       await mkdir(dirname(this.dest), { recursive: true });
-      await writeFile(this.dest, new Uint8Array());
+      await writeFileAtomic(this.dest, new Uint8Array(), 0o600);
     }
   }
 
@@ -335,15 +337,7 @@ export async function saveDocument(
     out = { ...Object.fromEntries(Object.entries(current).filter(([k]) => !(k in document))), ...document };
   }
   if (!("schema" in out)) out = { schema: known, ...out };
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = join(dirname(path), `.${basename(path)}.${process.pid}.${Date.now()}.tmp`);
-  try {
-    await writeFile(tmp, `${JSON.stringify(out, null, 1)}\n`, { mode: options.mode ?? 0o600 });
-    await rename(tmp, path);
-  } catch (e) {
-    await unlink(tmp).catch(() => undefined);
-    throw e;
-  }
+  await writeFileAtomic(path, `${JSON.stringify(out, null, 1)}\n`, options.mode ?? 0o600);
 }
 
 /**

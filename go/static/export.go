@@ -22,6 +22,7 @@ import (
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
 	"github.com/JigSawFr/lantern-sdk/go/internal/fold"
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 	"github.com/JigSawFr/lantern-sdk/go/schema"
 )
 
@@ -163,7 +164,7 @@ func Export(out string, src Source, opts ExportOptions) (*Summary, error) {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(target, data, 0o644)
+		return writeSynced(target, data)
 	}
 	for _, rel := range sortedKeys(w.docs) {
 		if err := put(rel, w.docs[rel]); err != nil {
@@ -198,11 +199,9 @@ func Export(out string, src Source, opts ExportOptions) (*Summary, error) {
 	if err := os.Chmod(tree, 0o755); err != nil {
 		return nil, err
 	}
-	pending := filepath.Join(out, HandshakeFile+".tmp")
-	if err := os.WriteFile(pending, rawHello, 0o644); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(pending, filepath.Join(out, HandshakeFile)); err != nil {
+	// A temporary file with a name nobody can guess, synced, then renamed: a reader sees the old
+	// handshake or the new one, never half of it. 0o644: the tree is meant to be served.
+	if err := fsx.WriteFile(filepath.Join(out, HandshakeFile), rawHello, 0o644); err != nil {
 		return nil, err
 	}
 	return &Summary{Documents: len(w.docs) + 1, Files: len(w.blobs) + len(w.texts), Indexes: len(w.indexes), Made: w.made, Platforms: platforms}, nil
@@ -246,6 +245,22 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
+// writeSynced writes a file of the new tree, which nothing else uses yet, and syncs it.
+func writeSynced(target string, data []byte) error {
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(data)
+	if err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
 // copyFile copies f to target and checks it again, as a reader will: a file copied wrong is never served.
 func copyFile(f File, target string) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -256,12 +271,15 @@ func copyFile(f File, target string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL|os.O_TRUNC, 0o644) // the tree is new: nothing to follow
 	if err != nil {
 		return err
 	}
 	h := lantern.NewSha256()
 	_, err = io.Copy(io.MultiWriter(out, h), in)
+	if err == nil {
+		err = out.Sync()
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}

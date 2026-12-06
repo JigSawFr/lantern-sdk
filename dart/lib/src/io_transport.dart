@@ -13,6 +13,7 @@ import 'download.dart';
 import 'error.dart';
 import 'http.dart' show isLoopback;
 import 'limits.dart' show clip;
+import 'safe_files.dart';
 import 'spki.dart';
 import 'transport.dart';
 
@@ -242,7 +243,7 @@ final class FileSink implements DownloadSink {
     try {
       // Closed by _flush, before anything reads the file or moves it.
       // ignore: close_sinks
-      final out = _out ??= _part.openWrite(mode: FileMode.append);
+      final out = _out ??= await openPart(_part);
       out.add(chunk);
       // on disk before the next chunk: a cut connection resumes from it
       await out.flush();
@@ -267,7 +268,7 @@ final class FileSink implements DownloadSink {
   Future<void> commit() async {
     try {
       await _flush();
-      await _part.rename(_path.path);
+      await commitPart(_part, _path.path);
     } on IOException catch (error) {
       _fail(error);
     }

@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -590,3 +591,42 @@ func TestHomebrewIsCheckedBeforeAByteIsFetched(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestDownloadNeverFollowsASymlinkedPart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	d, c := newDepot(t)
+	d.file = bigFile()
+	app := fileApp(d.file, "/api/lantern/v1/files/f_1")
+	dir := t.TempDir()
+	victim := filepath.Join(dir, "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "game.nsp")
+	if err := os.Symlink(victim, path+".part"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Download(context.Background(), app, path, nil); err == nil {
+		t.Fatal("a download went through a symlinked .part")
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "keep" {
+		t.Fatalf("the file behind the symlink was written: %d bytes", len(b))
+	}
+}
+
+func TestDownloadKeepsTheFileToItsOwner(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix modes")
+	}
+	d, c := newDepot(t)
+	d.file = bigFile()
+	path := filepath.Join(t.TempDir(), "game.nsp")
+	if err := c.Download(context.Background(), fileApp(d.file, "/api/lantern/v1/files/f_1"), path, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(path); st.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("mode %o", st.Mode().Perm())
+	}
+}

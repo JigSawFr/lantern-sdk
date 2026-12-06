@@ -408,6 +408,35 @@ public sealed class LibraryTests
         }
     }
 
+    [Fact]
+    public async Task AFileSinkNeverAppendsThroughALinkAndKeepsItsPartToItsOwner()
+    {
+        var dir = Directory.CreateTempSubdirectory("lantern-");
+        try
+        {
+            var victim = System.IO.Path.Combine(dir.FullName, "victim");
+            await System.IO.File.WriteAllTextAsync(victim, "keep");
+            var linked = System.IO.Path.Combine(dir.FullName, "linked.nsp");
+            if (!OperatingSystem.IsWindows())
+            {
+                System.IO.File.CreateSymbolicLink(linked + ".part", victim);
+                await Assert.ThrowsAsync<TransportException>(async () => await new FileSink(linked).AppendAsync(Data.AsMemory(0, 10)));
+                Assert.Equal("keep", await System.IO.File.ReadAllTextAsync(victim));
+            }
+
+            var own = System.IO.Path.Combine(dir.FullName, "own.nsp");
+            await new FileSink(own).AppendAsync(Data.AsMemory(0, 10));
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Equal(UnixFileMode.None, System.IO.File.GetUnixFileMode(own + ".part") & ~(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+            }
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("items 400-999/1000")]
     [InlineData("bytes 400-999")]

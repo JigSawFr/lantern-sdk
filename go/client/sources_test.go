@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,6 +34,23 @@ type granter struct {
 	lifeSec int64
 	badSize bool
 	other   bool // signs with another key
+
+	mu   sync.Mutex
+	exps map[int64]int64 // the expiry given for each lifetime: a grant asked twice is the same string
+}
+
+// expiry is the expiry of the grants of lifetime life: fixed at the first ask, so that a grant asked
+// for twice, a second apart, is still the same one (a peer that wants the first would refuse the second).
+func (g *granter) expiry(life int64) int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.exps == nil {
+		g.exps = map[int64]int64{}
+	}
+	if _, ok := g.exps[life]; !ok {
+		g.exps[life] = time.Now().Unix() + life
+	}
+	return g.exps[life]
 }
 
 func newGranter(t *testing.T) (*granter, *client.Client) {
@@ -56,7 +74,7 @@ func newGranter(t *testing.T) (*granter, *client.Client) {
 			if g.other {
 				_, key, _ = ed25519.GenerateKey(nil)
 			}
-			exp := time.Now().Unix() + g.lifeSec
+			exp := g.expiry(g.lifeSec)
 			grant, _ := lantern.SignGrant(key, g.uid, sha, int64(len(g.file)), exp)
 			size := int64(len(g.file))
 			if g.badSize {

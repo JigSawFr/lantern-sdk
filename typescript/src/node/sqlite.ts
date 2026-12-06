@@ -4,7 +4,7 @@
  * `lantern-protocol/node`; the layouts are those of the Python stores, so a file is the same on both sides.
  */
 
-import { closeSync, existsSync, openSync } from "node:fs";
+import { closeSync, constants, lstatSync, openSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { LanternError } from "../base.ts";
 
@@ -31,12 +31,28 @@ export interface SqliteFileOptions {
   upgrade?: (db: DatabaseSync, from: number) => void;
 }
 
+/**
+ * Makes the file readable by its owner alone when it is not there; one that is there is left as it is, but a
+ * link in its place is refused: SQLite would open (and create) what the link points to.
+ */
+function createPrivate(path: string): void {
+  try {
+    closeSync(
+      openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600),
+    );
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    if (lstatSync(path).isSymbolicLink())
+      throw new LanternError(`${path} is a link: a store's file is not opened through one`);
+  }
+}
+
 /** One SQLite file of a store. `path` is the file (created readable by its owner alone) or ":memory:". */
 export class SqliteFile {
   readonly db: DatabaseSync;
 
   constructor(path: string, options: SqliteFileOptions) {
-    if (path !== ":memory:" && !existsSync(path)) closeSync(openSync(path, "a", 0o600));
+    if (path !== ":memory:") createPrivate(path);
     // Loaded here, not at import: node:sqlite warns that it is experimental when it loads, and only a server that
     // keeps a store in a file should hear it.
     const sqlite = process.getBuiltinModule("node:sqlite");

@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 )
 
 // DeltaReport says what a differential download saved (SPEC.md § 22.3).
@@ -220,7 +221,7 @@ func (c *Client) deltaDownload(ctx context.Context, app *lantern.App, ref *lante
 
 	sources := c.sourcesFor(ctx, app, target, src)
 	part := path + ".part"
-	out, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	out, err := fsx.OpenPart(part, 0o600, true)
 	if err != nil {
 		return nil, err
 	}
@@ -246,12 +247,9 @@ func (c *Client) deltaDownload(ctx context.Context, app *lantern.App, ref *lante
 			return nil
 		}, app.SHA256, app.Size)
 	if err == nil {
-		if err = out.Sync(); err == nil {
-			err = out.Close()
-			out = nil
-		}
+		err = out.Sync()
 	}
-	if out != nil {
+	if err != nil {
 		out.Close()
 	}
 	if err != nil {
@@ -265,7 +263,7 @@ func (c *Client) deltaDownload(ctx context.Context, app *lantern.App, ref *lante
 		}
 		return nil, err
 	}
-	if err := os.Rename(part, path); err != nil {
+	if err := fsx.Commit(out, part, path); err != nil {
 		return nil, err
 	}
 	return report, nil

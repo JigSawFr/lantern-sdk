@@ -154,7 +154,13 @@ impl StaticSink for FolderSink {
         let mut name = target.file_name().unwrap_or_default().to_os_string();
         name.push(".part");
         let part = target.with_file_name(name);
-        let file = fs::File::create(&part)?;
+        // What an earlier run left under this name goes first (removing a link removes the link, not what
+        // it points to); the name is then made new, so that nothing is written through a link.
+        match fs::remove_file(&part) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let file = crate::fsafe::create_new(&part, 0o644)?;
         self.open = Some((part, target, file));
         Ok(())
     }
@@ -175,7 +181,9 @@ impl StaticSink for FolderSink {
         if keep {
             file.sync_all()?;
             drop(file);
-            fs::rename(part, target)
+            fs::rename(&part, &target)?;
+            crate::fsafe::sync_folder(&target);
+            Ok(())
         } else {
             drop(file);
             fs::remove_file(part)
