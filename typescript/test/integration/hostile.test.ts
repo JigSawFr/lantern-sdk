@@ -361,6 +361,26 @@ describe("the malicious test server", () => {
     },
   );
 
+  when(
+    "mirror-url-injection",
+    "mirrors with a space or a control character in the URL: passed by, no header smuggled; the server's file taken",
+    async () => {
+      await scenario("mirror-url-injection", async (server) => {
+        const dest = join(folder, "mirror-url.nsp");
+        const c = client(server);
+        const app = (await c.apps()).items[0];
+        assert.equal(app?.mirrors?.length, 3);
+        const sources: string[] = [];
+        await c.downloadAppTo(app, dest, { mirrors: true, onSource: (s) => sources.push(s) });
+        assert.deepEqual(sources, ["server"]);
+        assert.equal(createHash("sha256").update(readFileSync(dest)).digest("hex"), app.sha256);
+        await c.close();
+        await until(() => requestsOf(server.log).some((r) => r.path.startsWith("/api/lantern/v1/files/")));
+        assert.ok(requestsOf(server.log).every((r) => !r.injected));
+      });
+    },
+  );
+
   when("static-newer-schema", "a static library of a newer schema: absent, never an error", async () => {
     await scenario("static-newer-schema", async (server) => {
       await assert.rejects(StaticLibrary.open(new URL("/static/", server.info.url).toString()), Newer);

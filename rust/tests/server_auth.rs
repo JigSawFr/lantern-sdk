@@ -951,6 +951,7 @@ fn options_of_auth_that_break_the_specification_are_refused() {
         |a| a.pair_expires = 601,
         |a| a.pair_path = "pair".to_owned(),
         |a| a.token_lifetime = Some(Duration::ZERO),
+        |a| a.nonce_limit = 0,
     ] {
         let accounts = Arc::new(MemoryAccounts::new());
         let mut auth = Auth::new(accounts, Arc::new(MemoryTokens::new()), Arc::new(Counter));
@@ -959,6 +960,42 @@ fn options_of_auth_that_break_the_specification_are_refused() {
         options.auth = Some(auth);
         assert!(Server::new(Arc::new(demo::library(Arc::new(Counter)).unwrap()), options).is_err());
     }
+}
+
+#[test]
+fn a_full_nonce_cache_answers_429_and_forgets_none() {
+    let r = rig_with(|a| a.nonce_limit = 6);
+    let device = key();
+    let token = r.token_for(&device);
+    let target = "/api/lantern/v1/apps";
+    let now = r.clock.load(Ordering::SeqCst);
+    let first = nonce();
+    assert_eq!(
+        r.signed("GET", target, Some(&token), &device, &[], now, &first)
+            .status,
+        200
+    );
+    // The cache fills with live nonces; the next one is refused, with a wait
+    let mut refused = None;
+    for _ in 0..8 {
+        let reply = r.get_signed(target, &token, &device);
+        if reply.status == 429 {
+            refused = Some(reply);
+            break;
+        }
+        assert_eq!(reply.status, 200);
+    }
+    let refused = refused.expect("a full cache refuses a new nonce");
+    assert!(refused.headers.get("Retry-After").is_some());
+    assert_eq!(problem(refused).1, "slow_down");
+    // None went before its time: the first nonce is still a replay
+    assert_eq!(
+        problem(r.signed("GET", target, Some(&token), &device, &[], now, &first)).1,
+        "signature_replayed"
+    );
+    // Its window passes, and the cache takes new nonces again
+    r.advance(2 * 300 + 1); // twice the default skew
+    assert_eq!(r.get_signed(target, &token, &device).status, 200);
 }
 
 /// A transport that hands the client's requests to the server, in memory.

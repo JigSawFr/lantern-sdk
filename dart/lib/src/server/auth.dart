@@ -414,6 +414,11 @@ final class ServerAuth {
   /// The wrong codes an address may try: a count and a window, seconds.
   (int, int) pairAttempts;
 
+  /// How many live nonces the server keeps (200 000 by default): past it a new
+  /// nonce is refused with a 429 `slow_down`, never one forgotten before its
+  /// time (SPEC.md § 5.4).
+  int nonceLimit;
+
   /// Who may approve on the pairing page; `null` has the application approve
   /// by [LanternServer.approvePairing].
   Approver? approver;
@@ -441,6 +446,7 @@ final class ServerAuth {
     this.pairExpires = 600,
     this.pairRate = (30, 60),
     this.pairAttempts = (10, 600),
+    this.nonceLimit = 200000,
     this.approver,
     this.spki,
     this.admin,

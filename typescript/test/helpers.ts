@@ -79,11 +79,13 @@ export async function servePython<T>(
   };
 }
 
-/** The requests a hostile server logged ({method, path, authorization}). */
-export function requestsOf(log: readonly string[]): { method: string; path: string; authorization: string | null }[] {
+/** The requests a hostile server logged ({method, path, authorization, injected}). */
+export function requestsOf(
+  log: readonly string[],
+): { method: string; path: string; authorization: string | null; injected: boolean }[] {
   return log
     .filter((l) => l.startsWith("{"))
-    .map((l) => JSON.parse(l) as { method: string; path: string; authorization: string | null });
+    .map((l) => JSON.parse(l) as { method: string; path: string; authorization: string | null; injected: boolean });
 }
 
 /** Waits until `check` holds, or `seconds` pass. */

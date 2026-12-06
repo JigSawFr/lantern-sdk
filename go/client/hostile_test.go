@@ -47,6 +47,7 @@ type seen struct {
 	Method        string  `json:"method"`
 	Path          string  `json:"path"`
 	Authorization *string `json:"authorization"`
+	Injected      bool    `json:"injected"`
 }
 
 // log is what the server has read so far.
@@ -501,6 +502,35 @@ func TestReferenceHostileMirror(t *testing.T) {
 	from, err := c.DownloadVia(ctx, app, path, client.Sources{Mirrors: true}, nil)
 	if err != nil || from != "server" {
 		t.Fatalf("%q %v: %s", from, err, h.Expect)
+	}
+}
+
+func TestReferenceHostileMirrorURL(t *testing.T) {
+	covers("mirror-url-injection")
+	c, h := hostileClient(t, "mirror-url-injection")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var app *lantern.App
+	for a, err := range c.Apps(ctx, client.ListOptions{}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		app = a
+		break
+	}
+	if app == nil || len(app.Mirrors) != 3 {
+		t.Fatalf("%+v", app)
+	}
+	path := filepath.Join(t.TempDir(), "frost.nsp")
+	// a mirror URL with a space or a control character is passed by: the file comes from the server
+	from, err := c.DownloadVia(ctx, app, path, client.Sources{Mirrors: true}, nil)
+	if err != nil || from != "server" {
+		t.Fatalf("%q %v: %s", from, err, h.Expect)
+	}
+	for _, r := range h.log() {
+		if r.Injected {
+			t.Fatalf("a header was smuggled into %+v", r)
+		}
 	}
 }
 

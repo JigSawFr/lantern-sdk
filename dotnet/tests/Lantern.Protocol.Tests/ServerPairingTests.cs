@@ -206,6 +206,44 @@ public sealed partial class ServerPairingTests
     }
 
     [Fact]
+    public async Task AFullNonceCacheAnswers429AndForgetsNone()
+    {
+        await using var rig = await Rig.StartAsync(auth => new ServerAuth(auth.Accounts, auth.Tokens) { PairInterval = 1, NonceLimit = 6 });
+        using var transport = new HttpTransport();
+        var token = await rig.PairAsync(rig.Client(transport), Key);
+        var path = Api + "/apps?page_size=1";
+        var first = Signed(Key, "GET", path, token.Token, rig.Now, 20);
+        Assert.Equal(200, (await Raw(rig.Server, "GET", path, first)).Status);
+
+        // the cache fills with live nonces; the next one is refused, with a wait
+        Answer? refused = null;
+        for (byte seed = 21; seed < 30 && refused is null; seed++)
+        {
+            var reply = await Raw(rig.Server, "GET", path, Signed(Key, "GET", path, token.Token, rig.Now, seed));
+            if (reply.Status == 429)
+            {
+                refused = reply;
+            }
+            else
+            {
+                Assert.Equal(200, reply.Status);
+            }
+        }
+
+        Assert.NotNull(refused);
+        Assert.Equal("slow_down", refused.Json["code"]!.GetValue<string>());
+        Assert.NotNull(refused.Headers["Retry-After"]);
+
+        // none went before its time: the first nonce is still a replay
+        var replay = await Raw(rig.Server, "GET", path, first);
+        Assert.Equal("signature_replayed", replay.Json["code"]!.GetValue<string>());
+
+        // its window passes, and the cache takes new nonces again
+        rig.Now += 2 * 300 + 1;
+        Assert.Equal(200, (await Raw(rig.Server, "GET", path, Signed(Key, "GET", path, token.Token, rig.Now, 40))).Status);
+    }
+
+    [Fact]
     public async Task ASignatureTakenTwiceOrOldIsRefused()
     {
         await using var rig = await Rig.StartAsync();

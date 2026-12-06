@@ -19,6 +19,7 @@ const List<String> scenarios = [
   'expired-grant',
   'oversized-event',
   'mirror-wrong-bytes',
+  'mirror-url-injection',
 ];
 
 Future<(Client, Hostile)> hostileClient(String name) async {
@@ -134,6 +135,30 @@ void main() {
             reason: 'no token goes to a mirror',
           );
         }
+      },
+      skip: skipWithoutPython,
+    );
+  });
+
+  group('mirrors with a control character in the URL', () {
+    test(
+      'mirror-url-injection: passed by, no header smuggled, the file comes from the server',
+      () async {
+        final (client, h) = await hostileClient('mirror-url-injection');
+        final app = (await client.allApps()).single;
+        expect(app.mirrors, hasLength(3));
+        final mirrorTransport = IoTransport();
+        addTearDown(() => mirrorTransport.close(force: true));
+        final sink = MemorySink();
+        final from = await client.downloadAppVia(
+          app,
+          sink,
+          Sources(mirrorTransport: mirrorTransport),
+        );
+        expect(from, Source.server, reason: h.expect);
+        expect(sha256Hex(sink.bytes), app.sha256);
+        final seen = await h.waitFor(3);
+        expect(seen.any((r) => r.injected), isFalse);
       },
       skip: skipWithoutPython,
     );

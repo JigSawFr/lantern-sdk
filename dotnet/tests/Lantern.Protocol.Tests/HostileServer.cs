@@ -7,7 +7,7 @@ using Xunit;
 namespace Lantern.Tests;
 
 /// <summary>A request the malicious server read.</summary>
-internal sealed record Seen(string Method, string Path, string? Authorization);
+internal sealed record Seen(string Method, string Path, string? Authorization, bool Injected = false);
 
 /// <summary>
 /// One scenario of the malicious server (python/tools/hostile_server.py), started from its command line as every
@@ -117,7 +117,8 @@ internal sealed class HostileServer : IDisposable
                     return new Seen(
                         o.GetProperty("method").GetString()!,
                         o.GetProperty("path").GetString()!,
-                        o.TryGetProperty("authorization", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null);
+                        o.TryGetProperty("authorization", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null,
+                        o.TryGetProperty("injected", out var i) && i.ValueKind == JsonValueKind.True);
                 }),
             ];
         }

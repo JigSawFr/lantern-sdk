@@ -23,6 +23,7 @@ const Map<String, String> later = {
   'expired-grant': 'hostile_events_test.dart',
   'oversized-event': 'hostile_events_test.dart',
   'mirror-wrong-bytes': 'hostile_events_test.dart',
+  'mirror-url-injection': 'hostile_events_test.dart',
   'static-newer-schema': 'hostile_static_test.dart',
 };
 
