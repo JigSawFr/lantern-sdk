@@ -530,8 +530,6 @@ class Client
     ~Client();
     Client(const Client&)            = default;
     Client(Client&&)                 = default;
-    Client& operator=(const Client&) = default;
-    Client& operator=(Client&&)      = default;
 
   private:
     Client(Transport& transport, const ClientConfig& config);
