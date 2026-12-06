@@ -1,0 +1,83 @@
+// SPDX-FileCopyrightText: 2026 JigSawFr
+// SPDX-License-Identifier: MIT
+
+/// A [LanternServer] on `dart:io`'s `HttpServer`: plain HTTP on a loopback
+/// address, or TLS where a [io.SecurityContext] is given (SPEC.md § 2).
+library;
+
+import 'dart:async';
+import 'dart:io' as io;
+
+import 'server.dart';
+import 'src/transport.dart' show Headers;
+
+/// Serves [server] on [address] and [port] (0 takes a free one). Without a
+/// [context] the connection is plain HTTP, which SPEC.md § 2 allows on a
+/// loopback address only: that is the caller's to keep to, as is the choice of
+/// a certificate (a pinned one, SPEC.md § 5.3).
+///
+/// Returns the `HttpServer`: `close()` stops it.
+Future<io.HttpServer> serve(
+  LanternServer server, {
+  Object address = '127.0.0.1',
+  int port = 0,
+  io.SecurityContext? context,
+}) async {
+  final http = context == null
+      ? await io.HttpServer.bind(address, port)
+      : await io.HttpServer.bindSecure(address, port, context);
+  // Compression, the server's own (SPEC.md § 2.1), tagged and counted in
+  // `Content-Length`; and none of the headers dart:io adds by itself
+  http.autoCompress = false;
+  http.serverHeader = null;
+  http.defaultResponseHeaders.clear();
+  http.listen((request) => _handle(server, request, context != null));
+  return http;
+}
+
+Future<void> _handle(
+  LanternServer server,
+  io.HttpRequest request,
+  bool secure,
+) async {
+  try {
+    final headers = Headers();
+    request.headers.forEach((name, values) {
+      for (final value in values) {
+        headers.add(name, value);
+      }
+    });
+    final body = await readLimited(request, server.requestBodyLimit);
+    final reply = await server.handle(
+      ServerRequest(
+        method: request.method,
+        path: request.uri.path,
+        query: request.uri.query,
+        headers: headers,
+        body: body,
+        secure: secure,
+        remote: request.connectionInfo?.remoteAddress.address,
+      ),
+    );
+    final response = request.response..statusCode = reply.status;
+    for (final (name, value) in reply.headers.entries) {
+      response.headers.set(name, value, preserveHeaderCase: true);
+    }
+    switch (reply.body) {
+      case EmptyBody():
+        break;
+      case BytesBody(:final bytes):
+        response.add(bytes);
+      case StreamBody(:final stream):
+        await response.addStream(stream);
+    }
+    await response.close();
+  } on Object {
+    // The caller went away, or the response cannot be written any more
+    try {
+      await request.response.close();
+    } on Object {
+      // Nothing is left to do for this connection
+    }
+  }
+}

@@ -281,7 +281,7 @@ def sdk_calls(catalog: dict, data: dict, root: str, sections: dict) -> str:
 #: The examples are gathered by the task they do, from their file names: (task, the start of the name), then the
 #: variant a name carries after it, shown beside the language ("Python (Flask)").
 SDK_TASKS = (("read", ("read",)), ("pair", ("pair",)), ("serve", ("serve", "demo")), ("static", ("static",)))
-SDK_VARIANTS = {"flask": "Flask", "fastapi": "FastAPI", "node": "node:http", "server": "server core"}
+SDK_VARIANTS = {"flask": "Flask", "fastapi": "FastAPI", "node": "node:http", "server": "server core", "io": "dart:io", "shelf": "shelf"}
 
 
 def sdk_task(path: str) -> tuple[str | None, str | None]:
