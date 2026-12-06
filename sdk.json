@@ -99,6 +99,18 @@
       "readme": "rust/README.md"
     },
     {
+      "id": "dart",
+      "name": "Dart",
+      "folder": "dart",
+      "status": "building",
+      "role": "both",
+      "package": "lantern_protocol",
+      "install": null,
+      "adapters": [],
+      "requires": "Dart 3.10.0+ (Flutter included)",
+      "readme": "dart/README.md"
+    },
+    {
       "id": "dotnet",
       "name": "C#",
       "folder": "dotnet",
@@ -139,6 +151,10 @@
           "client": "yes",
           "server": "yes"
         },
+        "dart": {
+          "client": "no",
+          "server": "no"
+        },
         "dotnet": {
           "client": "no",
           "server": "no"
@@ -171,6 +187,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dart": {
+          "client": "no",
+          "server": "no"
         },
         "dotnet": {
           "client": "no",
@@ -205,6 +225,10 @@
           "client": "yes",
           "server": "yes"
         },
+        "dart": {
+          "client": "no",
+          "server": "no"
+        },
         "dotnet": {
           "client": "no",
           "server": "no"
@@ -237,6 +261,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dart": {
+          "client": "no",
+          "server": "no"
         },
         "dotnet": {
           "client": "no",
@@ -271,6 +299,10 @@
           "client": "yes",
           "server": "yes"
         },
+        "dart": {
+          "client": "no",
+          "server": "no"
+        },
         "dotnet": {
           "client": "no",
           "server": "no"
@@ -303,6 +335,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dart": {
+          "client": "no",
+          "server": "no"
         },
         "dotnet": {
           "client": "no",
@@ -337,6 +373,10 @@
           "client": "yes",
           "server": "yes"
         },
+        "dart": {
+          "client": "no",
+          "server": "no"
+        },
         "dotnet": {
           "client": "no",
           "server": "no"
@@ -369,6 +409,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dart": {
+          "client": "no",
+          "server": "no"
         },
         "dotnet": {
           "client": "no",
@@ -403,6 +447,10 @@
           "client": "yes",
           "server": "yes"
         },
+        "dart": {
+          "client": "no",
+          "server": "no"
+        },
         "dotnet": {
           "client": "no",
           "server": "no"
@@ -435,6 +483,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dart": {
+          "client": "no",
+          "server": "no"
         },
         "dotnet": {
           "client": "no",
@@ -469,6 +521,10 @@
           "client": "yes",
           "server": "yes"
         },
+        "dart": {
+          "client": "no",
+          "server": "no"
+        },
         "dotnet": {
           "client": "no",
           "server": "no"
@@ -501,6 +557,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dart": {
+          "client": "no",
+          "server": "no"
         },
         "dotnet": {
           "client": "no",
@@ -535,6 +595,10 @@
           "client": "yes",
           "server": "yes"
         },
+        "dart": {
+          "client": "no",
+          "server": "no"
+        },
         "dotnet": {
           "client": "no",
           "server": "no"
@@ -567,6 +631,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dart": {
+          "client": "no",
+          "server": "no"
         },
         "dotnet": {
           "client": "no",
@@ -601,6 +669,10 @@
           "client": "yes",
           "server": "yes"
         },
+        "dart": {
+          "client": "no",
+          "server": "no"
+        },
         "dotnet": {
           "client": "no",
           "server": "no"
@@ -633,6 +705,10 @@
         "rust": {
           "client": "yes",
           "server": "yes"
+        },
+        "dart": {
+          "client": "no",
+          "server": "no"
         },
         "dotnet": {
           "client": "no",
