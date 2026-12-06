@@ -10,6 +10,7 @@ use flate2::write::GzEncoder;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::coding_cache::CodingCache;
 use super::problem::PROBLEM_LANGUAGE;
 use super::{Body, Problem, Reply, Request};
 use crate::bytes::to_hex;
@@ -18,6 +19,10 @@ use crate::vocabulary::is_platform;
 
 /// The size from which JSON is compressed: below it, compressing gains nothing.
 const COMPRESS_FROM: usize = 512;
+
+/// The documents compressed lately: a library answers the same list again and
+/// again, and compressing it is most of a request's time.
+static COMPRESSED: CodingCache = CodingCache::new();
 
 /// Sets `Vary` and `Cache-Control` of an answer to `request` (SPEC.md § 14).
 pub(crate) fn set_caching(headers: &mut Headers, request: &Request) {
@@ -151,11 +156,14 @@ pub(crate) fn json_reply<T: Serialize>(
         "Authorization, Lantern-Platform, Accept-Language, Accept-Encoding",
     );
     headers.set("Content-Type", "application/json");
-    let mut tag: String = to_hex(&Sha256::digest(&body)).chars().take(32).collect();
+    let digest: [u8; 32] = Sha256::digest(&body).into();
+    let mut tag: String = to_hex(&digest).chars().take(32).collect();
     if body.len() >= COMPRESS_FROM
         && let Some(coding) = choose_coding(request.headers.get("Accept-Encoding").unwrap_or(""))
     {
-        body = coding.compress(&body).ok_or_else(Problem::internal)?;
+        body = COMPRESSED
+            .get_or_compress(digest, coding.name(), || coding.compress(&body))
+            .ok_or_else(Problem::internal)?;
         headers.set("Content-Encoding", coding.name());
         tag.push('-');
         tag.push_str(coding.name());
@@ -246,5 +254,60 @@ pub(crate) fn platform_of(
         None => Ok(None),
         Some(name) if is_platform(&name) => Ok(Some(name)),
         Some(_) => Err(Problem::bad_request("That is not a platform's name.")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(accept: &str, if_none_match: Option<&str>) -> Request {
+        let mut headers = Headers::new();
+        headers.set("Accept-Encoding", accept);
+        if let Some(tag) = if_none_match {
+            headers.set("If-None-Match", tag);
+        }
+        Request {
+            method: "GET".into(),
+            path: "/v1/apps".into(),
+            headers,
+            ..Request::internal()
+        }
+    }
+
+    fn document() -> serde_json::Value {
+        serde_json::json!({ "apps": (0..200).map(|n| format!("app number {n}")).collect::<Vec<_>>() })
+    }
+
+    #[test]
+    fn a_document_served_twice_has_the_same_body_and_tag() {
+        for coding in ["gzip", "br", "zstd"] {
+            let first = json_reply(&request(coding, None), 200, &document()).unwrap();
+            let second = json_reply(&request(coding, None), 200, &document()).unwrap();
+            assert_eq!(first.headers.get("Content-Encoding"), Some(coding));
+            assert_eq!(first.headers.get("ETag"), second.headers.get("ETag"));
+            let (Body::Bytes(a), Body::Bytes(b)) = (first.body, second.body) else {
+                panic!("a body");
+            };
+            assert_eq!(a, b);
+            assert!(a.len() < serde_json::to_vec(&document()).unwrap().len());
+        }
+    }
+
+    #[test]
+    fn a_changed_document_is_not_served_from_the_cache() {
+        let mut changed = document();
+        changed["apps"][0] = "another".into();
+        let first = json_reply(&request("gzip", None), 200, &document()).unwrap();
+        let second = json_reply(&request("gzip", None), 200, &changed).unwrap();
+        assert_ne!(first.headers.get("ETag"), second.headers.get("ETag"));
+    }
+
+    #[test]
+    fn a_cached_document_still_answers_304() {
+        let first = json_reply(&request("gzip", None), 200, &document()).unwrap();
+        let tag = first.headers.get("ETag").unwrap().to_owned();
+        let again = json_reply(&request("gzip", Some(&tag)), 200, &document()).unwrap();
+        assert_eq!(again.status, 304);
     }
 }

@@ -6,6 +6,10 @@ part of 'server.dart';
 /// The size from which JSON is compressed: below it, compressing gains nothing.
 const int _compressFrom = 512;
 
+/// The documents compressed lately: a library answers the same list again and
+/// again, and compressing it is most of a request's time.
+final CompressionCache _compressed = CompressionCache();
+
 /// Sets `Vary` and `Cache-Control` of an answer to [request] (SPEC.md § 14).
 void _setCaching(Headers headers, ServerRequest request) {
   headers.set('Vary', 'Authorization, Lantern-Platform, Accept-Language');
@@ -86,11 +90,13 @@ Future<ServerReply> _jsonReply(
     'Authorization, Lantern-Platform, Accept-Language, Accept-Encoding',
   );
   headers.set('Content-Type', 'application/json');
-  var tag = sha256Hex(body).substring(0, 32);
+  final digest = sha256Hex(body);
+  var tag = digest.substring(0, 32);
   if (body.length >= _compressFrom) {
     final coding = _chooseCoding(request.headers['Accept-Encoding'] ?? '');
     if (coding != null) {
-      body = _encode(coding, body);
+      final plain = body;
+      body = _compressed.packed(digest, coding, () => _encode(coding, plain));
       headers.set('Content-Encoding', coding);
       tag = '$tag-$coding';
     }

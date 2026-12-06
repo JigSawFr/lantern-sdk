@@ -498,9 +498,14 @@ ServerResponse json_response(const ServerState& state, const ServerRequest& requ
     if (state.compression && body.size() >= state.compression_min)
         if (const auto accepted = request.header("Accept-Encoding"))
             coding = choose_coding(*accepted);
-    if (status == 200 && validators && (request.method == "GET" || request.method == "HEAD"))
+    const bool tagged = status == 200 && validators && (request.method == "GET" || request.method == "HEAD");
+    // one hash of the document: its tag, and the key of its compressed form
+    Digest digest {};
+    if (tagged || coding != ContentCoding::identity)
+        digest = Sha256::of(std::string_view(body));
+    if (tagged)
     {
-        const auto tag = short_hex(Sha256::of(std::string_view(body)));
+        const auto tag = short_hex(digest);
         String etag(state.allocator);
         etag.push_back('"');
         etag.append(tag.data(), tag.size());
@@ -524,8 +529,16 @@ ServerResponse json_response(const ServerState& state, const ServerRequest& requ
     if (coding != ContentCoding::identity)
     {
         String packed(state.allocator);
-        if (compress(coding, std::as_bytes(std::span(body.data(), body.size())), packed)
-            && packed.size() < body.size())
+        // kept from an earlier request for the same document, else compressed now and kept
+        if (!state.compressed.find(digest, coding, packed))
+        {
+            if (compress(coding, std::as_bytes(std::span(body.data(), body.size())), packed)
+                && packed.size() < body.size())
+                state.compressed.store(digest, coding, packed);
+            else
+                packed.clear();
+        }
+        if (!packed.empty())
         {
             body            = std::move(packed);
             const auto name = coding_name(coding);

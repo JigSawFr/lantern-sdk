@@ -12,6 +12,9 @@ public sealed partial class LanternServer
 {
     private const int CompressFrom = 512;
 
+    /// <summary>The documents compressed lately: a library answers the same list again and again.</summary>
+    private static readonly CompressionCache Compressed = new();
+
     private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>Sets <c>Vary</c> and <c>Cache-Control</c> of an answer to <paramref name="request"/> (SPEC.md § 14).</summary>
@@ -120,10 +123,12 @@ public sealed partial class LanternServer
         SetCaching(headers, request);
         headers.Set("Vary", "Authorization, Lantern-Platform, Accept-Language, Accept-Encoding");
         headers.Set("Content-Type", "application/json");
-        var tag = Digests.Sha256Hex(body)[..32];
+        var digest = Digests.Sha256Hex(body);
+        var tag = digest[..32];
         if (body.Length >= CompressFrom && ChooseCoding(request.Headers["Accept-Encoding"] ?? string.Empty) is { } coding)
         {
-            body = Encode(coding, body);
+            var plain = body;
+            body = Compressed.Packed(digest, coding, () => Encode(coding, plain));
             headers.Set("Content-Encoding", coding);
             tag += "-" + coding;
         }
