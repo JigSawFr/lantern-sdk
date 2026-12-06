@@ -323,7 +323,7 @@ mixin _AuthPart on _Core {
         null,
       );
     }
-    _checkDigest(request, bodyLimit);
+    _checkDigest(request, _bodyMax);
     return Caller(
       state: account.frozen ? CallerState.frozen : CallerState.active,
       name: account.name,
@@ -598,8 +598,9 @@ mixin _PairingPart on _AuthPart {
     String device,
     List<String> granted,
     Uint8List? key,
-    RatingCap? ratingCap,
-  ) {
+    RatingCap? ratingCap, [
+    String? invitation,
+  ]) {
     final now = _now();
     final token = 'et_${toBase64Url(_random(gate.auth.entropy, 32))}';
     final lifetime = gate.auth.tokenLifetime;
@@ -612,6 +613,7 @@ mixin _PairingPart on _AuthPart {
       expires: lifetime == null ? null : now + lifetime,
       key: key,
       ratingCap: ratingCap,
+      invitation: invitation,
     );
     final stored = Future<void>.sync(
       () => gate.auth.tokens.insert(tokenHash(token), record),
@@ -695,6 +697,7 @@ mixin _PairingPart on _AuthPart {
         'Too many pairing requests from this address.',
       );
     }
+    _Redeemed? invited;
     final invitation = raw['invitation'];
     if (invitation != null) {
       if (invitation is! String) {
@@ -709,15 +712,20 @@ mixin _PairingPart on _AuthPart {
           'Too many attempts at invitations from this address.',
         );
       }
-      // The administration, which gives invitations, comes with its family: until
-      // then every code is one this server never gave.
-      table.attempts.record(from, now);
-      throw ServerProblem(
-        410,
-        'gone',
-        'This invitation is unknown, expired, revoked or used up '
-            '(SPEC.md § 5.5).',
-      );
+      final admin = gate.auth.admin;
+      final redeemed = admin == null
+          ? null
+          : await _redeem(gate, admin, _typed(invitation), wanted, now);
+      if (redeemed == null) {
+        table.attempts.record(from, now);
+        throw ServerProblem(
+          410,
+          'gone',
+          'This invitation is unknown, expired, revoked or used up '
+              '(SPEC.md § 5.5).',
+        );
+      }
+      invited = redeemed;
     }
     if (table.entries.length >= _pendingLimit) {
       throw ServerProblem.slowDown(
@@ -734,13 +742,30 @@ mixin _PairingPart on _AuthPart {
     } while (table.entries.values.any((e) => e.code == code));
     final poll = 'p_${toBase64Url(_random(gate.auth.entropy, 24))}';
     final id = 'pr_${toBase64Url(_random(gate.auth.entropy, 9))}';
+    // An invitation approves at once (SPEC.md § 5.5): the first poll gives the
+    // token.
+    _Phase phase = const _Waiting();
+    final redeemed = invited;
+    if (redeemed != null) {
+      final (token, stored) = _issueToken(
+        gate,
+        redeemed.account,
+        device,
+        redeemed.scopes,
+        key,
+        redeemed.ratingCap,
+        redeemed.invitation,
+      );
+      await stored;
+      phase = _Approved(token, redeemed.scopes, redeemed.ratingCap, stored);
+    }
     table.entries[poll] = _Entry(
       id: id,
       code: code,
       device: device,
       scopes: wanted,
       key: key,
-      phase: const _Waiting(),
+      phase: phase,
       created: now,
       until: now + table.expires,
     );

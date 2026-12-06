@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:lantern_protocol/io.dart';
 import 'package:lantern_protocol/lantern_protocol.dart';
@@ -178,6 +179,55 @@ void main() {
         expect((await client.changes()).since, isNotEmpty);
       },
     );
+
+    test('serve_accounts.dart pairs a device by invitation, keeps its backups '
+        'and lets an admin look', () async {
+      final port = await freePort();
+      final process = await Process.start(Platform.resolvedExecutable, [
+        'run',
+        'example/serve_accounts.dart',
+        '$port',
+      ]);
+      addTearDown(process.kill);
+      final lines = <String>[];
+      final ready = Completer<void>();
+      process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
+            lines.add(line);
+            if (line.contains('serving on') && !ready.isCompleted) {
+              ready.complete();
+            }
+          });
+      await ready.future.timeout(const Duration(seconds: 90));
+      String said(String label) => lines
+          .firstWhere((l) => l.startsWith('$label: '))
+          .substring(label.length + 2);
+      Client client() => Client(
+        'http://127.0.0.1:$port/',
+        IoTransport(),
+        ClientOptions(platform: 'switch', userAgent: 'ExampleTest/1.0'),
+      );
+
+      final device = client();
+      final pairing = await device.pair('Living room', const [
+        'library',
+        'saves',
+        'requests',
+      ], invitation: said('invitation'));
+      expect(await device.pollPairing(pairing), isNotNull);
+      final archive = Uint8List.fromList([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+      final kept = await device.saveUpload('0100AB1200010000', archive);
+      expect((await device.saves()).saves.single.saveId, kept.saveId);
+      await device.requestTitle('0100999900000000');
+
+      final admin = client()..setToken(said('admin token'));
+      final users = await admin.allAdminUsers();
+      expect([for (final u in users) u.name], ['admin', 'family']);
+      expect((await admin.adminRequests()).items.single.user, 'family');
+      expect((await admin.adminDevices()).items, hasLength(2));
+    });
 
     test(
       'demo_server.dart serves the demo library, on a loopback address only',

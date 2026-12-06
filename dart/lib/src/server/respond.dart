@@ -235,3 +235,16 @@ Map<String, Object?> _document(
   }
   return (value as Map<Object?, Object?>).cast<String, Object?>();
 }
+
+/// A request's document read as a model: the model's reader says
+/// [FormatException] or [DocumentException] for what it does not take, and
+/// the answer is 400 with [shape].
+T _model<T>(String shape, T Function() read) {
+  try {
+    return read();
+  } on FormatException {
+    throw ServerProblem.badRequest(shape);
+  } on DocumentException {
+    throw ServerProblem.badRequest(shape);
+  }
+}

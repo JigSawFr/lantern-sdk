@@ -152,8 +152,18 @@ there.
   their text and, to a token that holds `cheats.write`, writing, replacing and
   deleting them), each leaving out what the caller's rating cap hides (§ 5.6),
   and a `MemoryLibrary` that holds them all (`addTitle`, `addHomebrew`,
-  `addCheat`, `addSection`, `addMedia`, and the journal that `changes` reads),
-  CORS for the origins it is told (SPEC.md
+  `addCheat`, `addSection`, `addMedia`, and the journal that `changes` reads).
+  Given accounts (`ServerAuth`), it also keeps what belongs to them: `saves`
+  (SPEC.md § 9: a backup in one request, or an upload in chunks that survives a
+  lost connection, kept ten to a title by default, a zip that is checked or,
+  for `encrypted_saves`, an encrypted backup kept as it comes) in the
+  `SaveStore` of `ServerOptions.saves` (`MemorySaves` for the tests),
+  `requests` (§ 11) in a `RequestStore` (`MemoryRequests`) and the family
+  `admin` (§ 5.7: accounts, devices, pairings waiting, invitations and the
+  requests of every account) over an `AccountAdmin` (`MemoryAccounts` is one),
+  with invitations a device pairs with (§ 5.5) and `deleteAccount`, which
+  erases an account's devices, backups and requests together. CORS for the
+  origins it is told (SPEC.md
   § 2.5), HSTS, gzip, and, given a `ServerAuth` (the accounts and tokens the
   application keeps, `MemoryAccounts` and `MemoryTokens` for the tests), the way
   to a token: pairing (code, poll address, the page where a person types the
@@ -166,9 +176,12 @@ there.
   application's. `example/serve_io.dart`, `example/serve_shelf.dart` and the
   demo (`example/demo_server.dart`, over a fictional library) show them, and CI
   runs the specification's conformance suite against the demo, in the tests and
-  as a program (Lantern Core with titles, homebrew and cheats). Not there yet,
-  in slices (`plans/lantern/sdk-dart.md` of the workbench): `saves`, `requests`, the administration, `events`, `peers`, `sync`, `deltas`,
-  zstd and brotli, announcing the server (UDP, DNS-SD), the static library's writer.
+  as a program (Lantern Core with titles, homebrew and cheats), and, with a
+  device paired and the scopes of a household, over the families of accounts
+  (`example/serve_accounts.dart` shows them: an invitation, an admin's token).
+  Not there yet, in slices (`plans/lantern/sdk-dart.md` of the workbench):
+  `events`, `peers`, `sync`, `deltas`, zstd and brotli, announcing the server
+  (UDP, DNS-SD), the static library's writer.
 - **The errors** are all a `LanternException` (`DocumentException`,
   `ProblemException`, `PinMismatchException`…); nothing else is thrown on
   purpose.

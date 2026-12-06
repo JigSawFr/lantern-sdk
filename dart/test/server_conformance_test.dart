@@ -22,7 +22,8 @@ import 'support/served.dart';
 
 /// The conformance levels the demo server reaches (SPEC.md § 17), to a caller
 /// with a token: tools/site_data.py reads them from here for the site.
-const String levels = 'Lantern Core +titles +homebrew +cheats';
+const String levels =
+    'Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves';
 
 /// The levels reached without a token.
 const String anonymousLevels = 'Lantern Core +titles +homebrew +cheats';
@@ -60,7 +61,35 @@ const List<String> required = [
 ];
 
 /// The checks that pass only with a token that may write cheat sets.
-const List<String> requiredWithWrite = ['cheats.write-cycle'];
+const List<String> requiredWithWrite = [
+  'cheats.write-cycle',
+  'saves.limits',
+  'saves.list',
+  'saves.no-platform',
+  'saves.upload',
+  'saves.read',
+  'saves.upload-digest',
+  'saves.upload-too-large',
+  'saves.single',
+  'saves.cleanup',
+  'e2e.upload',
+  'requests.list',
+  'requests.create',
+  'requests.delete',
+  'admin.refused',
+  'admin.users',
+  'admin.pairings',
+  'admin.rating-cap',
+  'admin.refuse',
+  'admin.devices',
+  'admin.invitations',
+  'admin.requests',
+  'admin.users-write',
+  'admin.users-delete',
+  'invitations.rate-limit',
+  'schema.refused.saves',
+  'schema.refused.requests',
+];
 
 /// The check that passes only for a caller who may not.
 const List<String> requiredWithoutWrite = ['cheats.write'];
@@ -114,7 +143,7 @@ void main() {
   test(
     'the suite passes over a private library, with a paired device\'s token and key',
     () async {
-      final running = await start(pairs: true);
+      final running = await start(pairs: true, backups: true);
       addTearDown(running.stop);
       final key = await SigningKey.fromSeed(
         List<int>.generate(32, (i) => 7 * i + 1),
@@ -123,6 +152,9 @@ void main() {
       final pairing = await console.pair('Conformance console', [
         'library',
         'cheats.write',
+        'saves',
+        'requests',
+        'admin',
       ], key: key);
       await running.server.approvePairing(
         running.server.pairings().single.id,
@@ -138,6 +170,7 @@ void main() {
         running.url,
         '--origin',
         demoOrigin,
+        '--admin-writes',
         '--token',
         token.token,
         '--key',

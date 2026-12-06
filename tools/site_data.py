@@ -84,7 +84,7 @@ LEVEL_FILES = {
     "typescript": ("typescript/test/integration/conformance.test.ts", r'^const LEVELS =\s*"(.*)";$'),
     "go": ("go/server/conformance_test.go", r'^const LEVELS = "(.*)"$'),
     "rust": ("rust/tests/server_conformance.rs", r'^const LEVELS: &str = "(.*)";$'),
-    "dart": ("dart/test/server_conformance_test.dart", r"^const String levels = '(.*)';$"),
+    "dart": ("dart/test/server_conformance_test.dart", r"^const String levels =\s*'(.*)';$"),
 }
 SUPPORT = {"✓": "yes", "◐": "partial", "–": "no"}
 COLUMN_ID = {"C++": "cpp", "C": "c", "Python": "python", "TypeScript": "typescript", "Go": "go", "Rust": "rust", "Dart": "dart", "C#": "dotnet"}

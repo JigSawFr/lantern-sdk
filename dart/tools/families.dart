@@ -56,14 +56,29 @@ Future<void> main() async {
   }
 
   final accounts = MemoryAccounts()
-    ..insert(const AccountInfo('demo', ['library', 'cheats.write']));
+    ..insert(
+      const AccountInfo('demo', [
+        'library',
+        'cheats.write',
+        'saves',
+        'requests',
+        'admin',
+      ]),
+    );
   final server = LanternServer(
     await demoLibrary(entropy: entropy),
     ServerOptions(
       uid: demoUid,
       name: 'Demo shelf',
       base: demoBase,
-      auth: ServerAuth(accounts, MemoryTokens(), entropy: entropy),
+      auth: ServerAuth(
+        accounts,
+        MemoryTokens(),
+        entropy: entropy,
+        admin: accounts,
+      ),
+      saves: SaveOptions(MemorySaves()),
+      requests: MemoryRequests(),
       entropy: entropy,
     ),
   );
@@ -75,7 +90,7 @@ Future<void> main() async {
     json: {
       'schema': 1,
       'device': 'Families console',
-      'scopes': ['library'],
+      'scopes': ['library', 'saves', 'requests', 'admin'],
       'key': key.document,
     },
   );

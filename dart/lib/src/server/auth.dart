@@ -14,6 +14,7 @@ import '../digest.dart' show sha256Hex;
 import '../generated/models.dart' show RatingCap;
 import '../signatures.dart' show defaultSkew;
 import 'message.dart';
+import 'seal.dart' show sameBytes;
 
 /// What the server knows of an account (SPEC.md § 5.1).
 final class AccountInfo {
@@ -48,9 +49,146 @@ abstract interface class Accounts {
   FutureOr<AccountInfo?> account(String name);
 }
 
+/// An invitation lets a device pair without anyone signing in (SPEC.md
+/// § 5.5).
+final class AccountInvitation {
+  /// Its id (`i_…`).
+  final String id;
+
+  /// The secret that redeems it: 16 symbols of the pairing alphabet, in groups
+  /// of 4.
+  final String code;
+
+  /// The account the devices join.
+  final String user;
+
+  /// What they may do: some of the account's scopes.
+  final List<String> scopes;
+
+  /// When it stops, Unix seconds; 30 days ahead at most.
+  final int expires;
+
+  /// How many devices may redeem it, 1 to 100.
+  final int devices;
+
+  /// How many did.
+  final int used;
+
+  /// The cap its devices carry (SPEC.md § 5.6).
+  final RatingCap? ratingCap;
+
+  /// A note for people.
+  final String? note;
+
+  /// When it was made, Unix seconds.
+  final int created;
+
+  /// An invitation.
+  const AccountInvitation({
+    required this.id,
+    required this.code,
+    required this.user,
+    required this.scopes,
+    required this.expires,
+    required this.devices,
+    this.used = 0,
+    this.ratingCap,
+    this.note,
+    required this.created,
+  });
+
+  /// Whether it can still pair a device at [now] (Unix seconds).
+  bool redeemable(int now) => used < devices && expires > now;
+
+  /// The same invitation, [used] times redeemed.
+  AccountInvitation withUsed(int used) => AccountInvitation(
+    id: id,
+    code: code,
+    user: user,
+    scopes: scopes,
+    expires: expires,
+    devices: devices,
+    used: used,
+    ratingCap: ratingCap,
+    note: note,
+    created: created,
+  );
+}
+
+/// Why an administration of accounts refuses.
+enum AdminFailure {
+  /// The name is taken: the API says 409.
+  exists,
+
+  /// The store will not delete the account (one its own configuration
+  /// defines, a file it only reads): the API says 409.
+  kept,
+}
+
+/// Thrown by an [AccountAdmin] for what it refuses; any other error is the
+/// store failing, and the server answers 500.
+final class AdminException implements Exception {
+  /// Why.
+  final AdminFailure failure;
+
+  /// A refusal.
+  const AdminException(this.failure);
+
+  @override
+  String toString() => switch (failure) {
+    AdminFailure.exists => 'AdminException: this account exists',
+    AdminFailure.kept =>
+      'AdminException: this account is defined by the server\'s configuration',
+  };
+}
+
+/// What a store of accounts also implements to offer the family `admin`
+/// (SPEC.md § 5.7) and invitations (§ 5.5): the accounts to list, make, change
+/// and delete, and the invitations. [MemoryAccounts] implements it; give it to
+/// [ServerAuth.admin].
+abstract interface class AccountAdmin {
+  /// The accounts.
+  FutureOr<List<AccountInfo>> users();
+
+  /// Makes an account; throws an [AdminException] of [AdminFailure.exists]
+  /// for a name that is taken.
+  FutureOr<void> createUser(AccountInfo account);
+
+  /// Freezes or thaws an account (when [frozen] is given) and gives it
+  /// [scopes] (when given); `null` for an unknown name.
+  FutureOr<AccountInfo?> updateUser(
+    String name, {
+    bool? frozen,
+    List<String>? scopes,
+  });
+
+  /// Deletes the account; `false` for an unknown name, an [AdminException] of
+  /// [AdminFailure.kept] for one the store will not delete. Its devices,
+  /// invitations, backups and requests are the server's to erase.
+  FutureOr<bool> deleteUser(String name);
+
+  /// Every invitation kept, redeemable or not.
+  FutureOr<List<AccountInvitation>> invitations();
+
+  /// Keeps an invitation, whose id and code the server made.
+  FutureOr<void> createInvitation(AccountInvitation invitation);
+
+  /// Revokes an invitation: its code then gives 410; `false` for an unknown
+  /// id.
+  FutureOr<bool> revokeInvitation(String id);
+
+  /// Counts a device against the invitation of [code] (as the server typed it:
+  /// upper case, without spaces or dashes) at once, even when devices redeem
+  /// it together (L-5.5-2), and gives it; `null` when it is unknown, expired,
+  /// revoked or used up at [now].
+  FutureOr<AccountInvitation?> redeem(String code, int now);
+}
+
 /// Accounts held in memory, for tests, demos and small servers.
-final class MemoryAccounts implements Accounts {
+final class MemoryAccounts implements Accounts, AccountAdmin {
   final Map<String, AccountInfo> _table = <String, AccountInfo>{};
+  final Map<String, AccountInvitation> _invitations =
+      <String, AccountInvitation>{};
 
   /// Accounts held in memory.
   MemoryAccounts();
@@ -79,6 +217,66 @@ final class MemoryAccounts implements Accounts {
 
   @override
   AccountInfo? account(String name) => _table[name];
+
+  @override
+  List<AccountInfo> users() => _table.values.toList();
+
+  @override
+  void createUser(AccountInfo account) {
+    if (_table.containsKey(account.name)) {
+      throw const AdminException(AdminFailure.exists);
+    }
+    _table[account.name] = account;
+  }
+
+  @override
+  AccountInfo? updateUser(String name, {bool? frozen, List<String>? scopes}) {
+    final found = _table[name];
+    if (found == null) {
+      return null;
+    }
+    return _table[name] = AccountInfo(
+      found.name,
+      scopes ?? found.scopes,
+      frozen: frozen ?? found.frozen,
+      created: found.created,
+      ratingCap: found.ratingCap,
+    );
+  }
+
+  @override
+  bool deleteUser(String name) => _table.remove(name) != null;
+
+  @override
+  List<AccountInvitation> invitations() => _invitations.values.toList();
+
+  @override
+  void createInvitation(AccountInvitation invitation) =>
+      _invitations[invitation.id] = invitation;
+
+  @override
+  bool revokeInvitation(String id) => _invitations.remove(id) != null;
+
+  @override
+  AccountInvitation? redeem(String code, int now) {
+    // Every code is compared, in time that tells nothing of which matched.
+    AccountInvitation? found;
+    final wanted = utf8.encode(code);
+    for (final invitation in _invitations.values) {
+      final typed = utf8.encode(
+        invitation.code.replaceAll(RegExp(r'[\s-]'), '').toUpperCase(),
+      );
+      if (sameBytes(typed, wanted)) {
+        found = invitation;
+      }
+    }
+    if (found == null ||
+        !found.redeemable(now) ||
+        !_table.containsKey(found.user)) {
+      return null;
+    }
+    return _invitations[found.id] = found.withUsed(found.used + 1);
+  }
 }
 
 /// A token the server gave (SPEC.md § 5.1): kept by the hash of the token,
@@ -108,6 +306,10 @@ final class TokenRecord {
   /// The most it may see of what is rated; the account's may be stricter.
   final RatingCap? ratingCap;
 
+  /// The id of the invitation (`i_…`) the device paired with, or `null` when
+  /// someone approved it (SPEC.md § 5.5, § 5.7).
+  final String? invitation;
+
   /// A token's record.
   const TokenRecord({
     required this.id,
@@ -118,6 +320,7 @@ final class TokenRecord {
     this.expires,
     this.key,
     this.ratingCap,
+    this.invitation,
   });
 }
 
@@ -215,6 +418,11 @@ final class ServerAuth {
   /// by [LanternServer.approvePairing].
   Approver? approver;
 
+  /// The administration of accounts and invitations (SPEC.md § 5.5, § 5.7):
+  /// the family `admin`, and invitations a device pairs with. [accounts] often
+  /// is the same object ([MemoryAccounts] is both); `null` offers neither.
+  AccountAdmin? admin;
+
   /// The SHA-256 of the server certificate's key, hex (SPEC.md § 5.3).
   String? spki;
 
@@ -235,5 +443,6 @@ final class ServerAuth {
     this.pairAttempts = (10, 600),
     this.approver,
     this.spki,
+    this.admin,
   });
 }

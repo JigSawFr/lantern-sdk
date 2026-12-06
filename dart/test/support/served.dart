@@ -56,9 +56,18 @@ Future<Running> start({
   void Function(ServerAuth)? tune,
   ErrorHook? onError,
   MemoryLibrary? library,
+  bool backups = false,
+  SaveLimits saveLimits = const SaveLimits(),
+  bool encrypted = true,
 }) async {
   final accounts = MemoryAccounts()
-    ..insert(const AccountInfo('mila', ['library', 'cheats.write']));
+    ..insert(
+      AccountInfo('mila', [
+        'library',
+        'cheats.write',
+        if (backups) ...['saves', 'requests', 'admin'],
+      ]),
+    );
   final tokens = MemoryTokens();
   ServerAuth? auth;
   if (pairs) {
@@ -70,6 +79,9 @@ Future<Running> start({
       tokenLifetime: tokenLifetime,
       pairInterval: 1,
     );
+    if (backups) {
+      auth.admin = accounts;
+    }
     tune?.call(auth);
   }
   final server = LanternServer(
@@ -80,6 +92,10 @@ Future<Running> start({
       base: demoBase,
       corsOrigins: corsOrigins,
       auth: auth,
+      saves: backups && pairs
+          ? SaveOptions(MemorySaves(), limits: saveLimits, encrypted: encrypted)
+          : null,
+      requests: backups && pairs ? MemoryRequests() : null,
       clock: clock,
       pageLimit: pageLimit,
       onError: onError,
