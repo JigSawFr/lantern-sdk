@@ -25,7 +25,7 @@ use lantern_protocol::client::Entropy;
 use lantern_protocol::download::MemorySink;
 use lantern_protocol::error::Error;
 use lantern_protocol::server::static_export::{
-    FolderSink, StaticExportOptions, StaticSink, export_static_library,
+    FolderSink, StaticExportOptions, export_static_library,
 };
 use lantern_protocol::server::{Library, MemoryLibrary};
 use lantern_protocol::static_library::{FolderSource, NOT_STATIC, StaticLibrary};
@@ -322,6 +322,7 @@ fn platforms_can_be_chosen() {
 #[cfg(unix)]
 #[test]
 fn a_part_that_is_a_link_is_replaced_and_what_it_points_to_is_left_alone() {
+    use lantern_protocol::server::static_export::StaticSink;
     let folder = Folder::new();
     let victim = folder.0.join("victim");
     fs::write(&victim, b"keep").unwrap();
