@@ -122,3 +122,37 @@ public sealed class RefusedBackupException : LanternException
     {
     }
 }
+
+/// <summary>
+/// Sync without its user's consent (SPEC.md § 20.1): nothing of it is read or written, and the application asks
+/// first. Agreeing to one collection does not cover another (L-20.1-2).
+/// </summary>
+public sealed class ConsentRequiredException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public ConsentRequiredException(string message)
+        : base("sync without the user's consent: " + message)
+    {
+    }
+}
+
+/// <summary>
+/// The generation a client kept is no longer the server's (SPEC.md § 20.3, L-20.3-2): the user's sync data was
+/// deleted. The client dropped its copy of the state and turned sync off: ask the user again before it syncs.
+/// </summary>
+public sealed class GenerationChangedException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public GenerationChangedException(string kept, string now)
+        : base(Text.Format($"the sync data was deleted on the server (generation {kept} is now {now}): sync is off until asked again"))
+    {
+        Kept = kept;
+        Now = now;
+    }
+
+    /// <summary>The generation kept.</summary>
+    public string Kept { get; }
+
+    /// <summary>The server's now.</summary>
+    public string Now { get; }
+}

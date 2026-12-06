@@ -180,6 +180,48 @@ public sealed partial class LanternClient
         ArgumentNullException.ThrowIfNull(expected);
         var target = Join(url, "download");
         var needDigest = Origins.OnOrigin(target, _server);
+        await RunDownloadAsync(
+            url,
+            sink,
+            expected,
+            resume,
+            needDigest,
+            async (offset, token) =>
+            {
+                var call = new Call("download", string.Empty) { Url = target };
+                call.Headers.Add(("Accept", "*/*"));
+                if (offset > 0)
+                {
+                    call.Headers.Add(("Range", Text.Format($"bytes={offset}-")));
+                }
+
+                var request = Prepare(call, target);
+                var response = await Transport.SendAsync(request, _options.Timeout, token).ConfigureAwait(false);
+                lock (_gate)
+                {
+                    _lastSpki = response.Spki;
+                }
+
+                return response;
+            },
+            Error,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The download itself: <paramref name="open"/> gives the answer for a read from an offset (the server's, a mirror's or a
+    /// peer's), <paramref name="failure"/> the error of an answer that is neither 200 nor 206.
+    /// </summary>
+    internal static async Task RunDownloadAsync(
+        string url,
+        IDownloadSink sink,
+        Expected expected,
+        bool resume,
+        bool needDigest,
+        Func<long, CancellationToken, Task<TransportResponse>> open,
+        Func<string, int, Headers, byte[], LanternException> failure,
+        CancellationToken cancellationToken)
+    {
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var offset = resume ? await sink.HeldSizeAsync(cancellationToken).ConfigureAwait(false) : 0;
@@ -214,20 +256,7 @@ public sealed partial class LanternClient
                 return;
             }
 
-            var call = new Call("download", string.Empty) { Url = target };
-            call.Headers.Add(("Accept", "*/*"));
-            if (offset > 0)
-            {
-                call.Headers.Add(("Range", Text.Format($"bytes={offset}-")));
-            }
-
-            var request = Prepare(call, target);
-            using var response = await Transport.SendAsync(request, _options.Timeout, cancellationToken).ConfigureAwait(false);
-            lock (_gate)
-            {
-                _lastSpki = response.Spki;
-            }
-
+            using var response = await open(offset, cancellationToken).ConfigureAwait(false);
             if (response.Status == 416 && offset > 0)
             {
                 await sink.ResetAsync(cancellationToken).ConfigureAwait(false);
@@ -246,7 +275,7 @@ public sealed partial class LanternClient
                     error = [];
                 }
 
-                throw Error(url, response.Status, response.Headers, error);
+                throw failure(url, response.Status, response.Headers, error);
             }
 
             long start;
