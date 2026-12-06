@@ -308,7 +308,12 @@ client.download_encrypted_save(save, key, "back.zip")  # RefusedBackup: nothing 
 64 KiB chunks sealed with their index and whether they are the last, so
 that a chunk cut, moved, dropped or added never opens. Only the key's id
 leaves the device. A resumed upload encrypts again to the same bytes from
-the archive and its header, without an encrypted copy on disk.
+the archive and its header, without an encrypted copy on disk. The archive is
+read for the digest, then to send, then again to resume: it must be the same,
+byte for byte, each time (a snapshot, or a file nothing writes), as a chunk's
+nonce is its index alone (L-9.4-10). The client keeps each chunk's 16-byte tag
+(`last_tags`, with `last_header`) and `e2e.ArchiveChanged` stops an upload whose
+archive changed (L-9.4-11); `iter_encrypted(…, tags=)` does the same for your own loop.
 `save_encrypted()` sends a small one in one request.
 
 ### Static libraries

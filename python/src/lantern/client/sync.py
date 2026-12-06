@@ -188,6 +188,8 @@ class LanternClient:
         self.last_delta: DeltaReport | None = None
         #: The header of the last encrypted upload left unfinished, to resume it to the same bytes.
         self.last_header: bytes | None = None
+        #: The tags of that upload's chunks, kept to refuse an archive that changes (L-9.4-10, L-9.4-11).
+        self.last_tags: dict[int, bytes] | None = None
         #: What the user agreed to sync with this server (SPEC.md § 20.1): no call of /v1/sync without it.
         self.sync_consent: syncing.SyncConsent | None = None
         #: The transports of mirrors (CAs checked) and peers (whose certificate nobody pins, SPEC.md § 19.4):
@@ -828,9 +830,10 @@ class LanternClient:
         elif header is None:
             raise ValueError("resuming an encrypted upload needs the header it began with (self.last_header)")
         size = e2e.encrypted_size(source.stat().st_size)
+        tags: dict[int, bytes] = {} if resume is None or self.last_tags is None else self.last_tags
         if resume is None:
             hasher = Sha256()
-            for piece in e2e.iter_encrypted(key, source, header):
+            for piece in e2e.iter_encrypted(key, source, header, tags=tags):
                 hasher.update(piece)
             request = upload_request(
                 size,
@@ -846,16 +849,16 @@ class LanternClient:
         else:
             address = resume
             offset, chunk_size = resumed_upload(self._send(self.core.upload_state(resume)))
-        self.last_upload, self.last_header = address, header
+        self.last_upload, self.last_header, self.last_tags = address, header, tags
         while True:
             chunk = bytearray()
-            for piece in e2e.iter_encrypted(key, source, header, offset):
+            for piece in e2e.iter_encrypted(key, source, header, offset, tags):
                 chunk += piece
                 if len(chunk) >= chunk_size:
                     break
             result = self._send(self.core.upload_chunk(address, offset, bytes(chunk[:chunk_size])))
             if isinstance(result, Save):
-                self.last_upload = self.last_header = None
+                self.last_upload = self.last_header = self.last_tags = None
                 if progress is not None:
                     progress(size, size)
                 return result

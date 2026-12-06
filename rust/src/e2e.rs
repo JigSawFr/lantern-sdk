@@ -17,6 +17,7 @@
 //! Every function is checked byte for byte against the specification's
 //! vectors (`vectors/encrypted-saves.json`).
 
+use std::collections::HashMap;
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom, Write};
 
@@ -484,6 +485,9 @@ pub struct SealedSource<R: Read + Seek> {
     head: Vec<u8>,
     reader: R,
     plain: u64,
+    /// Each chunk's tag from the first time it was sealed: a chunk's nonce is
+    /// its index alone, so the archive must not change (L-9.4-10, L-9.4-11).
+    tags: HashMap<u64, [u8; TAG]>,
 }
 
 impl<R: Read + Seek> SealedSource<R> {
@@ -507,6 +511,7 @@ impl<R: Read + Seek> SealedSource<R> {
             head,
             reader,
             plain,
+            tags: HashMap::new(),
         })
     }
 
@@ -567,12 +572,31 @@ impl<R: Read + Seek> SealedSource<R> {
                 &piece,
                 &self.head,
             )?;
+            self.check_tag(index, &sealed)?;
             let rest = sealed.get(skip..).unwrap_or_default();
             let take = rest.len().min(max - out.len());
             out.extend_from_slice(rest.get(..take).unwrap_or_default());
             at += take as u64;
         }
         Ok(out)
+    }
+
+    /// Keeps the tag of a chunk sealed for the first time, and refuses one
+    /// sealed again from other bytes: two plaintexts under one key and one
+    /// nonce (L-9.4-10, L-9.4-11). Stop the upload and start another backup.
+    fn check_tag(&mut self, index: u64, sealed: &[u8]) -> Result<()> {
+        let mut tag = [0_u8; TAG];
+        tag.copy_from_slice(
+            sealed
+                .get(sealed.len().saturating_sub(TAG)..)
+                .unwrap_or_default(),
+        );
+        match self.tags.insert(index, tag) {
+            Some(first) if first != tag => Err(Error::Integrity(format!(
+                "the archive changed since chunk {index} was first sealed"
+            ))),
+            _ => Ok(()),
+        }
     }
 }
 

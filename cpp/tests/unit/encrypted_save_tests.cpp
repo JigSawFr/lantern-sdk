@@ -3,12 +3,14 @@
 // and what a failed read leaves in memory.
 #include <doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "support.hpp"
 
@@ -82,4 +84,39 @@ TEST_CASE("encrypted saves: a failed read leaves no clear bytes of the archive i
     REQUIRE(archive.seen != nullptr);
     for (std::size_t i = 0; i < archive.length; ++i)
         CHECK(archive.seen[i] == std::byte { 0 });
+}
+
+namespace
+{
+// An archive in memory that another hand can change.
+class MemorySource final : public UploadSource
+{
+  public:
+    std::vector<std::byte> bytes;
+    Result<void> read(std::uint64_t offset, std::span<std::byte> out) override
+    {
+        std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset), out.size(), out.begin());
+        return {};
+    }
+};
+} // namespace
+
+TEST_CASE("encrypted saves: an archive that changes between two passes is refused (L-9.4-10, L-9.4-11)")
+{
+    const auto key    = SaveKey::from_bytes({ 5 });
+    const auto header = make_save_header(key, FileKey {}, WrapNonce {});
+    MemorySource archive;
+    archive.bytes.assign(save_chunk_size + 600, std::byte { 7 });
+    auto source = EncryptingSource::create(key, header, archive, archive.bytes.size());
+    REQUIRE(source);
+    const auto digest = source->digest(); // the digest's pass
+    REQUIRE(digest);
+    std::vector<std::byte> out(source->size());
+    REQUIRE(source->read(0, out)); // the sending's pass: the same bytes
+    archive.bytes[save_chunk_size + 5] = std::byte { 8 }; // the last chunk changes
+    std::array<std::byte, 16> head {};
+    CHECK(source->read(save_header_size, head)); // the first chunk is as it was
+    const auto again = source->read(0, out);
+    REQUIRE_FALSE(again);
+    CHECK(again.error().category() == Category::integrity);
 }

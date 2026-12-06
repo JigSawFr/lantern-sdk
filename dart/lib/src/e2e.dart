@@ -477,11 +477,17 @@ Stream<Uint8List> encryptStream(
 /// SHA-256 and any range of its bytes, one chunk sealed at a time. The same
 /// header always gives the same bytes (the nonces come from the chunk index),
 /// so a resumed upload sends what the first try would have.
+///
+/// The archive must stay the same, byte for byte, from the first read (the
+/// digest's pass) to the end of the upload (L-9.4-10): the source keeps each
+/// chunk's tag the first time it seals it, and refuses a chunk that seals to
+/// another (L-9.4-11), with a [RefusedBackupException].
 final class SealedSource {
   final Uint8List _fileKey;
   final Uint8List _head;
   final int _plain;
   final Future<Uint8List> Function(int start, int end) _read;
+  final Map<int, Uint8List> _tags = {};
 
   SealedSource._(this._fileKey, this._head, this._plain, this._read);
 
@@ -543,12 +549,28 @@ final class SealedSource {
         await _read(from, to),
         _head,
       );
+      _checkTag(index, sealed);
       final room = max - out.length;
       final take = sealed.length - skip < room ? sealed.length - skip : room;
       out.add(sealed.sublist(skip, skip + take));
       at += take;
     }
     return out.takeBytes();
+  }
+
+  // A chunk's nonce is its index alone: a chunk sealed again from other bytes
+  // would put two plaintexts under one key and one nonce. Its tag, 16 bytes a
+  // chunk, tells it.
+  void _checkTag(int index, Uint8List sealed) {
+    final tag = Uint8List.fromList(sealed.sublist(sealed.length - e2eTag));
+    final first = _tags.putIfAbsent(index, () => tag);
+    for (var i = 0; i < e2eTag; i++) {
+      if (first[i] != tag[i]) {
+        throw _refused(
+          'the archive changed since chunk $index was first sealed',
+        );
+      }
+    }
   }
 }
 
