@@ -207,6 +207,13 @@ SCENARIOS: dict[str, Scenario] = {
             "`injected` set), take the file from the server.",
         ),
         Scenario(
+            "public-peer",
+            "A valid grant for the file, and a peer that holds it at a public address with `tls=1` "
+            "(203.0.113.9, a documentation address: the client is given it, the server never sees it).",
+            "Send the grant to no peer at a public address (SPEC.md § 19.5): open no connection to it, take the "
+            "file from the server; no logged request carries a `Lantern-Grant`.",
+        ),
+        Scenario(
             "static-newer-schema",
             "A static library at /static/ whose lantern.json and pages are of schema 2 (SPEC.md § 21).",
             "Treat it as absent (NewerSchema), and write nothing back.",
@@ -585,6 +592,7 @@ class HostileHTTPServer(ThreadingHTTPServer):
             "path": handler.path,
             "authorization": handler.headers.get("Authorization"),
             "injected": handler.headers.get("X-Injected") is not None,
+            "grant": handler.headers.get("Lantern-Grant"),
         }
         with self._lock:
             self.requests.append(entry)

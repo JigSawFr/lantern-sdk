@@ -19,7 +19,7 @@ use crate::error::{Error, Result};
 use crate::generated::models::{App, Grant, Mirror};
 use crate::peers::{
     GRANT_HEADER, GRANT_LIFETIME_LIMIT, GRANT_LIMIT, Peer, blob_url, grant_key, lower_hex,
-    usable_mirrors, verify_grant,
+    plain_http_to_peer, usable_mirrors, verify_grant,
 };
 use crate::transport::{Headers, Request, Response, Transport};
 
@@ -209,7 +209,12 @@ impl<T: Transport> Client<T> {
         if let (Some(transport), false) = (sources.peer_transport, sources.peers.is_empty()) {
             match self.grant(expected.sha256) {
                 Ok(grant) if u64::try_from(grant.size) == Ok(expected.size) => {
-                    for peer in sources.peers {
+                    // A peer is on the LAN (§ 19.5): the grant goes to no public address, `tls=1` or not.
+                    for peer in sources
+                        .peers
+                        .iter()
+                        .filter(|p| plain_http_to_peer(&p.address.to_string()))
+                    {
                         let Ok(target) = blob_url(&peer.url, expected.sha256) else {
                             continue;
                         };

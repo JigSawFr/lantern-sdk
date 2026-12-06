@@ -82,6 +82,7 @@ struct Logged
     std::string path;
     std::string authorization;
     bool injected = false;
+    bool grant    = false;
 };
 
 std::vector<Logged> server_log()
@@ -121,6 +122,8 @@ std::vector<Logged> server_log()
             entry.authorization = std::string(a->text());
         if (const json::Value* i = root.find("injected"); i != nullptr && i->kind() == json::Kind::boolean)
             entry.injected = i->boolean();
+        if (const json::Value* g = root.find("grant"); g != nullptr && g->is_string())
+            entry.grant = true;
         out.push_back(std::move(entry));
     }
     return out;
@@ -465,6 +468,27 @@ TEST_CASE("hostile: the scenario run_server.py serves, refused as the Python cli
         CHECK(sink.bytes.size() == app.size);
         for (const Logged& entry : server_log())
             CHECK_FALSE(entry.injected);
+    }
+    else if (s.name == "public-peer")
+    {
+        // A peer at a public address (tls=1): the grant goes to none, not even a HEAD
+        Device device(s, false);
+        device.shake_with_token(s);
+        const App app    = first_app(device);
+        const auto grant = device->grant(app.sha256);
+        REQUIRE(grant);
+        REQUIRE(*grant);
+        const PeerEndpoint peer { "203.0.113.9", 47116, "/lantern", true };
+        const auto holds = device->peer_holds(peer, **grant);
+        REQUIRE_FALSE(holds);
+        CHECK(holds.error().category() == Category::refused);
+        DownloadState state;
+        Sink sink;
+        const auto got = device->download_from_peer(peer, **grant, { app.file, app.size, app.sha256 }, state, sink);
+        REQUIRE_FALSE(got);
+        CHECK(got.error().category() == Category::refused);
+        for (const Logged& entry : server_log())
+            CHECK_FALSE(entry.grant);
     }
     else if (s.name == "static-newer-schema")
     {

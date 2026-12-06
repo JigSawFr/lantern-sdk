@@ -448,12 +448,13 @@ String peerUrlZone(
 }
 
 /// The address of a file on a peer: `<peer base>/v1/blobs/sha256/<hex>`. The
-/// peer's own address is checked again: a grant never goes over plain HTTP to
-/// an address outside a private network (L-19.4-6).
+/// peer's own address is checked again: a grant never goes to an address
+/// outside a private network, `https` or not (L-19.4-6, § 19.5).
 ///
 /// Throws a [DocumentException] for a [sha256] that is not 64 lower-case hex
 /// digits or an address that is not a peer's; an
-/// [InsecureTransportException] for plain HTTP to a public address.
+/// [InsecureTransportException] for an address that is not of a private
+/// network.
 String blobUrl(String peer, String sha256) {
   if (!lowerHex(sha256)) {
     throw const DocumentException('64 lower-case hex digits', 'sha256');
@@ -471,18 +472,16 @@ String blobUrl(String peer, String sha256) {
       parsed.hasFragment) {
     throw const DocumentException("not a peer's address", 'peer');
   }
-  switch (parsed.scheme) {
-    case 'https':
-      break;
-    case 'http':
-      if (!plainHttpToPeer(parsed.host)) {
-        throw InsecureTransportException(
-          '${parsed.host}: a grant goes over plain HTTP only to a private '
-          'network (SPEC.md § 19.4)',
-        );
-      }
-    default:
-      throw const DocumentException("not a peer's address", 'peer');
+  if (parsed.scheme != 'https' && parsed.scheme != 'http') {
+    throw const DocumentException("not a peer's address", 'peer');
+  }
+  // A peer is on the LAN (SPEC.md § 19.5): the grant goes to no name and no
+  // public address, `tls=1` or not.
+  if (!plainHttpToPeer(parsed.host)) {
+    throw InsecureTransportException(
+      '${parsed.host}: a grant goes only to an address of a private network '
+      '(SPEC.md § 19.5)',
+    );
   }
   return '${peer.replaceFirst(RegExp(r'/+$'), '')}/v1/blobs/sha256/$sha256';
 }

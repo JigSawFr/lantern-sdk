@@ -381,6 +381,39 @@ describe("the malicious test server", () => {
     },
   );
 
+  when(
+    "public-peer",
+    "a peer at a public address (tls=1): no grant goes to it, no connection is made; the server's file taken",
+    async () => {
+      await scenario("public-peer", async (server) => {
+        const dest = join(folder, "public-peer.nsp");
+        const c = client(server);
+        const app = (await c.apps()).items[0];
+        assert.ok(app);
+        const hello = await c.handshake();
+        const peer = {
+          address: "203.0.113.9",
+          port: 47116,
+          base: "/lantern",
+          tls: true,
+          uid: "a-peer",
+          name: "Noor's console",
+          slots: 2,
+          servers: [hello.uid],
+          url: "https://203.0.113.9:47116/lantern",
+        };
+        const sources: string[] = [];
+        assert.equal(await c.peerHolds(peer, app.sha256, "grant"), false); // not even a HEAD
+        await c.downloadAppTo(app, dest, { peers: [peer], onSource: (s) => sources.push(s) });
+        assert.deepEqual(sources, ["server"]);
+        assert.equal(createHash("sha256").update(readFileSync(dest)).digest("hex"), app.sha256);
+        await c.close();
+        await until(() => requestsOf(server.log).some((r) => r.path.startsWith("/api/lantern/v1/files/")));
+        assert.ok(requestsOf(server.log).every((r) => r.grant === null));
+      });
+    },
+  );
+
   when("static-newer-schema", "a static library of a newer schema: absent, never an error", async () => {
     await scenario("static-newer-schema", async (server) => {
       await assert.rejects(StaticLibrary.open(new URL("/static/", server.info.url).toString()), Newer);

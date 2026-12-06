@@ -311,6 +311,9 @@ Result<String> peer_blob_url(const PeerEndpoint& peer, const Digest& sha256, All
     const auto parts = split_url(url);
     if (!parts)
         return std::unexpected(parts.error());
+    // A peer is on the LAN (SPEC.md 19.5): a grant goes to no name and no public address, `tls=1` or not
+    if (!is_private_host(parts->host) && !is_loopback_host(parts->host))
+        return fail(Category::refused, "a peer is at an address of a private network (SPEC.md 19.5)");
     // L-19.4-6: a grant goes over plain HTTP to a private network only
     if (auto scheme = check_untrusted_scheme(*parts); !scheme)
         return std::unexpected(scheme.error());

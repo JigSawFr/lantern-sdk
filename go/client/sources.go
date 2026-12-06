@@ -173,10 +173,15 @@ func (c *Client) OpenPeer(ctx context.Context, peer *lantern.Peer, grant string,
 
 // checkPeerURL refuses a peer address that is not an http or https URL with a host and no
 // credentials in it: a peer's address comes from the network, and only the grant goes to it.
+// A peer is on the LAN (SPEC.md § 19.5): the grant is not sent to a name or to a public address,
+// `tls=1` or not.
 func checkPeerURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
 		return fmt.Errorf("lantern: peer address %q is not an http(s) URL with a host and no credentials", lantern.Clip(raw, 80))
+	}
+	if !lantern.PlainHTTPToPeer(u.Hostname()) {
+		return fmt.Errorf("lantern: peer address %q is not an address of a private network (SPEC.md § 19.5)", lantern.Clip(raw, 80))
 	}
 	return nil
 }

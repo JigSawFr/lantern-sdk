@@ -48,6 +48,7 @@ type seen struct {
 	Path          string  `json:"path"`
 	Authorization *string `json:"authorization"`
 	Injected      bool    `json:"injected"`
+	Grant         *string `json:"grant"`
 }
 
 // log is what the server has read so far.
@@ -530,6 +531,28 @@ func TestReferenceHostileMirrorURL(t *testing.T) {
 	for _, r := range h.log() {
 		if r.Injected {
 			t.Fatalf("a header was smuggled into %+v", r)
+		}
+	}
+}
+
+func TestReferenceHostilePublicPeer(t *testing.T) {
+	covers("public-peer")
+	c, h := hostileClient(t, "public-peer")
+	ctx := ctx30(t)
+	app := firstApp(t, ctx, c)
+	peer := lantern.Peer{Address: "203.0.113.9", Port: 47116, Base: "/lantern", TLS: true, UID: "a-peer", URL: "https://203.0.113.9:47116/lantern"}
+	// the grant goes to no public address: no connection is tried, the file comes from the server
+	if _, err := c.OpenPeer(ctx, &peer, "grant", app.Size, app.SHA256, 0, nil); err == nil || !strings.Contains(err.Error(), "private network") {
+		t.Fatalf("%v: %s", err, h.Expect)
+	}
+	start := time.Now()
+	from, err := c.DownloadVia(ctx, app, filepath.Join(t.TempDir(), "frost.nsp"), client.Sources{Peers: []lantern.Peer{peer}}, nil)
+	if err != nil || from != "server" || time.Since(start) > 10*time.Second {
+		t.Fatalf("%q %v after %v: %s", from, err, time.Since(start), h.Expect)
+	}
+	for _, r := range h.log() {
+		if r.Grant != nil {
+			t.Fatalf("the grant was sent: %+v", r)
 		}
 	}
 }

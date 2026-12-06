@@ -20,6 +20,7 @@ const List<String> scenarios = [
   'oversized-event',
   'mirror-wrong-bytes',
   'mirror-url-injection',
+  'public-peer',
 ];
 
 Future<(Client, Hostile)> hostileClient(String name) async {
@@ -105,6 +106,43 @@ void main() {
         expect(peers.calls, 0, reason: h.expect);
       }, skip: skipWithoutPython);
     }
+  });
+
+  group('a peer at a public address', () {
+    test(
+      'public-peer: no grant goes to it, the file comes from the server',
+      () async {
+        final (client, h) = await hostileClient('public-peer');
+        final app = (await client.allApps()).first;
+        final hello = await client.handshake();
+        final peers = _Silent();
+        final sink = MemorySink();
+        final from = await client.downloadAppVia(
+          app,
+          sink,
+          Sources(
+            peers: [
+              Peer(
+                address: '203.0.113.9',
+                port: 47116,
+                base: '/lantern',
+                tls: true,
+                uid: 'p',
+                name: "Noor's console",
+                slots: 2,
+                servers: [hello.uid],
+                url: 'https://203.0.113.9:47116/lantern',
+              ),
+            ],
+            peerTransport: peers,
+          ),
+        );
+        expect(from, Source.server, reason: h.expect);
+        expect(peers.calls, 0, reason: 'not a connection to a public address');
+        expect(sha256Hex(sink.bytes), app.sha256);
+      },
+      skip: skipWithoutPython,
+    );
   });
 
   group('a mirror that serves other bytes', () {

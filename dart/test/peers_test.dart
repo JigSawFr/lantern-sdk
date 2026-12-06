@@ -259,6 +259,20 @@ void main() {
         () => blobUrl('http://8.8.8.8/x', sha),
         throwsA(isA<InsecureTransportException>()),
       );
+      // a peer is on the LAN: not even over https
+      for (final public in [
+        'https://203.0.113.9:47116/lantern',
+        'https://peer.example.org/lantern',
+      ]) {
+        expect(
+          () => blobUrl(public, sha),
+          throwsA(isA<InsecureTransportException>()),
+        );
+      }
+      expect(
+        blobUrl('https://192.168.1.5:8080/lantern', sha),
+        startsWith('https://192.168.1.5'),
+      );
       for (final bad in [
         'ftp://192.168.1.5/x',
         'https://u:p@h/x',

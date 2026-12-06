@@ -468,6 +468,30 @@ fn a_file_comes_from_a_peer_with_a_grant_and_nothing_else() {
 }
 
 #[test]
+fn a_peer_at_a_public_address_is_sent_no_grant() {
+    // The hostile server's `public-peer`: a peer found at 203.0.113.9 with `tls=1` is on no LAN.
+    let sha = sha256_hex(BODY);
+    let doc = grant_doc(&sha, BODY.len() as i64, 1500);
+    let w = world(
+        BODY,
+        move |wanted| (wanted == sha256_hex(BODY)).then(|| doc.clone()),
+        |_, _| panic!("a peer at a public address was asked"),
+        |_, _| panic!("a mirror was asked"),
+    );
+    let mut client = client(&w);
+    let reply = PEER_REPLY.replace("\"tls\":false", "\"tls\":true");
+    let peers = vec![read_peer_reply(reply.as_bytes(), "203.0.113.9".parse().unwrap()).unwrap()];
+    assert!(peers[0].tls && peers[0].url.starts_with("https://203.0.113.9:"));
+    let mut sink = MemorySink::new();
+    let sources = Sources::new().with_peers(&peers, &w.peer);
+    let got = client
+        .download_via("/files/x", &[], expected(&w), &mut sink, &sources)
+        .unwrap();
+    assert_eq!(got, Source::Server);
+    assert!(w.peer.requests().is_empty());
+}
+
+#[test]
 fn a_source_whose_bytes_fail_the_check_is_passed_by() {
     let sha = sha256_hex(BODY);
     let doc = grant_doc(&sha, BODY.len() as i64, 1500);

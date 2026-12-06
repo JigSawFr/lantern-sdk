@@ -171,6 +171,14 @@ export interface Peer {
   url: string;
 }
 
+/**
+ * Whether a grant may go to `peer`: a peer is on the LAN (SPEC.md § 19.5), so not at a name or a public
+ * address an advertisement names, `tls=1` or not.
+ */
+export function peerOnLan(peer: { address: string }): boolean {
+  return plainHttpToPeer(peer.address);
+}
+
 /** A peer's base URL: plain HTTP only at an address of a private network (L-19.4-6). */
 export function peerUrl(address: string, port: number, base: string, tls: boolean): string {
   if (!tls && !plainHttpToPeer(address)) {
