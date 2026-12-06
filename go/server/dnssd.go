@@ -112,6 +112,12 @@ func encodeName(name string) []byte {
 // has none: label() turns them into hyphens).
 func splitName(name string) []string { return strings.Split(strings.TrimSuffix(name, "."), ".") }
 
+const (
+	maxTXTString = 255 // one TXT character-string (RFC 6763 § 6.1)
+	maxNameBytes = 255 // a wire name (RFC 1035 § 2.3.4)
+	maxQuestions = 32  // far above a real browse query; bounds what a hostile packet allocates
+)
+
 type record struct {
 	name   string
 	typ    uint16
@@ -134,6 +140,9 @@ func (d *DNSSD) srv() record {
 func (d *DNSSD) txtRecord() record {
 	var r []byte
 	for _, s := range d.txt {
+		if len(s) > maxTXTString { // a length byte holds 255: a longer entry would corrupt the record, so it is left out
+			continue
+		}
 		r = append(r, byte(len(s)))
 		r = append(r, s...)
 	}
@@ -176,7 +185,7 @@ type question struct {
 // readName reads a name at pos (compression pointers followed) and gives the position after it.
 func readName(msg []byte, pos int) (string, int, error) {
 	var labels []string
-	end, hops := -1, 0
+	end, hops, total := -1, 0, 0
 	for {
 		if pos >= len(msg) {
 			return "", 0, errors.New("short")
@@ -203,6 +212,9 @@ func readName(msg []byte, pos int) (string, int, error) {
 			if pos+1+n > len(msg) {
 				return "", 0, errors.New("short")
 			}
+			if total += 1 + n; total > maxNameBytes {
+				return "", 0, errors.New("name too long")
+			}
 			labels = append(labels, string(msg[pos+1:pos+1+n]))
 			pos += 1 + n
 		}
@@ -220,6 +232,9 @@ func parseQuery(msg []byte) (id uint16, questions []question, ok bool) {
 		return 0, nil, false
 	}
 	count := int(binary.BigEndian.Uint16(msg[4:]))
+	if count > maxQuestions {
+		return 0, nil, false
+	}
 	pos := 12
 	for i := 0; i < count; i++ {
 		start := pos

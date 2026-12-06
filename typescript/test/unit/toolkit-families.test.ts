@@ -549,6 +549,33 @@ describe("FileSaveStore: backups in a folder, its index read by the schema rule"
     }
   });
 
+  test("an id that is not a safe file name never reaches the disk", async () => {
+    const dir = join(folder, "saves-unsafe");
+    const store = await FileSaveStore.open(dir);
+    const bad = {
+      save_id: "../../escape",
+      platform: "switch",
+      title_id: OWN,
+      created: "2026-01-01T00:00:00Z",
+      sha256: "0",
+      size: 1,
+    };
+    await assert.rejects(store.add("lea", bad as never, new Uint8Array(1)), RangeError);
+    await assert.rejects(
+      store.open({
+        id: "../x",
+        user: "lea",
+        fields: {},
+        size: 1,
+        sha256: "0",
+        offset: 0,
+        expires: "2999-01-01T00:00:00Z",
+      } as never),
+      RangeError,
+    );
+    assert.deepEqual(store.saves("lea"), []);
+  });
+
   test("an index without one, of a newer schema, or with fields it does not know", async () => {
     // Absent: a new store.
     const fresh = await FileSaveStore.open(join(folder, "saves-absent"));
