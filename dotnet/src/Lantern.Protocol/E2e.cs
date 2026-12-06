@@ -321,10 +321,35 @@ public static class E2e
             ?? throw new RefusedBackupException("the file key does not open: another key, or a header changed");
     }
 
-    /// <summary>Encrypts <paramref name="archive"/> under the file key of <paramref name="header"/>.</summary>
-    public static byte[] Encrypt(SaveKey key, byte[] archive, byte[] header)
+    /// <summary>
+    /// Reads <paramref name="source"/> until <paramref name="buffer"/> is full or the source ends; how many bytes.
+    /// </summary>
+    private static int Fill(Stream source, byte[] buffer)
+    {
+        var have = 0;
+        while (have < buffer.Length)
+        {
+            var read = source.Read(buffer, have, buffer.Length - have);
+            if (read == 0)
+            {
+                break;
+            }
+
+            have += read;
+        }
+
+        return have;
+    }
+
+    /// <summary>
+    /// Encrypts what <paramref name="archive"/> yields under the file key of <paramref name="header"/>, one chunk at
+    /// a time: the archive and the backup are never both held whole. Returns the bytes written.
+    /// </summary>
+    /// <exception cref="RefusedBackupException">The header is not <paramref name="key"/>'s.</exception>
+    public static long EncryptStream(SaveKey key, Stream archive, Stream output, byte[] header)
     {
         ArgumentNullException.ThrowIfNull(archive);
+        ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(header);
         if (header.Length < HeaderSize)
         {
@@ -333,47 +358,75 @@ public static class E2e
 
         var head = header[..HeaderSize];
         var fileKey = OpenHeader(key, head);
-        using var output = new MemoryStream();
         output.Write(head);
-        var count = archive.Length == 0 ? 1 : (archive.Length + ChunkSize - 1) / ChunkSize;
-        for (var index = 0; index < count; index++)
+        var written = (long)HeaderSize;
+        var current = new byte[ChunkSize];
+        var next = new byte[ChunkSize];
+        var have = Fill(archive, current);
+        long index = 0;
+        while (true)
         {
-            var from = index * ChunkSize;
-            var to = Math.Min(from + ChunkSize, archive.Length);
-            output.Write(Seal(fileKey, ChunkNonce(index, index + 1 == count), archive[from..to], head));
-        }
+            // A full chunk is last only when nothing follows it: look one ahead.
+            var ahead = have == ChunkSize ? Fill(archive, next) : 0;
+            var sealedChunk = Seal(fileKey, ChunkNonce(index, ahead == 0), current[..have], head);
+            output.Write(sealedChunk);
+            written += sealedChunk.Length;
+            if (ahead == 0)
+            {
+                return written;
+            }
 
+            (current, next) = (next, current);
+            have = ahead;
+            index++;
+        }
+    }
+
+    /// <summary>Encrypts <paramref name="archive"/> under the file key of <paramref name="header"/>.</summary>
+    public static byte[] Encrypt(SaveKey key, byte[] archive, byte[] header)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        using var input = new MemoryStream(archive, writable: false);
+        using var output = new MemoryStream(checked((int)EncryptedSize(archive.Length)));
+        EncryptStream(key, input, output, header);
         return output.ToArray();
     }
 
-    /// <summary>Decrypts a backup: every chunk must open, and the last must be marked last.</summary>
+    /// <summary>
+    /// Decrypts the backup <paramref name="backup"/> yields into <paramref name="output"/>, one chunk at a time.
+    /// Returns the bytes written. A chunk is written once it opens: when this throws, what was already written is not
+    /// an archive. Restore nothing of it (L-9.4-1): write to a temporary file and keep it only on success.
+    /// </summary>
     /// <exception cref="RefusedBackupException">Another key, a chunk changed, moved or cut, or no last chunk.</exception>
-    public static byte[] Decrypt(SaveKey key, byte[] data)
+    public static long DecryptStream(SaveKey key, Stream backup, Stream output)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        if (data.Length < HeaderSize)
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentNullException.ThrowIfNull(output);
+        var head = new byte[HeaderSize];
+        var got = Fill(backup, head);
+        if (got < HeaderSize)
         {
-            _ = KeyIdOf(data);
+            _ = KeyIdOf(head.AsSpan(0, got));
             throw new RefusedBackupException("the header is cut");
         }
 
-        var head = data[..HeaderSize];
         var fileKey = OpenHeader(key, head);
-        var bodyLength = data.Length - HeaderSize;
         const int size = ChunkSize + TagSize;
-        var count = bodyLength == 0 ? 1 : (bodyLength + size - 1) / size;
-        using var output = new MemoryStream();
-        for (var index = 0; index < count; index++)
+        var current = new byte[size];
+        var next = new byte[size];
+        var have = Fill(backup, current);
+        long index = 0;
+        long written = 0;
+        while (true)
         {
-            var from = Math.Min(HeaderSize + (index * size), data.Length);
-            var to = Math.Min(from + size, data.Length);
-            var chunk = data[from..to];
+            var ahead = have == size ? Fill(backup, next) : 0;
+            var last = ahead == 0;
+            var chunk = current[..have];
             if (chunk.Length < TagSize)
             {
                 throw new RefusedBackupException(Text.Format($"chunk {index} is cut, or missing: no last chunk"));
             }
 
-            var last = index + 1 == count;
             var opened = Open(fileKey, ChunkNonce(index, last), chunk, head);
             if (opened is null)
             {
@@ -386,8 +439,26 @@ public static class E2e
             }
 
             output.Write(opened);
-        }
+            written += opened.Length;
+            if (last)
+            {
+                return written;
+            }
 
+            (current, next) = (next, current);
+            have = ahead;
+            index++;
+        }
+    }
+
+    /// <summary>Decrypts a backup: every chunk must open, and the last must be marked last.</summary>
+    /// <exception cref="RefusedBackupException">Another key, a chunk changed, moved or cut, or no last chunk.</exception>
+    public static byte[] Decrypt(SaveKey key, byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        using var input = new MemoryStream(data, writable: false);
+        using var output = new MemoryStream(data.Length);
+        DecryptStream(key, input, output);
         return output.ToArray();
     }
 

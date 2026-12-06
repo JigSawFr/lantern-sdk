@@ -409,6 +409,70 @@ Future<Uint8List> openHeader(SaveKey key, List<int> header) async {
   return opened;
 }
 
+/// [source] cut into pieces of exactly [size] bytes (the last one may be
+/// shorter); never an empty piece.
+Stream<Uint8List> _pieces(Stream<List<int>> source, int size) async* {
+  final buffer = Uint8List(size);
+  var have = 0;
+  await for (final part in source) {
+    var at = 0;
+    while (at < part.length) {
+      final take = part.length - at < size - have
+          ? part.length - at
+          : size - have;
+      buffer.setRange(have, have + take, part, at);
+      have += take;
+      at += take;
+      if (have == size) {
+        yield Uint8List.fromList(buffer);
+        have = 0;
+      }
+    }
+  }
+  if (have > 0) {
+    yield Uint8List.sublistView(buffer, 0, have);
+  }
+}
+
+/// The encrypted backup of what [archive] yields, under [header] (from
+/// [newHeader]), as a stream: the header, then one sealed chunk at a time. The
+/// archive and the backup are never both held whole.
+///
+/// Throws a [RefusedBackupException] when the header is not [key]'s.
+Stream<Uint8List> encryptStream(
+  SaveKey key,
+  Stream<List<int>> archive,
+  List<int> header,
+) async* {
+  if (header.length < e2eHeader) {
+    throw _refused('the header is cut');
+  }
+  final head = Uint8List.fromList(header.sublist(0, e2eHeader));
+  final fileKey = await openHeader(key, head);
+  yield head;
+  var index = 0;
+  Uint8List? pending;
+  // A chunk is last only when nothing follows it: hold one back.
+  await for (final piece in _pieces(archive, e2eChunk)) {
+    final held = pending;
+    if (held != null) {
+      yield await xchacha20Poly1305Seal(
+        fileKey,
+        chunkNonce(index++, false),
+        held,
+        head,
+      );
+    }
+    pending = piece;
+  }
+  yield await xchacha20Poly1305Seal(
+    fileKey,
+    chunkNonce(index, true),
+    pending ?? Uint8List(0),
+    head,
+  );
+}
+
 /// The encrypted backup of [archive], under [header] (from [newHeader]).
 ///
 /// Throws a [RefusedBackupException] when the header is not [key]'s.
@@ -417,30 +481,95 @@ Future<Uint8List> encryptBackup(
   List<int> archive,
   List<int> header,
 ) async {
-  if (header.length < e2eHeader) {
-    throw _refused('the header is cut');
-  }
-  final head = Uint8List.fromList(header.sublist(0, e2eHeader));
-  final fileKey = await openHeader(key, head);
-  final out = BytesBuilder(copy: false)..add(head);
-  final count = archive.isEmpty
-      ? 1
-      : (archive.length + e2eChunk - 1) ~/ e2eChunk;
-  for (var index = 0; index < count; index++) {
-    final from = index * e2eChunk;
-    final to = from + e2eChunk > archive.length
-        ? archive.length
-        : from + e2eChunk;
-    out.add(
-      await xchacha20Poly1305Seal(
-        fileKey,
-        chunkNonce(index, index + 1 == count),
-        archive.sublist(from, to),
-        head,
-      ),
-    );
+  final out = BytesBuilder(copy: false);
+  await for (final part in encryptStream(key, Stream.value(archive), header)) {
+    out.add(part);
   }
   return out.takeBytes();
+}
+
+/// The archive of the encrypted backup [backup] yields, as a stream of
+/// chunks.
+///
+/// A chunk is emitted once it opens: when the stream fails, what was already
+/// emitted is not an archive. Restore nothing of it (L-9.4-1): write to a
+/// temporary file and keep it only on success.
+///
+/// Throws a [RefusedBackupException] for anything § 9.4 refuses.
+Stream<Uint8List> decryptStream(SaveKey key, Stream<List<int>> backup) async* {
+  const size = e2eChunk + e2eTag;
+  final head = BytesBuilder(copy: false);
+  late Uint8List fileKeyOf;
+  late Uint8List headBytes;
+  var index = 0;
+  Uint8List? pending;
+  Future<Uint8List> open(Uint8List sealed, bool last) async {
+    final fileKey = fileKeyOf;
+    final at = index++;
+    if (sealed.length < e2eTag) {
+      throw _refused('chunk $at is cut, or missing: no last chunk');
+    }
+    final piece = await xchacha20Poly1305Open(
+      fileKey,
+      chunkNonce(at, last),
+      sealed,
+      headBytes,
+    );
+    if (piece != null) {
+      return piece;
+    }
+    final markedOtherwise =
+        await xchacha20Poly1305Open(
+          fileKey,
+          chunkNonce(at, !last),
+          sealed,
+          headBytes,
+        ) !=
+        null;
+    throw _refused(
+      markedOtherwise
+          ? (last
+                ? 'chunk $at ends the backup but is not marked last: '
+                      'chunks were dropped'
+                : 'chunk $at is marked last, but more follows')
+          : 'chunk $at does not open: changed, moved, or of another backup',
+    );
+  }
+
+  // The header is the first e2eHeader bytes, the chunks follow.
+  Stream<List<int>> afterHeader() async* {
+    var need = e2eHeader;
+    await for (final part in backup) {
+      var from = 0;
+      if (need > 0) {
+        final take = part.length < need ? part.length : need;
+        head.add(part.sublist(0, take));
+        need -= take;
+        from = take;
+        if (need == 0) {
+          headBytes = head.takeBytes();
+          fileKeyOf = await openHeader(key, headBytes);
+        }
+      }
+      if (from < part.length) {
+        yield from == 0 ? part : part.sublist(from);
+      }
+    }
+    if (need > 0) {
+      final partial = head.takeBytes();
+      keyIdOf(partial);
+      throw _refused('the header is cut');
+    }
+  }
+
+  await for (final piece in _pieces(afterHeader(), size)) {
+    final held = pending;
+    if (held != null) {
+      yield await open(held, false);
+    }
+    pending = piece;
+  }
+  yield await open(pending ?? Uint8List(0), true);
 }
 
 /// The archive of an encrypted backup.
@@ -449,50 +578,9 @@ Future<Uint8List> encryptBackup(
 /// a header or a chunk that does not open, a last chunk not marked last, bytes
 /// after it. Restore nothing of it (L-9.4-1).
 Future<Uint8List> decryptBackup(SaveKey key, List<int> data) async {
-  if (data.length < e2eHeader) {
-    keyIdOf(data);
-    throw _refused('the header is cut');
-  }
-  final head = Uint8List.fromList(data.sublist(0, e2eHeader));
-  final fileKey = await openHeader(key, head);
-  final bodyLength = data.length - e2eHeader;
-  const size = e2eChunk + e2eTag;
-  final count = bodyLength == 0 ? 1 : (bodyLength + size - 1) ~/ size;
   final out = BytesBuilder(copy: false);
-  for (var index = 0; index < count; index++) {
-    final from = e2eHeader + index * size;
-    final to = from + size > data.length ? data.length : from + size;
-    final sealed = from >= data.length ? const <int>[] : data.sublist(from, to);
-    if (sealed.length < e2eTag) {
-      throw _refused('chunk $index is cut, or missing: no last chunk');
-    }
-    final last = index + 1 == count;
-    final opened = await xchacha20Poly1305Open(
-      fileKey,
-      chunkNonce(index, last),
-      sealed,
-      head,
-    );
-    if (opened == null) {
-      final markedOtherwise =
-          await xchacha20Poly1305Open(
-            fileKey,
-            chunkNonce(index, !last),
-            sealed,
-            head,
-          ) !=
-          null;
-      throw _refused(
-        markedOtherwise
-            ? (last
-                  ? 'chunk $index ends the backup but is not marked last: '
-                        'chunks were dropped'
-                  : 'chunk $index is marked last, but more follows')
-            : 'chunk $index does not open: changed, moved, or of another '
-                  'backup',
-      );
-    }
-    out.add(opened);
+  await for (final part in decryptStream(key, Stream.value(data))) {
+    out.add(part);
   }
   return out.takeBytes();
 }

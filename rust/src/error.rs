@@ -40,6 +40,8 @@ pub enum Error {
     RefusedBackup(String),
     /// The connection failed, or the server's certificate was refused.
     Transport(String),
+    /// Reading or writing a stream failed (a file, a pipe): not the protocol's fault.
+    Io(String),
     /// The server's key is not the one pinned at pairing (SPEC.md § 5.3): an
     /// alarm, not an error to retry.
     PinMismatch {
@@ -108,6 +110,7 @@ impl fmt::Display for Error {
             }
             Self::Integrity(message) => write!(f, "integrity: {message}"),
             Self::RefusedBackup(message) => write!(f, "refused backup: {message}"),
+            Self::Io(message) => write!(f, "io: {message}"),
             Self::Transport(message) => write!(f, "transport: {message}"),
             Self::PinMismatch { seen, pinned } => write!(
                 f,

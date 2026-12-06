@@ -459,3 +459,116 @@ fn an_encrypted_save_downloads_checked_and_opened() {
         Err(Error::RefusedBackup(_))
     ));
 }
+
+// Streams.
+
+/// A source that gives a few bytes at a time, as a socket does.
+struct Trickle<'a>(&'a [u8], usize);
+impl std::io::Read for Trickle<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.1.min(buffer.len()).min(self.0.len());
+        buffer[..n].copy_from_slice(&self.0[..n]);
+        self.0 = &self.0[n..];
+        Ok(n)
+    }
+}
+
+/// A sink that keeps the size of each write.
+#[derive(Default)]
+struct Sizes(Vec<usize>, Vec<u8>);
+impl std::io::Write for Sizes {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.push(bytes.len());
+        self.1.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_stream_gives_the_same_backup_in_chunks_and_opens() {
+    let key = SaveKey::from_bytes(&[3; 32]).unwrap();
+    let header = new_header(&key, &Fixed).unwrap();
+    for size in [0, 1, CHUNK - 1, CHUNK, CHUNK + 1, 3 * CHUNK] {
+        let archive: Vec<u8> = (0..size).map(|i| u8::try_from(i % 249).unwrap()).collect();
+        let whole = encrypt(&key, &archive, &header).unwrap();
+
+        let mut sealed = Sizes::default();
+        let n = lantern_protocol::e2e::encrypt_stream(
+            &key,
+            &header,
+            &mut Trickle(&archive, 1000),
+            &mut sealed,
+        )
+        .unwrap();
+        assert_eq!(sealed.1, whole, "{size}");
+        assert_eq!(n, whole.len() as u64);
+        assert!(
+            sealed.0.iter().all(|&w| w <= CHUNK + 16),
+            "{size}: a write holds more than a chunk"
+        );
+
+        let mut opened = Sizes::default();
+        let n = lantern_protocol::e2e::decrypt_stream(&key, &mut Trickle(&whole, 777), &mut opened)
+            .unwrap();
+        assert_eq!(opened.1, archive, "{size}");
+        assert_eq!(n, size as u64);
+        assert!(opened.0.iter().all(|&w| w <= CHUNK), "{size}");
+    }
+}
+
+#[test]
+fn a_stream_refuses_what_the_buffers_refuse() {
+    let key = SaveKey::from_bytes(&[3; 32]).unwrap();
+    let header = new_header(&key, &Fixed).unwrap();
+    let archive = vec![7_u8; 2 * CHUNK + 5];
+    let whole = encrypt(&key, &archive, &header).unwrap();
+    let chunk = CHUNK + 16;
+    let mut dropped = whole[..HEADER + chunk].to_vec();
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("cut", whole[..whole.len() - 3].to_vec()),
+        ("dropped last", whole[..HEADER + 2 * chunk].to_vec()),
+        ("header only", whole[..HEADER].to_vec()),
+        ("header cut", whole[..40].to_vec()),
+        ("extra", {
+            dropped.extend_from_slice(&whole[HEADER + 2 * chunk..]);
+            dropped
+        }),
+        ("trailing", [whole.clone(), vec![1; 4]].concat()),
+    ];
+    for (name, bad) in cases {
+        let streamed = lantern_protocol::e2e::decrypt_stream(
+            &key,
+            &mut Trickle(&bad, 999),
+            &mut Sizes::default(),
+        );
+        assert_eq!(
+            streamed.map_err(|e| e.to_string()),
+            decrypt(&key, &bad)
+                .map(|v| v.len() as u64)
+                .map_err(|e| e.to_string()),
+            "{name}"
+        );
+        assert!(decrypt(&key, &bad).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn a_stream_failure_of_the_sink_is_an_io_error() {
+    struct Full;
+    impl std::io::Write for Full {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("disk full"))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let key = SaveKey::from_bytes(&[3; 32]).unwrap();
+    let header = new_header(&key, &Fixed).unwrap();
+    let error = lantern_protocol::e2e::encrypt_stream(&key, &header, &mut &b"abc"[..], &mut Full)
+        .unwrap_err();
+    assert!(matches!(error, Error::Io(_)), "{error}");
+}

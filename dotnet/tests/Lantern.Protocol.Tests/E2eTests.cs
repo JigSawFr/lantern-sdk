@@ -174,4 +174,104 @@ public sealed class E2eTests
             Assert.Throws<RefusedBackupException>(() => E2e.Decrypt(key, data));
         }
     }
+
+    /// <summary>A source that gives a few bytes at a time, as a socket does.</summary>
+    private sealed class Trickle(byte[] data, int step) : Stream
+    {
+        private int _at;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => _at; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = Math.Min(Math.Min(step, count), data.Length - _at);
+            Array.Copy(data, _at, buffer, offset, n);
+            _at += n;
+            return n;
+        }
+
+        public override void Flush() { }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>A sink that keeps the size of each write.</summary>
+    private sealed class Sizes : MemoryStream
+    {
+        public List<int> Writes { get; } = [];
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Writes.Add(count);
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Writes.Add(buffer.Length);
+            base.Write(buffer);
+        }
+    }
+
+    private static (SaveKey Key, byte[] Header) StreamKey()
+    {
+        var key = SaveKey.FromBytes(new byte[32].Select(_ => (byte)3).ToArray());
+        return (key, E2e.NewHeader(key, span => span.Fill(5)));
+    }
+
+    [Fact]
+    public void AStreamGivesTheSameBackupInChunksAndOpens()
+    {
+        var (key, header) = StreamKey();
+        foreach (var size in new[] { 0, 1, E2e.ChunkSize - 1, E2e.ChunkSize, E2e.ChunkSize + 1, 3 * E2e.ChunkSize })
+        {
+            var archive = Enumerable.Range(0, size).Select(i => (byte)(i % 249)).ToArray();
+            var whole = E2e.Encrypt(key, archive, header);
+
+            var sealedOut = new Sizes();
+            Assert.Equal(whole.Length, E2e.EncryptStream(key, new Trickle(archive, 1000), sealedOut, header));
+            Assert.Equal(whole, sealedOut.ToArray());
+            Assert.All(sealedOut.Writes, w => Assert.True(w <= E2e.ChunkSize + 16));
+
+            var openedOut = new Sizes();
+            Assert.Equal(size, E2e.DecryptStream(key, new Trickle(whole, 777), openedOut));
+            Assert.Equal(archive, openedOut.ToArray());
+            Assert.All(openedOut.Writes, w => Assert.True(w <= E2e.ChunkSize));
+        }
+    }
+
+    [Fact]
+    public void AStreamRefusesWhatTheBuffersRefuse()
+    {
+        var (key, header) = StreamKey();
+        var whole = E2e.Encrypt(key, new byte[(2 * E2e.ChunkSize) + 5], header);
+        var chunk = E2e.ChunkSize + 16;
+        var cases = new Dictionary<string, byte[]>
+        {
+            ["cut"] = whole[..^3],
+            ["dropped last"] = whole[..(E2e.HeaderSize + (2 * chunk))],
+            ["header only"] = whole[..E2e.HeaderSize],
+            ["header cut"] = whole[..40],
+            ["extra"] = [.. whole[..(E2e.HeaderSize + chunk)], .. whole[(E2e.HeaderSize + (2 * chunk))..]],
+            ["trailing"] = [.. whole, 1, 1, 1, 1],
+        };
+        foreach (var (name, bad) in cases)
+        {
+            var streamed = Assert.Throws<RefusedBackupException>(() => E2e.DecryptStream(key, new Trickle(bad, 999), new MemoryStream()));
+            var buffered = Assert.Throws<RefusedBackupException>(() => E2e.Decrypt(key, bad));
+            Assert.True(streamed.Message == buffered.Message, name);
+        }
+    }
 }
