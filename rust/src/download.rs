@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::bytes::to_hex;
+use crate::bytes::{from_hex, to_hex};
 use crate::error::{Error, Result};
 use crate::transport::{Headers, Response, read_body};
 
@@ -202,6 +202,27 @@ impl<'a> Verifier<'a> {
         }
     }
 
+    /// The answer's `Repr-Digest`, when it has one (a mirror's or a peer's may not), is the
+    /// whole file's SHA-256 the document names: a digest that says otherwise is a file that is
+    /// not this one (SPEC.md § 6.6), and none of it is read.
+    pub(crate) fn check_digest(&self, header: Option<&str>) -> Result<()> {
+        let Some(value) = header else {
+            return Ok(());
+        };
+        let wanted = from_hex(self.expected.sha256);
+        let said = crate::digest::parse_digest(value)
+            .into_iter()
+            .find(|(algorithm, _)| algorithm == "sha-256")
+            .map(|(_, digest)| digest);
+        if said.is_some() && said == wanted {
+            return Ok(());
+        }
+        Err(Error::Integrity(format!(
+            "{}: its Repr-Digest is not the SHA-256 its document says",
+            self.what
+        )))
+    }
+
     pub(crate) fn feed(&self, hasher: &mut Sha256, size: &mut u64, chunk: &[u8]) -> Result<()> {
         *size += chunk.len() as u64;
         if *size > self.expected.size {
@@ -284,6 +305,10 @@ pub(crate) fn run_download(
         if response.status != 200 && response.status != 206 {
             let body = read_body(&mut response.body, ERROR_BODY, what).unwrap_or_default();
             return Err(failure(what, response.status, &response.headers, &body));
+        }
+        if let Err(e) = verifier.check_digest(response.headers.get("Repr-Digest")) {
+            sink.reset()?;
+            return Err(e);
         }
         let start = match verifier.start(
             response.status,

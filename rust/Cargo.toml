@@ -76,6 +76,10 @@ path = "examples/families.rs"
 required-features = ["server"]
 
 [[test]]
+name = "hostile_server"
+required-features = ["http"]
+
+[[test]]
 name = "server_conformance"
 required-features = ["axum"]
 

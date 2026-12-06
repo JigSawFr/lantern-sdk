@@ -231,3 +231,50 @@ fn a_differential_download_from_a_server_that_never_stops_ends_in_an_error() {
     assert!(!sink.committed());
     assert!(sink.bytes().len() <= 1024 + 64 * 1024);
 }
+
+#[test]
+fn a_file_whose_repr_digest_is_not_the_documents_is_refused_before_a_byte_is_kept() {
+    struct File(&'static str);
+    impl Transport for File {
+        fn send(&self, _request: &Request, _timeout: Duration) -> Result<Response> {
+            let mut headers = Headers::new();
+            headers.set("Content-Type", "application/octet-stream");
+            headers.set("Repr-Digest", self.0);
+            Ok(Response {
+                status: 200,
+                headers,
+                spki: None,
+                body: bytes(b"the file".to_vec()),
+            })
+        }
+    }
+    let sum = sha256_hex(b"the file");
+    let other = lantern_protocol::digest::content_digest(b"another file");
+    let own = lantern_protocol::digest::content_digest(b"the file");
+    for (digest, ok) in [
+        (other.as_str(), false),
+        ("garbage", false),
+        (own.as_str(), true),
+    ] {
+        let mut options = ClientOptions::new(Arc::new(Zero));
+        options.clock = Arc::new(|| 1_793_345_400.0);
+        let digest: &'static str = Box::leak(digest.to_owned().into_boxed_str());
+        let mut c = Client::new(URL, File(digest), options).unwrap();
+        let mut sink = MemorySink::new();
+        let got = c.download(
+            "/files/x",
+            &mut sink,
+            Expected {
+                sha256: &sum,
+                size: 8,
+            },
+            true,
+        );
+        assert_eq!(got.is_ok(), ok, "{digest}: {got:?}");
+        assert_eq!(sink.committed(), ok, "{digest}");
+        if !ok {
+            assert!(matches!(got, Err(Error::Integrity(_))), "{got:?}");
+            assert!(sink.bytes().is_empty());
+        }
+    }
+}

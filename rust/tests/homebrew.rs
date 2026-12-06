@@ -6,7 +6,7 @@
 use lantern_protocol::generated::models::{Homebrew, ManifestEntry, Package, Signature};
 use lantern_protocol::homebrew::{
     PinCheck, check_manifest, check_package, check_path, check_pin, manifest_canonical,
-    manifest_digest, packages_for, signature_ok, signed_bytes,
+    manifest_digest, packages_for, plan_install, signature_ok, signed_bytes,
 };
 use serde_json::Value;
 
@@ -166,4 +166,39 @@ fn a_key_is_pinned_at_the_first_install_and_a_change_is_shown() {
         check_pin(Some(None), Some(key)),
         PinCheck::Changed { pinned: None, .. }
     ));
+}
+
+#[test]
+fn an_install_plan_keeps_to_the_roots_of_the_platform() {
+    let package_of = |paths: &[&str]| {
+        let mut package = Package::default();
+        let listed: Vec<ManifestEntry> = paths
+            .iter()
+            .map(|path| {
+                let mut file = ManifestEntry::default();
+                (*path).clone_into(&mut file.path);
+                file.size = 1;
+                file.sha256 = "0".repeat(64);
+                file
+            })
+            .collect();
+        package.manifest_sha256 = lantern_protocol::homebrew::manifest_digest(&listed);
+        package.sha256 = "1".repeat(64);
+        package.manifest = Some(listed);
+        package
+    };
+    let mut entry = Homebrew::default();
+    "org.example.paperlamp".clone_into(&mut entry.id);
+    "switch".clone_into(&mut entry.platform);
+    let plan = plan_install(
+        &entry,
+        &package_of(&["/switch/org.example.paperlamp/paperlamp.nro"]),
+    )
+    .unwrap();
+    assert_eq!(plan.free.len() + plan.consent.len(), 1);
+    // a path outside every root of the platform
+    assert!(plan_install(&entry, &package_of(&["/bootloader/hekate_ipl.ini"])).is_err());
+    // a platform with no profile of homebrew
+    "no-such-platform".clone_into(&mut entry.platform);
+    assert!(plan_install(&entry, &package_of(&["/switch/x.nro"])).is_err());
 }
