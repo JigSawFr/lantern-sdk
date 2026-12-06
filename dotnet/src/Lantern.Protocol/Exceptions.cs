@@ -83,3 +83,16 @@ public sealed class SignatureRefusedException : LanternException
     /// <summary>The problem code to answer with.</summary>
     public string Code { get; }
 }
+
+/// <summary>
+/// A download that is not what its document says (its SHA-256 or its size, or a <c>Repr-Digest</c> that
+/// contradicts the document): nothing of it may be installed.
+/// </summary>
+public sealed class IntegrityException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public IntegrityException(string message)
+        : base("integrity: " + message)
+    {
+    }
+}

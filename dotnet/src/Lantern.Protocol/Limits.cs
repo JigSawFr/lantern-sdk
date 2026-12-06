@@ -7,6 +7,9 @@ namespace Lantern;
 /// </summary>
 public static class Limits
 {
+    /// <summary>The most pages a client follows in one list: a server that never stops giving them is refused.</summary>
+    public const int MaxPages = 10000;
+
     /// <summary>A JSON document, in bytes.</summary>
     public const int MaxJsonDocument = 32 << 20;
 
