@@ -53,7 +53,8 @@ final class LibraryFile {
       size: bytes.length,
       sha256: sha256Hex(bytes),
       contentType: contentType,
-      open: (start, end) => Stream.value(bytes.sublist(start, end)),
+      open: (start, end) =>
+          Stream.value(Uint8List.sublistView(bytes, start, end)),
     );
   }
 

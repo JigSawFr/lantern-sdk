@@ -30,8 +30,17 @@ shelf.Handler lanternHandler(LanternServer server, {bool? secure}) {
       return shelf.Response.notFound('Not found');
     }
     final headers = Headers();
-    request.headers.forEach((name, value) => headers.add(name, value));
-    final body = await readLimited(request.read(), server.requestBodyLimit);
+    // Every value of a repeated header, not the one `headers` joins with ", "
+    request.headersAll.forEach((name, values) {
+      for (final value in values) {
+        headers.add(name, value);
+      }
+    });
+    final (body, fault) = await readRequestBody(
+      server,
+      request.read(),
+      declared: request.contentLength,
+    );
     final info = request.context['shelf.io.connection_info'];
     final reply = await server.handle(
       ServerRequest(
@@ -40,6 +49,7 @@ shelf.Handler lanternHandler(LanternServer server, {bool? secure}) {
         query: request.requestedUri.query,
         headers: headers,
         body: body,
+        bodyFault: fault,
         secure: secure ?? request.requestedUri.scheme == 'https',
         remote: info is io.HttpConnectionInfo
             ? info.remoteAddress.address
@@ -48,6 +58,8 @@ shelf.Handler lanternHandler(LanternServer server, {bool? secure}) {
     );
     final out = <String, String>{
       for (final (name, value) in reply.headers.entries) name: value,
+      // Part of the body is still on the wire: answer, then hang up
+      if (fault != null) 'connection': 'close',
     };
     return switch (reply.body) {
       EmptyBody() => shelf.Response(reply.status, headers: out),

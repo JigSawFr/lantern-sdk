@@ -10,6 +10,16 @@ import 'dart:typed_data';
 
 import '../transport.dart' show Headers;
 
+/// Why a request's body was not read: the server answers for it (413, 408).
+enum BodyFault {
+  /// It is longer than the server takes (known from `Content-Length`, or by
+  /// reading one byte past the limit).
+  tooLarge,
+
+  /// It took too long to arrive.
+  timedOut,
+}
+
 /// A request, as whatever listens gives it to the server.
 final class ServerRequest {
   /// `GET`, `POST`…
@@ -28,6 +38,10 @@ final class ServerRequest {
   /// than the limit: the server answers 413 without reading further.
   final Uint8List body;
 
+  /// Set when the listener did not read the body (declared too long, or too
+  /// slow): the server answers 413 or 408 for the routes it owns.
+  final BodyFault? bodyFault;
+
   /// Whether the request came over TLS: the answer then carries
   /// `Strict-Transport-Security`.
   final bool secure;
@@ -45,6 +59,7 @@ final class ServerRequest {
     Uint8List? body,
     this.secure = false,
     this.remote,
+    this.bodyFault,
   }) : headers = headers ?? Headers(),
        body = body ?? Uint8List(0);
 }

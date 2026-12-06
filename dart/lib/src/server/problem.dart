@@ -19,6 +19,7 @@ String? _titleOf(int status) => switch (status) {
   403 => 'Forbidden',
   404 => 'Not found',
   405 => 'Method not allowed',
+  408 => 'Request timeout',
   409 => 'Conflict',
   410 => 'Gone',
   413 => 'Too large',
