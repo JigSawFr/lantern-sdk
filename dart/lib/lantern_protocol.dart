@@ -7,8 +7,32 @@
 ///
 /// The documents are typed classes generated from the specification's JSON
 /// Schemas; each keeps the fields it does not know and writes them back
-/// (SPEC.md § 3.2).
+/// (SPEC.md § 3.2). Around them, the core that does no input and output:
+/// canonical JSON, digests, key fingerprints, the `schema` rule, error
+/// answers, the limits of SPEC.md § 13, rating caps, and (as libraries of
+/// their own, for their short names) `profiles.dart`, `variants.dart`,
+/// `limits.dart` and `vocabulary.dart`.
 library;
 
+export 'src/bytes.dart';
+export 'src/canonical.dart';
+export 'src/digest.dart';
+export 'src/documents.dart';
+export 'src/error.dart';
 export 'src/generated/generated.dart';
 export 'src/json.dart' show JsonObject;
+export 'src/limits.dart'
+    show clip, ijsonProblem, jsonDepth, loadJson, printable, utf8Length;
+export 'src/problem.dart';
+export 'src/ratings.dart';
+export 'src/spki.dart';
+export 'src/uid.dart';
+export 'src/vocabulary.dart'
+    show
+        archNames,
+        assets,
+        codeAlphabet,
+        families,
+        isHomebrewId,
+        isPlatform,
+        kinds;
