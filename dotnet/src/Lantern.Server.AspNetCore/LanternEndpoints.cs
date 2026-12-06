@@ -41,7 +41,7 @@ public static class LanternEndpoints
         var ct = context.RequestAborted;
         try
         {
-            var request = await ReadAsync(context, ct).ConfigureAwait(false);
+            var request = await ReadAsync(server, context, ct).ConfigureAwait(false);
             var reply = await server.HandleAsync(request, ct).ConfigureAwait(false);
             await WriteAsync(context, reply, ct).ConfigureAwait(false);
         }
@@ -51,7 +51,7 @@ public static class LanternEndpoints
         }
     }
 
-    private static async Task<ServerRequest> ReadAsync(HttpContext context, CancellationToken ct)
+    private static async Task<ServerRequest> ReadAsync(LanternServer server, HttpContext context, CancellationToken ct)
     {
         var http = context.Request;
 
@@ -76,7 +76,7 @@ public static class LanternEndpoints
             }
         }
 
-        var limit = LanternServer.RequestBodyLimit;
+        var limit = server.RequestBodyLimit;
         byte[] body = [];
         if (http.ContentLength is null or > 0)
         {

@@ -89,6 +89,12 @@ public sealed partial class LanternServer
     private readonly Func<long> _clock;
     private readonly Sealer _forms;
     private readonly Gate? _gate;
+    private readonly SaveOptions? _saves;
+    private readonly IRequestStore? _requests;
+    private readonly Serial _savesLock = new();
+    private readonly Serial _requestsLock = new();
+    private readonly Serial _cheatsLock = new();
+    private readonly int _bodyMax;
 
     /// <summary>A server over <paramref name="library"/>.</summary>
     /// <exception cref="DocumentException">An option is not what SPEC.md allows: a <c>uid</c> that is not a random UUID, a <c>base</c> that is not a path, a page limit beyond 1000, a platform or an origin that is not one.</exception>
@@ -130,6 +136,26 @@ public sealed partial class LanternServer
         if (options.Auth is { } auth && ValidAuth(auth) is { } bad)
         {
             throw new DocumentException(bad.Name, bad.Detail);
+        }
+
+        if (options.Auth is null && (options.Saves is not null || options.Requests is not null))
+        {
+            throw new DocumentException("auth", "backups and requests belong to accounts: give auth");
+        }
+
+        _bodyMax = BodyLimit;
+        if (options.Saves is { } saves)
+        {
+            if (saves.Limits.Problem is { } problem)
+            {
+                throw new DocumentException(problem.Name, problem.Detail);
+            }
+
+            _bodyMax = Math.Max(saves.Limits.Body, BodyLimit);
+            if (saves.Limits.Chunk > _bodyMax)
+            {
+                throw new DocumentException("saves.limits.chunk", Text.Format($"at most {_bodyMax} bytes: a chunk is a request body"));
+            }
         }
 
         if (options.Secret is { Length: 0 })
@@ -187,6 +213,8 @@ public sealed partial class LanternServer
         _onError = options.OnError;
         _forms = new Sealer(secret);
         _gate = options.Auth is null ? null : new Gate(options.Auth);
+        _saves = options.Saves;
+        _requests = options.Requests;
     }
 
     /// <summary>The server's <c>uid</c>.</summary>
@@ -201,8 +229,8 @@ public sealed partial class LanternServer
     /// <summary>The path of the pairing page (<see cref="ServerAuth.PairPath"/>), or <c>null</c> when the server does not pair: whatever listens hands it requests to this path too.</summary>
     public string? PairPath => _gate?.Auth.PairPath;
 
-    /// <summary>The most a request body may be: a longer one is a 413.</summary>
-    public static int RequestBodyLimit => BodyLimit;
+    /// <summary>The most a request body may be: a longer one is a 413. Save backups sent in one request may make it longer than <see cref="BodyLimit"/>.</summary>
+    public int RequestBodyLimit => _bodyMax;
 
     /// <summary>Whether <paramref name="path"/> is one of the server's: the handshake, or below its base.</summary>
     public bool Owns(string path) => path == WellKnown || CorsRoute(path) || (_gate is not null && _gate.Auth.PairPath == path);
@@ -314,22 +342,10 @@ public sealed partial class LanternServer
             }
         }
 
-        var routes = new List<Route>();
-        if (segments is ["apps"])
-        {
-            routes.Add(new Route("library", ["GET", "HEAD"], (r, c, _, t) => AppsAsync(r, c, t)));
-        }
-
-        if (segments is ["apps", "missing"])
-        {
-            routes.Add(new Route("library", ["POST"], (r, c, _, t) => MissingAsync(r, c, t)));
-        }
-
-        if (segments is ["files", { Length: > 0 }])
-        {
-            routes.Add(new Route("library", ["GET", "HEAD"], (r, c, s, t) => FileAsync(r, c, s[1], t)));
-        }
-
+        // A route of a family the server does not have is not one; so a method of a family it has not (writing cheat
+        // sets) is one the route does not take.
+        var routes = Routes(segments);
+        routes.RemoveAll(r => !Offered(r.Family));
         if (routes.Count == 0)
         {
             throw notFound;
@@ -337,8 +353,8 @@ public sealed partial class LanternServer
 
         var who = await CallerOfAsync(request, ct).ConfigureAwait(false);
         var route = routes.Find(r => r.Methods.Contains(request.Method))
-            ?? throw ServerProblemException.MethodNotAllowed(routes.SelectMany(r => r.Methods));
-        Allow(who, route.Family);
+            ?? throw ServerProblemException.MethodNotAllowed(routes.SelectMany(r => r.Methods).Distinct());
+        Allow(who, ScopeOfFamily(route.Family));
         return await route.Handler(request, who, segments, ct).ConfigureAwait(false);
     }
 
@@ -375,9 +391,33 @@ public sealed partial class LanternServer
         }
     }
 
-    /// <summary>The platforms the server has something for (SPEC.md § 4.2): those of its apps, but <c>web</c> (Annex A.7).</summary>
-    private string[] PlatformsOf(IEnumerable<App> apps) =>
-        _fixed ?? [.. apps.Select(a => a.Platform).Where(p => p != "web").Distinct().Order(StringComparer.Ordinal)];
+    /// <summary>The platforms the server has something for (SPEC.md § 4.2): those of its apps, titles, homebrew and cheat sets, but <c>web</c> (Annex A.7).</summary>
+    private async Task<string[]> PlatformsOfAsync(IEnumerable<App> apps, CancellationToken ct)
+    {
+        if (_fixed is { } fixedPlatforms)
+        {
+            return fixedPlatforms;
+        }
+
+        var found = new HashSet<string>(apps.Select(a => a.Platform), StringComparer.Ordinal);
+        if (_library.Offers("titles"))
+        {
+            found.UnionWith((await _library.TitlesAsync([], ct).ConfigureAwait(false)).Select(t => t.Platform));
+        }
+
+        if (_library.Offers("homebrew"))
+        {
+            found.UnionWith((await _library.HomebrewAsync([], ct).ConfigureAwait(false)).Select(h => h.Platform));
+        }
+
+        if (_library.Offers("cheats"))
+        {
+            found.UnionWith((await _library.CheatsAsync(ct).ConfigureAwait(false)).Select(c => c.Platform));
+        }
+
+        found.Remove("web");
+        return [.. found.Order(StringComparer.Ordinal)];
+    }
 
     /// <summary>An app with its <c>file</c> completed with the base when it holds an id alone.</summary>
     private App Complete(App app) =>
@@ -393,9 +433,12 @@ public sealed partial class LanternServer
         var features = Vocabulary.Families.ToDictionary(f => f, _ => 0L, StringComparer.Ordinal);
 
         // A family is offered to the callers that hold its scope (SPEC.md § 4.2).
-        if (Allows(caller, "library"))
+        foreach (var family in OfferedFamilies)
         {
-            features["library"] = Documents.Schema;
+            if (Offered(family) && Allows(caller, ScopeOfFamily(family)))
+            {
+                features[family] = Documents.Schema;
+            }
         }
 
         // Whoever reaches the server may pair, with a key (SPEC.md § 4.2).
@@ -413,7 +456,7 @@ public sealed partial class LanternServer
             Software = _software is { } s ? new Software { Name = s.Name, Version = s.Version } : null,
             Base = Base,
             Versions = [1],
-            Platforms = PlatformsOf(apps),
+            Platforms = await PlatformsOfAsync(apps, ct).ConfigureAwait(false),
             Motd = _motd?.Text,
             Account = new Account
             {
@@ -425,7 +468,13 @@ public sealed partial class LanternServer
             },
             Auth = _gate is null ? null : new HandshakeAuth { BearerOnly = _gate.Auth.BearerOnly, Skew = _gate.Auth.Skew },
             Features = features,
-            Limits = new HandshakeLimits { PageSize = _limit },
+            Limits = new HandshakeLimits
+            {
+                PageSize = _limit,
+                SaveBody = _saves?.Limits.Body,
+                SaveSize = _saves?.Limits.Size,
+                SavesKeptPerTitle = _saves?.Limits.Kept,
+            },
             Language = _motd?.Language,
         };
         var reply = JsonReply(request, 200, hello.ToJson());
@@ -437,10 +486,11 @@ public sealed partial class LanternServer
         return reply;
     }
 
-    private ServerReply AppsPage(ServerRequest request, Dictionary<string, string> q, IReadOnlyList<App> apps, string scope, SortOrder sort)
+    private async Task<ServerReply> AppsPageAsync(ServerRequest request, Dictionary<string, string> q, IReadOnlyList<App> apps, string scope, SortOrder sort, CancellationToken ct)
     {
         var size = Listings.PageSize(q.GetValueOrDefault("page_size"), _size, _limit);
-        var page = _cursors.Paginate(apps, sort.Key, size, q.GetValueOrDefault("cursor"), scope);
+        var releases = sort.Word == "release" ? await ReleasesAsync(ct).ConfigureAwait(false) : [];
+        var page = _cursors.Paginate(apps, a => sort.Key(a, releases), size, q.GetValueOrDefault("cursor"), scope);
         return JsonReply(request, 200, new AppsPage
         {
             Schema = Documents.Schema,
@@ -453,9 +503,12 @@ public sealed partial class LanternServer
     private async Task<List<App>> VisibleAppsAsync(Caller caller, CancellationToken ct)
     {
         var apps = await AllAppsAsync(ct).ConfigureAwait(false);
-        var cap = caller.RatingCap;
+        if (caller.RatingCap is null)
+        {
+            return apps;
+        }
 
-        // This library describes no titles, so nothing it serves is rated.
-        return cap is null ? apps : [.. apps.Where(_ => !Ratings.HiddenByCap([], cap))];
+        var hider = await HiderAsync(caller, ct).ConfigureAwait(false);
+        return [.. apps.Where(a => !hider.Hides(a.Platform, a.TitleId))];
     }
 }

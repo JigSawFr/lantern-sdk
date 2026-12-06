@@ -64,6 +64,15 @@ public sealed record ServerOptions
     /// </summary>
     public ServerAuth? Auth { get; init; }
 
+    /// <summary>
+    /// Save backups (SPEC.md § 9, and § 9.4 for encrypted ones): where they are kept and the limits. They belong to
+    /// accounts, so <see cref="Auth"/> is needed.
+    /// </summary>
+    public SaveOptions? Saves { get; init; }
+
+    /// <summary>Where the requests for games (SPEC.md § 11) are kept. They belong to accounts, so <see cref="Auth"/> is needed.</summary>
+    public IRequestStore? Requests { get; init; }
+
     /// <summary>Told of what fails in the server (a library's error), before it answers 500.</summary>
     public ErrorHook? OnError { get; init; }
 

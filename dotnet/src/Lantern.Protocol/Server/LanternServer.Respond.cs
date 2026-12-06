@@ -197,7 +197,7 @@ public sealed partial class LanternServer
     /// SPEC.md § 13 or without an integer <c>schema</c>, 422 <c>unsupported_schema</c> for a schema this server cannot
     /// read.
     /// </summary>
-    private static JsonElement DocumentOf(ServerRequest request)
+    private static JsonElement DocumentOf(ServerRequest request, int limit = DocumentLimit)
     {
         var parts = (request.Headers["Content-Type"] ?? string.Empty).Split(';');
         var essence = parts[0].Trim().ToLowerInvariant();
@@ -222,15 +222,15 @@ public sealed partial class LanternServer
             throw ServerProblemException.BadRequest("The body is application/json.");
         }
 
-        if (request.Body.Length > DocumentLimit)
+        if (request.Body.Length > limit)
         {
-            throw new ServerProblemException(413, "too_large", Text.Format($"At most {DocumentLimit} bytes here."));
+            throw new ServerProblemException(413, "too_large", Text.Format($"At most {limit} bytes here."));
         }
 
         JsonElement value2;
         try
         {
-            value2 = LanternJson.Load(request.Body.Span, new LoadOptions { Limit = DocumentLimit, Where = "the body" });
+            value2 = LanternJson.Load(request.Body.Span, new LoadOptions { Limit = limit, Where = "the body" });
         }
         catch (DocumentException error)
         {

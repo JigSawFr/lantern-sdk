@@ -119,7 +119,7 @@ public sealed partial class LanternServer
 
         if (signed)
         {
-            CheckDigest(request, BodyLimit);
+            CheckDigest(request, _bodyMax);
         }
 
         return new Caller(
