@@ -14,11 +14,10 @@
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from pathlib import Path
 
 from lantern._base import SCHEMA, JSONObject, LanternError
+from lantern._files import replace_file
 from lantern.documents import M, Model, read
 from lantern.limits import load_json
 
@@ -63,16 +62,7 @@ def save_document(path: str | Path, document: JSONObject, *, known: int = SCHEMA
             raise NewerOnDisk(f"{target}: schema {schema}, newer than {known}: left as it is")
         document = {**{k: v for k, v in current.items() if k not in document}, **document}
     document.setdefault("schema", known)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(document, f, ensure_ascii=False, indent=1)
-            f.write("\n")
-        Path(tmp).replace(target)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    replace_file(target, (json.dumps(document, ensure_ascii=False, indent=1) + "\n").encode())
 
 
 def load_model(model: type[M], path: str | Path, *, known: int = SCHEMA) -> M | None:

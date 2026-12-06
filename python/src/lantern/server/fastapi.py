@@ -13,7 +13,7 @@ disk): they run in Starlette's thread pool, and files are streamed from it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 
 from fastapi import FastAPI
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
@@ -23,6 +23,7 @@ from starlette.responses import Response, StreamingResponse
 from lantern.http import Headers
 from lantern.server.app import LanternApp
 from lantern.server.http import BODY_LIMIT, ProblemError, ServerRequest, ServerResponse, problem_response
+from lantern.server.proxies import TrustedProxies
 
 METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 _WITH_BODY = ("POST", "PUT", "PATCH")
@@ -30,9 +31,11 @@ _WITH_BODY = ("POST", "PUT", "PATCH")
 DRAIN = 4 << 20
 
 
-async def to_request(req: Request, body_limit: int = BODY_LIMIT) -> ServerRequest | ServerResponse:
+async def to_request(
+    req: Request, body_limit: int = BODY_LIMIT, proxies: TrustedProxies | None = None
+) -> ServerRequest | ServerResponse:
     """The toolkit's request from Starlette's, its body read up to `body_limit`
-    (a response, 413, when it is larger)."""
+    (a response, 413, when it is larger). `proxies`: see `include`."""
     query = {k: req.query_params.getlist(k)[-1] for k in req.query_params}
     raw_path = req.scope.get("raw_path") or req.url.path.encode()
     raw_query = req.scope.get("query_string") or b""
@@ -44,7 +47,7 @@ async def to_request(req: Request, body_limit: int = BODY_LIMIT) -> ServerReques
         Headers(req.headers.items()),
         scheme=req.url.scheme,
         target=target,
-        remote=req.client.host if req.client else "",
+        remote=_remote(req, proxies),
     )
     if req.method in _WITH_BODY:
         too_large = problem_response(out, ProblemError(413, "too_large", f"At most {body_limit} bytes here."))
@@ -63,6 +66,11 @@ async def to_request(req: Request, body_limit: int = BODY_LIMIT) -> ServerReques
             return too_large  # read to its end, so that the client gets the answer rather than a reset
         out.body = bytes(data)
     return out
+
+
+def _remote(req: Request, proxies: TrustedProxies | None) -> str:
+    remote = req.client.host if req.client else ""
+    return proxies.client(remote, req.headers.get("x-forwarded-for")) if proxies else remote
 
 
 def to_response(resp: ServerResponse) -> Response:
@@ -89,14 +97,19 @@ async def _stream(resp: ServerResponse) -> AsyncIterator[bytes]:
         resp.close()
 
 
-def include(app: FastAPI, lantern: LanternApp, *, body_limit: int | None = None) -> None:
+def include(
+    app: FastAPI, lantern: LanternApp, *, body_limit: int | None = None, trusted_proxies: Iterable[str] = ()
+) -> None:
     """Serve `lantern`'s routes from `app` (left out of its OpenAPI schema). `body_limit`: the largest body
     read, by default the app's own (`lantern.body_limit`: a request document, a cheat set, a save sent in one
-    request or a chunk)."""
+    request or a chunk). `trusted_proxies`: the networks of the reverse proxies in front of the server
+    (`["10.0.0.0/8"]`); the limiters then key a client by its `X-Forwarded-For` address, as far as these
+    proxies vouch for it (`lantern.server.proxies`). By default, none: the socket's address is the client's."""
     limit = lantern.body_limit if body_limit is None else body_limit
+    proxies = TrustedProxies(trusted_proxies)
 
     async def endpoint(request: Request) -> Response:
-        converted = await to_request(request, limit)
+        converted = await to_request(request, limit, proxies)
         if isinstance(converted, ServerResponse):
             return to_response(converted)
         return to_response(await run_in_threadpool(lantern.handle, converted))

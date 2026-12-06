@@ -20,6 +20,8 @@ import secrets
 import threading
 from pathlib import Path
 
+from lantern._files import replace_file
+
 __all__ = ["SCHEMA", "SecretsFile", "SecretsSchemaError"]
 
 #: The schema this version writes.
@@ -73,11 +75,4 @@ class SecretsFile:
             return value
 
     def _write(self, doc: dict[str, object]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as out:
-            json.dump(doc, out)
-            out.flush()
-            os.fsync(out.fileno())
-        tmp.replace(self.path)
+        replace_file(self.path, json.dumps(doc).encode())

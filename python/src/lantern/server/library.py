@@ -10,6 +10,7 @@ SPEC.md § 8 (paths, roots, manifests, signatures, ports, requirements).
 
 from __future__ import annotations
 
+import hashlib
 import io
 import secrets
 import threading
@@ -37,7 +38,6 @@ from lantern._generated.models import (
     Section,
     Title,
 )
-from lantern.digest import sha256_hex
 from lantern.grants import MIRRORS_LIMIT, mirror_ok
 from lantern.limits import CHEAT_SET
 from lantern.profiles import profile, served
@@ -225,13 +225,19 @@ def now() -> str:
 
 
 def zip_manifest(data: bytes) -> list[ManifestEntry]:
-    """An archive's manifest (SPEC.md § 8.2): each of its files at "/" + its name."""
+    """An archive's manifest (SPEC.md § 8.2): each of its files at "/" + its name. Each file is hashed as it is
+    decompressed, a block at a time: the largest file is never held whole."""
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        return [
-            ManifestEntry(path="/" + i.filename, size=i.file_size, sha256=sha256_hex(z.read(i)))
-            for i in z.infolist()
-            if not i.is_dir()
-        ]
+        out = []
+        for i in z.infolist():
+            if i.is_dir():
+                continue
+            digest = hashlib.sha256()
+            with z.open(i) as member:
+                while block := member.read(1 << 20):
+                    digest.update(block)
+            out.append(ManifestEntry(path="/" + i.filename, size=i.file_size, sha256=digest.hexdigest()))
+        return out
 
 
 def check_homebrew(entry: Homebrew) -> list[str]:

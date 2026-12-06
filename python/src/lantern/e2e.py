@@ -428,11 +428,15 @@ def decrypt(key: SaveKey, data: bytes) -> bytes:
 
 def decrypt_file(key: SaveKey, backup: str | Path, dest: str | Path) -> Path:
     """Decrypts the file `backup` into `dest`, through `dest` + ".part", renamed only once every chunk
-    opened: a backup refused leaves nothing (L-9.4-1)."""
+    opened: a backup refused leaves nothing (L-9.4-1). The archive is the user's plaintext: its file is
+    created readable by its owner alone, and a part file already there (a link, say) is replaced, never
+    followed."""
     target = Path(dest)
     part = target.with_name(target.name + ".part")
+    part.unlink(missing_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
-        with Path(backup).open("rb") as src, part.open("wb") as out:
+        with Path(backup).open("rb") as src, os.fdopen(os.open(part, flags, 0o600), "wb") as out:
             decrypt_stream(key, src, out.write)
             out.flush()
             os.fsync(out.fileno())

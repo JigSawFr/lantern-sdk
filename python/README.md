@@ -458,6 +458,11 @@ init_app(app, LanternApp(library, uid=SERVER_UID, name="Living room shelf", auth
 
 FastAPI is the same with `lantern.server.fastapi.include(app, lantern_app)`.
 
+Behind a reverse proxy, name it: `init_app(app, lantern_app, trusted_proxies=["10.0.0.0/8"])` (and `include(…,
+trusted_proxies=[…])`). The limiters of pairing and of event streams then key a client by its `X-Forwarded-For`
+address, as far as these proxies vouch for it; by default none is trusted and the socket's address is the key,
+so without this every client shares the proxy's allowance, and a client's own header never picks its key.
+
 ### Tokens issued by the toolkit
 
 Rather than an `authenticate` hook over tokens of its own, a server can let
@@ -619,7 +624,7 @@ app = LanternApp(
     name="Living room shelf",
     accounts=accounts,
     saves=FileSaveStore("/var/lib/shelf/saves"),  # or MemorySaveStore(), or a SaveStore of the server's own
-    save_limits=SaveLimits(body=8 << 20, size=1 << 30, kept=10, chunk=1 << 20),
+    save_limits=SaveLimits(body=8 << 20, size=1 << 30, kept=10, chunk=1 << 20, uploads=8),
     requests=MemoryRequests(),  # or a RequestStore of the server's own
 )
 app.answer_request(request_id, "done")  # or "declined": the account's devices get the event
@@ -629,7 +634,7 @@ app.answer_request(request_id, "done")  # or "declined": the account's devices g
   the listing, newest first per title; a save in one request, with its
   `Content-Digest` checked (`400` without, `422 digest_mismatch`), its
   `kind`, `slot`, game version, `profile` and `note` from the headers;
-  resumable uploads (`POST …/uploads`, `PATCH` with `Upload-Offset`, `409`
+  resumable uploads (`POST …/uploads`, at most `SaveLimits.uploads` open per account, `429 slow_down` past them; `PATCH` with `Upload-Offset`, `409`
   with the server's offset, `HEAD`, `DELETE`, the whole archive's SHA-256
   checked at the end, gone after `upload_hours`); downloads with ranges;
   deletion; the oldest dropped beyond `saves_kept_per_title`; the

@@ -33,26 +33,47 @@ def slow_down(wait: float, detail: str) -> ProblemError:
 
 
 class Limiter:
-    """At most `count` events per `window` seconds per key (an address)."""
+    """At most `count` events per `window` seconds per key (an address). The table is bounded: `keys` keys
+    at most, the expired ones swept at most once per `window / 2`, and past `keys` the least recently seen
+    forgotten (a flood of addresses can only make the limiter forget others, never grow it)."""
 
-    def __init__(self, count: int, window: float, clock: Callable[[], float] = time.monotonic) -> None:
-        self.count, self.window, self.clock = count, window, clock
+    def __init__(
+        self, count: int, window: float, clock: Callable[[], float] = time.monotonic, keys: int = 10_000
+    ) -> None:
+        self.count, self.window, self.clock, self.keys = count, window, clock, max(1, keys)
         self._hits: dict[str, list[float]] = {}
+        self._swept = clock()
         self._lock = threading.Lock()
+
+    def __len__(self) -> int:
+        return len(self._hits)
+
+    def _sweep(self, now: float) -> None:
+        """Drops the keys with no recent hit (once per half window) and, past `keys`, the least recently seen.
+        Called under the lock."""
+        if now - self._swept >= self.window / 2:
+            self._swept = now
+            self._hits = {k: v for k, v in self._hits.items() if v and v[-1] > now - self.window}
+        while len(self._hits) > self.keys:
+            del self._hits[next(iter(self._hits))]  # insertion order: the key seen least recently
 
     def wait(self, key: str) -> float:
         """Seconds to wait before the next event of `key`; 0 when it may happen now."""
         now = self.clock()
         with self._lock:
-            hits = [t for t in self._hits.get(key, []) if t > now - self.window]
-            self._hits[key] = hits
-            if len(self._hits) > 10000:
-                self._hits = {k: v for k, v in self._hits.items() if v and v[-1] > now - self.window}
+            hits = [t for t in self._hits.pop(key, []) if t > now - self.window]
+            if hits:
+                self._hits[key] = hits  # seen now: last in the order
+            self._sweep(now)
             return 0.0 if len(hits) < self.count else hits[0] + self.window - now
 
     def record(self, key: str) -> None:
         with self._lock:
-            self._hits.setdefault(key, []).append(self.clock())
+            now = self.clock()
+            hits = self._hits.pop(key, [])
+            hits.append(now)
+            self._hits[key] = hits  # last in the order
+            self._sweep(now)
 
     def hit(self, key: str) -> float:
         """wait(), and the event recorded when it may happen."""
