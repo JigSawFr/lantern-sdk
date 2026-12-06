@@ -741,7 +741,13 @@ impl Server {
     fn stream_key(request: &Request) -> String {
         match request.headers.get("Authorization") {
             Some(header) if !header.trim().is_empty() => {
-                format!("t:{}", token_hash(header))
+                // The token alone: `Bearer T`, `bearer T` and `Bearer  T` are one caller (the
+                // authentication reads them alike), so they share their slots.
+                let header = header.trim();
+                let token = header
+                    .split_once(char::is_whitespace)
+                    .map_or(header, |(_, t)| t.trim());
+                format!("t:{}", token_hash(token))
             }
             _ => format!(
                 "a:{}",

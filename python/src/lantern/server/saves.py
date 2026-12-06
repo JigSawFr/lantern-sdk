@@ -35,10 +35,10 @@ from lantern.server.http import ProblemError
 #: A save's kinds (SPEC.md § 9.1).
 SAVE_KINDS = ("account", "device", "bcat", "cache", "other")
 #: A save's slot (SPEC.md § 9.1).
-SLOT = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+SLOT = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")
 #: The ids this toolkit gives: a backup's and an upload's (safe as file names).
-SAVE_ID = re.compile(r"^s_[A-Za-z0-9_-]{1,64}$")
-UPLOAD_ID = re.compile(r"^u_[A-Za-z0-9_-]{1,64}$")
+SAVE_ID = re.compile(r"^s_[A-Za-z0-9_-]{1,64}\Z")
+UPLOAD_ID = re.compile(r"^u_[A-Za-z0-9_-]{1,64}\Z")
 #: The bytes of a zip's first record: a file's, or the end of an empty archive (SPEC.md § 9.1, Annex A).
 ZIP_STARTS = (b"PK\x03\x04", b"PK\x05\x06")
 

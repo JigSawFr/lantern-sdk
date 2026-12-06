@@ -28,6 +28,7 @@ from typing import Generic, TypeVar
 
 from lantern._base import JSONValue
 from lantern.server.http import ProblemError, bad_request, gone
+from lantern.vocabulary import decimal_text
 
 T = TypeVar("T")
 SortKey = tuple[str | int, ...]
@@ -171,7 +172,7 @@ def page_size(value: str | None, default: int, limit: int) -> int:
     """A listing's page_size (SPEC.md § 6.2): a positive integer, lowered to `limit`; 400 otherwise."""
     if value is None or value == "":
         return min(default, limit)
-    if not value.isdigit() or int(value) < 1:
+    if not decimal_text(value) or int(value) < 1:
         raise bad_request("page_size is a positive integer.")
     return min(int(value), limit)
 

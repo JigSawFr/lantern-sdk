@@ -450,6 +450,8 @@ LANTERN_API void lantern_deprecation_log_free(lantern_deprecation_log* log)
 LANTERN_API lantern_status lantern_download_sink_create(const lantern_download_callbacks* callbacks,
     const lantern_allocator* allocator, lantern_download_sink** out, lantern_error* error)
 {
+    if (out == nullptr)
+        return usage(error, "out is NULL");
     CallbackDownloadSink* made  = nullptr;
     const lantern_status status = make_callbacks(
         callbacks, allocator,
@@ -498,6 +500,8 @@ LANTERN_API lantern_status lantern_download_sink_restart(lantern_download_sink* 
 LANTERN_API lantern_status lantern_upload_source_create(const lantern_upload_callbacks* callbacks,
     const lantern_allocator* allocator, lantern_upload_source** out, lantern_error* error)
 {
+    if (out == nullptr)
+        return usage(error, "out is NULL");
     CallbackUploadSource* made  = nullptr;
     const lantern_status status = make_callbacks(
         callbacks, allocator, [](const lantern_upload_callbacks& c) { return c.read != nullptr; }, &made,
@@ -552,6 +556,8 @@ LANTERN_API void lantern_udp_socket_free(lantern_udp_socket* socket)
 LANTERN_API lantern_status lantern_transport_create(const lantern_transport_callbacks* callbacks,
     const lantern_allocator* allocator, lantern_transport** out, lantern_error* error)
 {
+    if (out == nullptr)
+        return usage(error, "out is NULL");
     CallbackTransport* made     = nullptr;
     const lantern_status status = make_callbacks(
         callbacks, allocator, [](const lantern_transport_callbacks& c) { return c.send != nullptr; }, &made,

@@ -68,6 +68,8 @@ _PATH = re.compile(r"/v1/blobs/sha256/([0-9a-f]{64})")
 class _Handler(BaseHTTPRequestHandler):
     server: Peer
     protocol_version = "HTTP/1.1"
+    #: A client that sends nothing, or reads nothing, frees its thread after this many seconds.
+    timeout = 30
 
     def version_string(self) -> str:
         return "LanternPythonPeer/1.0"
@@ -94,19 +96,21 @@ class _Handler(BaseHTTPRequestHandler):
         )
 
     def _send(self, response: ServerResponse) -> None:
-        self.send_response(response.status)
-        for k, v in response.headers.items():
-            self.send_header(k, v)
-        self.end_headers()
         body = response.iter_body()
         try:
+            self.send_response(response.status)
+            for k, v in response.headers.items():
+                self.send_header(k, v)
+            self.end_headers()
             if self.command != "HEAD":
                 for chunk in body:
                     self.wfile.write(chunk)
         except OSError:
             self.close_connection = True
         finally:
-            body.close()  # the download's slot is free again
+            body.close()
+            if isinstance(response, _Releasing):
+                response.release()  # a body never started has no `finally` to run: the slot is free again
 
     def _serve(self) -> None:
         request = self._request()
@@ -305,12 +309,19 @@ class _Releasing(ServerResponse):
     def __init__(self, response: ServerResponse, release: Callable[[], None]) -> None:
         super().__init__(response.status, response.headers, response.body)
         self._release = release
+        self._freed = False
+
+    def release(self) -> None:
+        """Frees the slot, once."""
+        if not self._freed:
+            self._freed = True
+            self._release()
 
     def iter_body(self) -> Generator[bytes]:
         try:
             yield from super().iter_body()
         finally:
-            self._release()
+            self.release()
 
 
 def held_files(folder: str | Path, wanted: Iterable[tuple[str, int]]) -> dict[str, FileRef]:
