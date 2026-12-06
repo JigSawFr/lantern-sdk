@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
+#include <ranges>
+#include <vector>
 
 #include <lantern/encoding.hpp>
 
@@ -135,17 +138,49 @@ Result<void> MemorySyncStore::write(std::string_view user, std::string_view coll
     if (!held)
         return std::unexpected(held.error());
     Account* const mine = *held;
-    const auto at       = mine->collections.try_emplace(String(collection, allocator_)).first;
-    Collection& kept    = at->second;
+    const String name(collection, allocator_);
+    const bool fresh               = !mine->collections.contains(name);
+    Collection& kept               = mine->collections.try_emplace(name).first->second;
+    const std::uint64_t rev_before = kept.rev;
+    // What each key held, to put back if the store cannot keep the write: memory never runs ahead of storage
+    struct Undo
+    {
+        String key;
+        std::optional<Kept> before;
+    };
+    std::vector<Undo> undo;
+    undo.reserve(items.size());
     for (const SyncItem& item : items)
     {
-        const auto slot   = kept.items.try_emplace(String(item.key, allocator_)).first;
+        const String key(item.key, allocator_);
+        const auto found = kept.items.find(key);
+        Undo entry { key, std::nullopt };
+        if (found != kept.items.end())
+            entry.before.emplace(found->second, allocator_);
+        undo.push_back(std::move(entry));
+        const auto slot   = kept.items.try_emplace(key).first;
         slot->second.item = SyncItem(item, allocator_);
         slot->second.at   = now;
     }
     kept.rev = std::max(kept.rev, rev);
     if (auto saved = changed(user, mine); !saved)
+    {
+        if (fresh)
+        {
+            mine->collections.erase(name);
+        }
+        else
+        {
+            for (Undo& entry : std::views::reverse(undo))
+            {
+                kept.items.erase(entry.key);
+                if (entry.before)
+                    kept.items.try_emplace(entry.key, std::move(*entry.before));
+            }
+            kept.rev = rev_before;
+        }
         return std::unexpected(saved.error());
+    }
     return {};
 }
 
@@ -157,25 +192,36 @@ Result<String> MemorySyncStore::erase(
     if (!held)
         return std::unexpected(held.error());
     Account* const mine = *held;
-    if (collection.empty())
-        mine->collections.clear();
-    else
-        mine->collections.erase(String(collection, allocator_));
-    auto generation = fresh_generation();
+    auto generation     = fresh_generation();
     if (!generation)
         return std::unexpected(generation.error());
-    mine->generation = *generation;
+    // What goes is kept aside, to put back if the store cannot keep the change
+    decltype(mine->collections) gone(allocator_);
+    if (collection.empty())
+        gone.swap(mine->collections);
+    else
+        gone.insert(mine->collections.extract(String(collection, allocator_)));
+    String generation_before = std::move(mine->generation);
+    mine->generation         = *generation;
     if (auto saved = changed(user, mine); !saved)
+    {
+        mine->generation = std::move(generation_before);
+        mine->collections.merge(gone);
         return std::unexpected(saved.error());
+    }
     return String(*generation, allocator);
 }
 
 Result<void> MemorySyncStore::forget(std::string_view user)
 {
     const std::scoped_lock lock(mutex_);
-    accounts_.erase(String(user, allocator_));
+    auto held = accounts_.extract(String(user, allocator_));
     if (auto saved = changed(user, nullptr); !saved)
+    {
+        if (!held.empty())
+            accounts_.insert(std::move(held));
         return std::unexpected(saved.error());
+    }
     return {};
 }
 

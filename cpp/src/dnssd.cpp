@@ -574,6 +574,28 @@ std::optional<String> versions_json(std::string_view text, const Allocator& allo
     return out;
 }
 
+// A path an instance announces: no control character, no `%` (it could hide a dot segment) and no `..`
+// segment, since the base is joined to other paths
+bool plain_path(std::string_view path) noexcept
+{
+    for (const char c : path)
+    {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x20 || byte == 0x7F || c == '%')
+            return false;
+    }
+    for (std::size_t at = 0; at <= path.size();)
+    {
+        std::size_t end = path.find('/', at);
+        if (end == std::string_view::npos)
+            end = path.size();
+        if (path.substr(at, end - at) == "..")
+            return false;
+        at = end + 1;
+    }
+    return true;
+}
+
 bool is_uuid(std::string_view text) noexcept
 {
     const auto hex = [](std::string_view part)
@@ -678,7 +700,7 @@ Result<void> browse(std::span<const Channel> channels, const DnssdOptions& optio
             continue;
         const auto path     = txt_value(instance.txt, "path");
         const auto versions = txt_value(instance.txt, "v");
-        if (!path || !versions)
+        if (!path || !versions || !plain_path(*path))
             continue;
         if (options.peers)
         {

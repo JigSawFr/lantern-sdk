@@ -11,6 +11,8 @@
 #include <span>
 #include <string_view>
 
+#include <lantern/hkdf.hpp>
+
 using namespace lantern_c;
 
 namespace
@@ -390,7 +392,7 @@ LANTERN_API lantern_status lantern_credentials_sink_set(
 {
     if (sink == nullptr || credentials == nullptr)
         return LANTERN_ERROR_USAGE;
-    const lantern_credentials copy = copy_struct(credentials);
+    lantern_credentials copy = copy_struct(credentials);
     lantern::Credentials kept(sink->allocator);
     kept.token = to_string(copy.token, sink->allocator);
     if (copy.has_key)
@@ -398,6 +400,9 @@ LANTERN_API lantern_status lantern_credentials_sink_set(
         lantern::KeySeed seed {};
         std::memcpy(seed.data(), copy.key_seed, seed.size());
         kept.key = seed;
+        // The seed was copied twice on the way: neither copy stays on the stack
+        lantern::secure_wipe(std::span<std::uint8_t>(seed.data(), seed.size()));
+        lantern::secure_wipe(std::span<std::uint8_t>(copy.key_seed, sizeof copy.key_seed));
     }
     if (copy.has_spki)
         kept.spki = digest_of(copy.spki);

@@ -243,6 +243,9 @@ Result<DurableSecret> durable_secret(
         if (secret != nullptr && secret->is_string() && detail::hex_decode(secret->text(), out.secret))
         {
             out.kept = true;
+            // The file's text held the secret in hex, and the parsed document views it: neither stays
+            secure_wipe(
+                std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>((*held)->data()), (*held)->size()));
             return out;
         }
         return fail(Category::storage, "the secret's file holds no secret");
@@ -299,12 +302,19 @@ Result<std::optional<EventLogContents>> DurableEventLog::load(const Allocator& a
 {
     const std::scoped_lock lock(mutex_);
     state_    = DurableState::nothing;
+    size_     = 0;
+    floor_    = 0;
     auto held = blobs_->read(name_, detail::blob_limit, allocator_);
+    // A journal beyond what a reader takes can never be loaded: it is dropped, and the server starts a
+    // new epoch over it (its clients resynchronise) instead of failing every start for good
+    if (!held && held.error().category() == Category::limit)
+        return std::optional<EventLogContents> {};
     if (!held)
         return std::unexpected(held.error());
     if (!*held)
         return std::optional<EventLogContents> {};
     const std::string_view text = **held;
+    size_                       = text.size();
     const std::size_t newline   = text.find('\n');
     // A header with no newline after it is a first write that a crash cut: nothing was kept
     if (newline == std::string_view::npos)
@@ -333,6 +343,7 @@ Result<std::optional<EventLogContents>> DurableEventLog::load(const Allocator& a
     EventLogContents out(allocator);
     out.epoch.assign(epoch->text());
     out.floor = *floor_number;
+    floor_    = out.floor;
     epoch_.assign(epoch->text());
     extras_.clear();
     {
@@ -419,7 +430,11 @@ Result<void> DurableEventLog::write_whole(
         text.append(line);
         text.push_back('\n');
     }
-    return blobs_->write(name_, text);
+    if (auto saved = blobs_->write(name_, text); !saved)
+        return saved;
+    size_  = text.size();
+    floor_ = floor;
+    return {};
 }
 
 Result<void> DurableEventLog::reset(
@@ -446,7 +461,18 @@ Result<void> DurableEventLog::append(std::string_view line)
         return fail(Category::storage, "the event log was written by a later version");
     String text(line, allocator_);
     text.push_back('\n');
-    return blobs_->append(name_, text);
+    // A journal that would pass what `load` takes is compacted first, so that it never becomes unreadable
+    if (size_ + text.size() > detail::blob_limit)
+    {
+        if (auto saved = compact(floor_); !saved)
+            return saved;
+        if (size_ + text.size() > detail::blob_limit)
+            return fail(Category::limit, "the event log is full");
+    }
+    if (auto saved = blobs_->append(name_, text); !saved)
+        return saved;
+    size_ += text.size();
+    return {};
 }
 
 Result<void> DurableEventLog::trim(std::uint64_t floor)
@@ -454,6 +480,7 @@ Result<void> DurableEventLog::trim(std::uint64_t floor)
     const std::scoped_lock lock(mutex_);
     if (state_ == DurableState::newer)
         return {};
+    floor_ = std::max(floor_, floor);
     if (++trimmed_ < slack_)
         return {};
     return compact(floor);

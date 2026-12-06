@@ -609,11 +609,14 @@ Result<void> open_event_log(ServerState& state, RandomSource& random)
             }
             // More kept than this run keeps: the oldest go
             bool dropped = false;
-            while (hub.events.size() > hub.keep)
+            if (hub.events.size() > hub.keep)
             {
-                hub.floor = hub.events.front().seq;
-                hub.events.pop_front();
-                good.erase(good.begin());
+                // One pass over the excess: erasing from the front one by one is quadratic at a start
+                const std::size_t excess = hub.events.size() - hub.keep;
+                hub.floor                = hub.events[excess - 1].seq;
+                hub.events.erase(
+                    hub.events.begin(), hub.events.begin() + static_cast<std::ptrdiff_t>(excess));
+                good.erase(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(excess));
                 dropped = true;
             }
             if (good.size() != (*kept)->lines.size() || dropped)

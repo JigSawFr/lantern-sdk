@@ -181,6 +181,8 @@ class DurableEventLog final : public EventLog
     std::mutex mutex_;
     DurableState state_  = DurableState::nothing;
     std::size_t trimmed_ = 0;
+    std::size_t size_    = 0; // the blob's bytes, as far as this object knows
+    std::uint64_t floor_ = 0; // the highest floor trimmed to
     String epoch_;
     String extras_; // the header's keys this version does not know, as members of an object
 };
