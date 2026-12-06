@@ -8,6 +8,7 @@ import pytest
 
 from lantern import peer
 from lantern.chunks import _HEX
+from lantern.http import Headers
 from lantern.profiles import title_id_ok
 from lantern.server.accounts import ACCOUNT_NAME
 from lantern.server.app_common import CHEAT_LINE, CHEAT_SOURCE, KEY_ID, ORIGIN
@@ -71,7 +72,7 @@ def test_decimal_text_takes_a_short_ascii_number(text: str) -> None:
 
 def test_a_download_cut_before_its_body_starts_frees_its_slot() -> None:
     freed: list[int] = []
-    sent = peer._Releasing(ServerResponse(200, {}, b"x"), lambda: freed.append(1))
+    sent = peer._Releasing(ServerResponse(200, Headers(), b"x"), lambda: freed.append(1))
     sent.release()
     sent.release()
     assert freed == [1]
