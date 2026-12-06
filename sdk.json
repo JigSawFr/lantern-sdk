@@ -748,7 +748,7 @@
         "cpp": "cpp/include/lantern/accounts.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/_generated/models.py",
-        "typescript": "typescript/src/client/client_base.ts",
+        "typescript": "typescript/src/client/client.ts",
         "dart": "dart/lib/src/client.dart",
         "dotnet": "dotnet/src/Lantern.Protocol/Client.cs"
       }
@@ -768,7 +768,7 @@
         "cpp": "cpp/include/lantern/client.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/__init__.py",
-        "typescript": "typescript/src/client/client_library.ts",
+        "typescript": "typescript/src/client/client.ts",
         "dart": "dart/lib/src/client.dart",
         "dotnet": "dotnet/src/Lantern.Protocol/ClientLibrary.cs"
       }
@@ -868,7 +868,7 @@
         "cpp": "cpp/include/lantern/client.hpp",
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/client/aio.py",
-        "typescript": "typescript/src/client/client_saves.ts",
+        "typescript": "typescript/src/client/client_base.ts",
         "dart": "dart/lib/src/client_encrypted.dart",
         "dotnet": "dotnet/src/Lantern.Protocol/ClientSaves.cs"
       }
