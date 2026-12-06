@@ -394,30 +394,33 @@ export class FileSaveStore implements SaveStore {
       const u = Object.hasOwn(this.#pending, id) ? uploadOf(id, this.#pending[id], 0) : undefined;
       const part = this.#part(id);
       delete this.#pending[id];
-      let failure: unknown;
+      let stored = false;
+      const failures: unknown[] = [];
       try {
-        if (u === undefined) return false;
-        const h = createHash("sha256");
-        for await (const c of createReadStream(part)) h.update(c as Buffer);
-        if (h.digest("hex") !== u.sha256) return false;
-        await mkdir(join(this.folder, "archives"), { recursive: true });
-        const archive = this.#archive(save.save_id);
-        await rename(part, archive);
-        await syncFolder(dirname(archive));
-        this.#records.push({ user: u.user, ...save });
-        return true;
-      } catch (error) {
-        failure = error;
-        throw error;
-      } finally {
-        // a failure here must not hide the one that brought us here
-        try {
-          await rm(part, { force: true });
-          await this.#write();
-        } catch (error) {
-          if (failure === undefined) throw error;
+        if (u !== undefined) {
+          const h = createHash("sha256");
+          for await (const c of createReadStream(part)) h.update(c as Buffer);
+          if (h.digest("hex") === u.sha256) {
+            await mkdir(join(this.folder, "archives"), { recursive: true });
+            const archive = this.#archive(save.save_id);
+            await rename(part, archive);
+            await syncFolder(dirname(archive));
+            this.#records.push({ user: u.user, ...save });
+            stored = true;
+          }
         }
+      } catch (error) {
+        failures.push(error);
       }
+      try {
+        await rm(part, { force: true });
+        await this.#write();
+      } catch (error) {
+        failures.push(error);
+      }
+      // the first failure is the cause: a cleanup that fails after it must not hide it
+      if (failures.length > 0) throw failures[0];
+      return stored;
     });
   }
 
