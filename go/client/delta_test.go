@@ -204,12 +204,13 @@ func TestDownloadWithSeedsViaReadsRangesFromMirrorsAndPeers(t *testing.T) {
 	hello["peers"] = map[string]any{"key": base64.StdEncoding.EncodeToString(pub), "grant_lifetime": 600}
 	hello["uid"] = uid
 	index := s.handler
+	// One expiry for every grant: asked for twice a second apart, a grant must still be the same string
+	exp := time.Now().Unix() + 600
 	s.handler = func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/.well-known/lantern":
 			writeJSON(w, 200, hello)
 		case strings.HasPrefix(r.URL.Path, "/api/lantern/v1/grants/sha256/"):
-			exp := time.Now().Unix() + 600
 			grant, _ := lantern.SignGrant(priv, uid, app.SHA256, app.Size, exp)
 			writeJSON(w, 200, map[string]any{"schema": 1, "sha256": app.SHA256, "size": app.Size, "grant": grant, "expires": time.Unix(exp, 0).UTC().Format(time.RFC3339)})
 		default:

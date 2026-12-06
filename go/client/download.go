@@ -9,13 +9,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-
-	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 	"strconv"
 	"strings"
 	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 )
 
 // stream sends a call and gives the answer's body to read as it arrives, for a file too big to

@@ -14,8 +14,6 @@ import (
 	"net/url"
 	"os"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
-
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -24,6 +22,7 @@ import (
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
 	"github.com/JigSawFr/lantern-sdk/go/internal/fold"
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 	"github.com/JigSawFr/lantern-sdk/go/schema"
 )
 

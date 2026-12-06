@@ -13,8 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-
-	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -24,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 )
 
 // maxPages bounds a listing's pages, so that a library whose `next` never ends does not read forever.

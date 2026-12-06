@@ -9,11 +9,10 @@ import (
 	"io"
 	"net/http"
 	"os"
-
-	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 	"strconv"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
 )
 
 // DeltaReport says what a differential download saved (SPEC.md § 22.3).
