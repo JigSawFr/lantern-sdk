@@ -13,6 +13,7 @@ package model
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
@@ -145,11 +146,13 @@ func Decode(data []byte, v any) error {
 }
 
 func reason(err error) string {
-	if e, ok := err.(*Error); ok {
+	var e *Error
+	if errors.As(err, &e) {
 		return e.Where + ": " + e.Reason
 	}
-	if e, ok := err.(*json.UnmarshalTypeError); ok {
-		return "not " + e.Type.String() + " (" + e.Value + ")"
+	var u *json.UnmarshalTypeError
+	if errors.As(err, &u) {
+		return "not " + u.Type.String() + " (" + u.Value + ")"
 	}
 	return err.Error()
 }

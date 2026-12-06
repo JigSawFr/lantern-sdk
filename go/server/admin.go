@@ -5,6 +5,7 @@ package server
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -193,9 +194,9 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) *Problem {
 		return p
 	}
 	user := User{Name: doc.Name, Scopes: scopes, State: state}
-	switch err := s.admin().CreateUser(r.Context(), user); err {
-	case nil:
-	case ErrAccountExists:
+	switch err := s.admin().CreateUser(r.Context(), user); {
+	case err == nil:
+	case errors.Is(err, ErrAccountExists):
 		return NewProblem(409, "conflict", "An account of this name exists.")
 	default:
 		return s.fail(r, err)
@@ -291,7 +292,7 @@ func (s *Server) DeleteAccount(r *http.Request, name string) *Problem {
 	}
 	ctx := r.Context()
 	switch ok, err := admin.DeleteUser(ctx, name); {
-	case err == ErrAccountKept:
+	case errors.Is(err, ErrAccountKept):
 		return NewProblem(409, "conflict", "This account is defined by the server's configuration: it is not deleted here.")
 	case err != nil:
 		return s.fail(r, err)
@@ -413,7 +414,7 @@ func (s *Server) handleAdminPairing(w http.ResponseWriter, r *http.Request) *Pro
 	switch doc.Decision {
 	case "refuse":
 		if err := s.desk.RefuseID(id); err != nil {
-			if err == ErrNoPairing {
+			if errors.Is(err, ErrNoPairing) {
 				return NotFound("No such pairing waiting: approved, refused or expired.")
 			}
 			return s.fail(r, err)
@@ -444,7 +445,7 @@ func (s *Server) handleAdminPairing(w http.ResponseWriter, r *http.Request) *Pro
 		return p
 	}
 	if _, err := s.desk.ApproveID(r.Context(), id, name, ApproveOptions{Scopes: scopes, RatingCap: doc.RatingCap}); err != nil {
-		if err == ErrNoPairing {
+		if errors.Is(err, ErrNoPairing) {
 			return NotFound("No such pairing waiting: approved, refused or expired.")
 		}
 		return s.fail(r, err)
