@@ -425,6 +425,7 @@ void turn_away(int connection)
 
 HttpListener::HttpListener(const Server& server, const ListenOptions& options, int fd, std::uint16_t port)
     : state_(std::make_shared<ListenerState>())
+    , timeout_(options.timeout)
     , fd_(fd)
     , port_(port)
 {
@@ -433,7 +434,6 @@ HttpListener::HttpListener(const Server& server, const ListenOptions& options, i
     state_->max_body        = options.max_body;
     state_->max_stream      = options.max_stream;
     state_->max_connections = std::max<std::size_t>(options.max_connections, 1);
-    timeout_                = options.timeout;
 }
 
 HttpListener::HttpListener(HttpListener&& other) noexcept
