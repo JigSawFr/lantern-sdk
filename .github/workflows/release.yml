@@ -4,8 +4,8 @@
 # (tools/release_build.sh), with their SBOMs; then every file is attested
 # (SLSA build provenance, and the SBOMs linked to what they describe),
 # listed in SHA256SUMS and attached to the release, whose notes are laid out
-# by language; then the Python package goes to PyPI and the TypeScript one to
-# npm, each by trusted publishing (OIDC: no token kept). Nothing here runs
+# by language; then the Python package goes to PyPI, the TypeScript one to
+# npm and the Dart one to pub.dev, each by trusted publishing (OIDC: no token kept). Nothing here runs
 # before a release exists.
 name: release
 
@@ -19,7 +19,7 @@ on:
         required: true
         type: string
       publish:
-        description: "Publish to PyPI and npm too (a version already there is refused by them)"
+        description: "Publish to PyPI, npm and pub.dev too (a version already there is refused by them)"
         type: boolean
         default: false
 
@@ -112,6 +112,32 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  dart:
+    name: dart (package files, SBOM)
+    needs: meta
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      # As dart.yml: dart.dev's archive, checked against this SHA-256
+      DART_VERSION: "3.14.2"
+      DART_SHA256: 0cd47a07ebb8dc45d97ad8451448c08db545441005b4592773441e58640acd61
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Dart ${{ env.DART_VERSION }}
+        run: .github/scripts/install-dart.sh "$DART_VERSION" "$DART_SHA256"
+      - name: Build
+        env:
+          LANTERN_VERSION: ${{ needs.meta.outputs.version }}
+        run: tools/release_build.sh -o dist dart
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dart
+          path: dist/
+          if-no-files-found: error
+
   # The source archive, and the C++ library and the C API built for Linux
   # x86_64 with GCC 15 (no TLS adapter: the app's libcurl or mbedTLS)
   native:
@@ -145,7 +171,7 @@ jobs:
   # Every file attested, listed and attached; the notes laid out by language
   attest:
     name: attest and attach
-    needs: [ meta, python, npm, native ]
+    needs: [ meta, python, npm, dart, native ]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -192,6 +218,11 @@ jobs:
         with:
           subject-path: dist/lantern-protocol-${{ env.VERSION }}.tgz
           sbom-path: dist/lantern-protocol-${{ env.VERSION }}.npm.cdx.json
+      - name: SBOM of the Dart package
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist/lantern-dart-${{ env.VERSION }}.tar.gz
+          sbom-path: dist/lantern-dart-${{ env.VERSION }}.cdx.json
       - name: SBOM of the C++ library
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
@@ -292,3 +323,66 @@ jobs:
             export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc"
           fi
           npm publish "dist/lantern-protocol-$VERSION.tgz" --provenance --access public
+
+  # pub.dev, by trusted publishing (OIDC): pub.dev trusts this repository's
+  # tags `v{{version}}` and the pub environment (RELEASING.md); `dart pub
+  # publish` asks GitHub for the token itself. pub.dev cannot trust a package
+  # that does not exist yet: the very first version is published with the
+  # credentials of the maintainer's `dart pub login`, kept in the pub
+  # environment as PUB_CREDENTIALS, deleted once trusted publishing is set up.
+  # What goes up is built again from the tag, and must hold the files of the
+  # archive attested above, one by one.
+  pub:
+    name: publish to pub.dev
+    needs: [ meta, attest ]
+    if: github.repository == 'JigSawFr/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment:
+      name: pub
+      url: https://pub.dev/packages/lantern_protocol/versions/${{ needs.meta.outputs.version }}
+    permissions:
+      id-token: write      # trusted publishing
+    env:
+      DART_VERSION: "3.14.2"
+      DART_SHA256: 0cd47a07ebb8dc45d97ad8451448c08db545441005b4592773441e58640acd61
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dart
+          path: dist
+      - name: Dart ${{ env.DART_VERSION }}
+        run: .github/scripts/install-dart.sh "$DART_VERSION" "$DART_SHA256"
+      # Outside the checkout, as release_build.sh builds it: pub would call
+      # the edited pubspec.yaml a change not committed, and a warning
+      - name: The package, as it will go up
+        run: |
+          mkdir "$RUNNER_TEMP/src"
+          git archive --format=tar HEAD dart | tar -x -C "$RUNNER_TEMP/src"
+          echo "PACKAGE=$RUNNER_TEMP/src/dart" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP/src/dart"
+          sed -i '/^publish_to:/d' pubspec.yaml
+          dart pub get
+          dart pub publish --dry-run
+          dart pub publish --to-archive="$RUNNER_TEMP/pub.tar.gz"
+          mkdir "$RUNNER_TEMP/pub" "$RUNNER_TEMP/attested"
+          tar -xzf "$RUNNER_TEMP/pub.tar.gz" -C "$RUNNER_TEMP/pub"
+          tar -xzf "$GITHUB_WORKSPACE/dist/lantern-dart-$VERSION.tar.gz" -C "$RUNNER_TEMP/attested" --strip-components=1
+          diff -r "$RUNNER_TEMP/pub" "$RUNNER_TEMP/attested" \
+            || { echo "::error::the package is not the archive that was attested"; exit 1; }
+      - name: dart pub publish
+        working-directory: ${{ env.PACKAGE }}
+        env:
+          PUB_CREDENTIALS: ${{ secrets.PUB_CREDENTIALS }}
+        run: |
+          if [ -n "$PUB_CREDENTIALS" ]; then
+            echo "::notice::published with PUB_CREDENTIALS: delete it once trusted publishing is set up (RELEASING.md)"
+            mkdir -p "$HOME/.config/dart"
+            printf '%s' "$PUB_CREDENTIALS" > "$HOME/.config/dart/pub-credentials.json"
+          fi
+          dart pub publish --force

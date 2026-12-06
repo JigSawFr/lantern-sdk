@@ -8,7 +8,8 @@ by this repository's workflows: nobody builds or uploads anything by hand.
 ## The version
 
 The SDK has one [semantic version](https://semver.org/), the same for the
-C++ library, the C API, the Python package, the npm package and the Go
+C++ library, the C API, the Python package, the npm package, the Dart
+package and the Go
 module (`go/version.go`; a Go module in a folder is published by a tag named
 after it, `go/vX.Y.Z`, which the release will push once the module is
 released: see `go/README.md`). It is the
@@ -28,6 +29,7 @@ Where it is written, all by release-please (`release-please-config.json`,
 | C | `c/include/lantern/lantern.h`, `LANTERN_VERSION_STRING` (between the markers), which `lantern_version_string()` returns and `c/CMakeLists.txt` reads for the package `LanternC` |
 | Python | `python/src/lantern/_version.py`, `__version__`, which hatchling reads for the package's version |
 | TypeScript | `typescript/package.json`, and `VERSION` in `typescript/src/client/client.ts` (the User-Agent) |
+| Dart | `dart/pubspec.yaml`, `version`, which pub.dev publishes |
 
 Each of these lines carries an `x-release-please-version` marker (or sits
 between `x-release-please-start-version` and `x-release-please-end`): a
@@ -60,6 +62,14 @@ version: they follow the C API's own policy (`c/README.md`).
    - `npm`: the npm tarball as it will be published (without
      `"private": true`, which only keeps a checkout from being published by
      mistake), and its SBOM (`npm sbom`);
+   - `dart`: the package's files as `dart pub publish` will upload them
+     (`dart pub publish --to-archive`, packed again with the commit's time,
+     as `lantern-dart-X.Y.Z.tar.gz`), without `publish_to: none` (which
+     only keeps a checkout from being published by mistake), with the Dart
+     that `dart.yml` pins, and its SBOM (`tools/sbom.py dart`: the packages
+     pub resolved for the library, dev dependencies left out; it says what
+     the release was built against, the day it was built, so it is not
+     rebuilt later);
    - `native`: the source archive (`git archive`), and the C++ library and
      the C API built and installed for Linux x86_64 with GCC 15 (static
      and shared libraries, headers, CMake packages; without the TLS
@@ -73,7 +83,11 @@ version: they follow the C API's own policy (`c/README.md`).
    - `pypi`: the sdist and the wheel published to PyPI by trusted publishing
      (OIDC), with their PEP 740 attestations, in the `pypi` environment;
    - `npm-publish`: the tarball published to npm with its provenance, by
-     trusted publishing, in the `npm` environment.
+     trusted publishing, in the `npm` environment;
+   - `pub`: the Dart package published to pub.dev by trusted publishing
+     (OIDC), in the `pub` environment: built again from the tag, and
+     compared file by file with the archive that was attested (pub.dev
+     takes the files, not an archive, and keeps no attestation).
 
 Every file is built from the tag's commit, with every timestamp at that
 commit's time (`SOURCE_DATE_EPOCH`): see [Reproducing](#reproducing).
@@ -108,7 +122,7 @@ refuse a version they already have, so only the missing one goes out).
 ## Reproducing
 
 ```sh
-tools/reproduce.sh twice python npm source   # built twice here, compared
+tools/reproduce.sh twice python npm dart source   # built twice here, compared
 tools/reproduce.sh release v0.5.0            # built at the tag, compared with the release's SHA256SUMS
 ```
 
@@ -116,7 +130,7 @@ tools/reproduce.sh release v0.5.0            # built at the tag, compared with t
 runs. The Python package needs the tools of
 `tools/release-requirements.txt` (`pip install --require-hashes -r
 tools/release-requirements.txt` in a virtual environment, then
-`PYTHON=that/bin/python`); the npm tarball needs Node and npm, and the
+`PYTHON=that/bin/python`); the Dart archive needs the Dart that `dart.yml` pins; the npm tarball needs Node and npm, and the
 release's `build-info-npm.txt` says which. The native archives come out
 the same with the same compiler (GCC 15 on GitHub's ubuntu-26.04 image,
 `build-info-cpp.txt`). `release-check.yml` checks every part on each pull
@@ -141,7 +155,7 @@ What the maintainer does once, before the first release, in this order.
    nothing. A ruleset that protects `v*` tags lists the app as a bypass.
    Releases are not made immutable (*Settings › General*): the files are
    attached after release-please has published the release.
-2. **The environments**, in *Settings › Environments*: `pypi` and `npm`,
+2. **The environments**, in *Settings › Environments*: `pypi`, `npm` and `pub`,
    each limited to the tags `v*` (*Deployment branches and tags*), with
    the maintainer as required reviewer if each publication should wait for
    an approval.
@@ -160,3 +174,18 @@ What the maintainer does once, before the first release, in this order.
    environment `npm`; then *Publishing access*: *Require two-factor
    authentication and disallow tokens*. Revoke the token, and delete the
    `NPM_TOKEN` secret: the next releases publish by OIDC alone.
+6. **pub.dev, the first version.** pub.dev trusts a workflow only for a
+   package that exists, so 0.5.0 goes out with the credentials of
+   `dart pub login` on a computer where the maintainer's Google account is
+   signed in (it writes `~/.config/dart/pub-credentials.json`): the file's
+   content saved as the secret `PUB_CREDENTIALS` of the `pub` environment
+   (not of the repository). The package `lantern_protocol` is then created
+   under the maintainer's account; *Admin › Transfer to a publisher* moves
+   it to a verified publisher, if there is one.
+7. **pub.dev, after the first version**: in the package's *Admin ›
+   Automated publishing*, *Enable publishing from GitHub Actions*:
+   repository `JigSawFr/lantern-sdk`, tag pattern `v{{version}}`, and
+   *Require GitHub Actions environment*: `pub`. Then log out
+   (`dart pub token remove`, and revoke the access at
+   <https://myaccount.google.com/permissions>) and delete the
+   `PUB_CREDENTIALS` secret: the next releases publish by OIDC alone.

@@ -1,0 +1,5 @@
+# What `dart pub publish` leaves out: the generator and the web smoke test are
+# this repository's (their folder is `tools/`, which pub's layout would flag),
+# and the lock file is not a library's.
+/tools/
+pubspec.lock

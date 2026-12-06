@@ -8,7 +8,7 @@
 #                                      at that tag and compare each file with
 #                                      the release's SHA256SUMS
 #
-# PART: python npm source cpp c (tools/release_build.sh says what each needs).
+# PART: python npm dart source cpp c (tools/release_build.sh says what each needs).
 # REPRODUCE_KEEP=DIR keeps the first build's files there.
 # The Python package and the npm tarball are the same bytes from any
 # machine with the tools the release names in its build-info files (the
@@ -59,6 +59,8 @@ case "$mode" in
     for file in "$WORK"/built/*; do
       name=$(basename "$file")
       case "$name" in build-info-*) continue ;; esac
+      # Dart's SBOM says what pub resolved the day of the release: not rebuilt
+      case "$name" in lantern-dart-*.cdx.json) echo "not compared $name (what pub resolved that day)"; continue ;; esac
       want=$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$WORK/SHA256SUMS")
       have=$(sha256sum "$file" | cut -d' ' -f1)
       if [ -z "$want" ]; then

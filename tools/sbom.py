@@ -3,6 +3,7 @@
 
     python3 tools/sbom.py native cpp --version 0.5.0 -o lantern-cpp.cdx.json
     python3 tools/sbom.py native c --version 0.5.0 -o lantern-c.cdx.json
+    python3 tools/sbom.py dart --deps deps.json --lock pubspec.lock --version 0.5.0 -o lantern-dart.cdx.json
     python3 tools/sbom.py normalize npm.cdx.json --name lantern-protocol --version 0.5.0 \
         --purl pkg:npm/lantern-protocol@0.5.0
     python3 tools/sbom.py validate dist/*.cdx.json
@@ -14,6 +15,12 @@ with its version, origin, checksum and licence (Monocypher, inside the
 library; doctest, for the tests only, so listed as excluded). The optional
 TLS adapters' libraries (libcurl, mbedTLS) are the app's, not shipped: they
 are left out, as the release's binaries are built without the adapters.
+
+`dart` writes the SBOM of the Dart package from what pub resolved: the
+output of `dart pub deps --json` (the packages the library needs to run, dev
+dependencies left out) and `pubspec.lock` (each one's SHA-256). The lock file
+is not committed (a library's consumers resolve for themselves), so this SBOM
+says what the release was built against, the day it was built.
 
 `normalize` makes another tool's SBOM reproducible: no random serial number,
 the timestamp of SOURCE_DATE_EPOCH, the package's own name and version on
@@ -181,6 +188,58 @@ def native(part: str, version: str) -> dict[str, object]:
     )
 
 
+def dart(deps_path: Path, lock_path: Path, version: str) -> dict[str, object]:
+    """The Dart package and the hosted packages it needs at run time, as `dart pub deps --json` resolved them."""
+    packages = {p["name"]: p for p in json.loads(deps_path.read_text(encoding="utf-8"))["packages"]}
+    root = next(p for p in packages.values() if p["kind"] == "root")
+    hashes: dict[str, str] = {}
+    for block in re.split(r"^  (?=\S)", lock_path.read_text(encoding="utf-8"), flags=re.M):
+        name = re.match(r"([\w.-]+):", block)
+        digest = re.search(r'sha256: "?([0-9a-f]{64})"?', block)
+        if name and digest:
+            hashes[name.group(1)] = digest.group(1)
+    needed: dict[str, dict[str, object]] = {}
+    pending = list(root["directDependencies"])
+    while pending:
+        name = pending.pop()
+        if name in needed:
+            continue
+        needed[name] = packages[name]
+        pending.extend(packages[name].get("dependencies", []))
+    main = library(
+        "lantern_protocol",
+        version,
+        "The Dart library of the Lantern protocol (dart/, package lantern_protocol)",
+        {
+            "bom-ref": f"lantern_protocol@{version}",
+            "purl": f"pkg:pub/lantern_protocol@{version}",
+            "properties": [{"name": "lantern:subpath", "value": "dart"}],
+        },
+    )
+    components = []
+    for name in sorted(needed):
+        package = needed[name]
+        if package["source"] == "sdk":
+            continue  # the Dart SDK's own (flutter, …): not a package of pub.dev
+        component: dict[str, object] = {
+            "type": "library",
+            "bom-ref": f"{name}@{package['version']}",
+            "name": name,
+            "version": package["version"],
+            "scope": "required",
+            "purl": f"pkg:pub/{name}@{package['version']}",
+        }
+        if name in hashes:
+            component["hashes"] = [{"alg": "SHA-256", "content": hashes[name]}]
+        components.append(component)
+    refs = {c["name"]: c["bom-ref"] for c in components}
+    dependencies = [{"ref": main["bom-ref"], "dependsOn": [refs[n] for n in sorted(root["directDependencies"]) if n in refs]}]
+    for c in components:
+        below = needed[str(c["name"])].get("dependencies", [])
+        dependencies.append({"ref": c["bom-ref"], "dependsOn": [refs[n] for n in sorted(below) if n in refs]})
+    return document(main, components, dependencies)
+
+
 def normalize(path: Path, name: str, version: str, purl: str | None) -> None:
     bom = json.loads(path.read_text(encoding="utf-8"))
     metadata = bom.setdefault("metadata", {})
@@ -221,6 +280,11 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("part", choices=["cpp", "c"])
     n.add_argument("--version", required=True)
     n.add_argument("-o", "--output", type=Path, required=True)
+    d = sub.add_parser("dart", help="the SBOM of the Dart package")
+    d.add_argument("--deps", type=Path, required=True, help="the output of `dart pub deps --json`")
+    d.add_argument("--lock", type=Path, required=True, help="pubspec.lock")
+    d.add_argument("--version", required=True)
+    d.add_argument("-o", "--output", type=Path, required=True)
     m = sub.add_parser("normalize", help="make another tool's SBOM reproducible")
     m.add_argument("path", type=Path)
     m.add_argument("--name", required=True)
@@ -231,7 +295,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "validate":
         return validate(args.paths)
-    if args.command == "native":
+    if args.command == "dart":
+        write(args.output, dart(args.deps, args.lock, args.version))
+    elif args.command == "native":
         write(args.output, native(args.part, args.version))
     else:
         normalize(args.path, args.name, args.version, args.purl)
