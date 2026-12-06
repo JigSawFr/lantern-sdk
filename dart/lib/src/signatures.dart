@@ -122,6 +122,27 @@ bool _refusedPoint(List<int> point) {
   return y >= _p;
 }
 
+final BigInt _d =
+    (-BigInt.from(121665) * BigInt.from(121666).modInverse(_p)) % _p;
+
+/// Whether [key] (32 bytes) may be a device's public key (SPEC.md § 5.4): a
+/// canonical encoding of a point on the curve that is not of small order.
+bool acceptableDeviceKey(List<int> key) {
+  if (key.length != 32 || _refusedPoint(key)) {
+    return false;
+  }
+  final y = _littleEndian(key) & ((BigInt.one << 255) - BigInt.one);
+  final y2 = (y * y) % _p;
+  final u = (y2 - BigInt.one) % _p;
+  final v = (_d * y2 + BigInt.one) % _p;
+  if (v == BigInt.zero) {
+    return false;
+  }
+  // x² = u / v must be a square in the field (Euler's criterion)
+  final w = (u * v.modInverse(_p)) % _p;
+  return w == BigInt.zero || w.modPow((_p - BigInt.one) >> 1, _p) == BigInt.one;
+}
+
 /// Whether [signature] is a valid Ed25519 signature of [message] by
 /// [publicKey], by the strict equation: a key or an `R` of small order, a
 /// non-canonical encoding and an `S` not reduced are refused (SPEC.md § 8.4,

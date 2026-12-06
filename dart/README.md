@@ -139,6 +139,29 @@ there.
   `Content-Range`, `Retry-After`, `Date`). The signing key is asynchronous
   (`SigningKey`): WebCrypto where the page is a secure context, pure Dart
   elsewhere. `IoTransport` and `dart:io` are not for the web.
+- **The server** (`package:lantern_protocol/server.dart`, not for the web): a
+  `LanternServer` over a `LanternLibrary` the application implements
+  (`MemoryLibrary` holds apps and their bytes for demos, tests and small
+  servers). It answers a `ServerRequest` with a `ServerReply`, listens to
+  nothing and reads no clock but the one it is given. It serves the family
+  `library` (the handshake, the apps with their sealed cursors, `missing`, the
+  files with ranges and `Repr-Digest`), CORS for the origins it is told (SPEC.md
+  § 2.5), HSTS, gzip, and, given a `ServerAuth` (the accounts and tokens the
+  application keeps, `MemoryAccounts` and `MemoryTokens` for the tests), the way
+  to a token: pairing (code, poll address, the page where a person types the
+  code and, where the application signs them in (`Approver`), approves; limits
+  per address; `approvePairing`, `refusePairing`), tokens kept as hashes, bound
+  to a device key, and the signature of every request they carry checked in the
+  order of § 5.4. Without a `ServerAuth` it serves everyone and refuses a token
+  with 401. What listens is `server_io.dart` (`serve`, over `dart:io`) or
+  `shelf.dart` (`lanternHandler`, for a shelf application); TLS is the
+  application's. `example/serve_io.dart`, `example/serve_shelf.dart` and the
+  demo (`example/demo_server.dart`, over a fictional library) show them, and CI
+  runs the specification's conformance suite against the demo, in the tests and
+  as a program (Lantern Core). Not there yet, in slices (`plans/lantern/sdk-dart.md`
+  of the workbench): `titles`, `changes`, `sections`, `homebrew`, `cheats`,
+  `saves`, `requests`, the administration, `events`, `peers`, `sync`, `deltas`,
+  zstd and brotli, announcing the server (UDP, DNS-SD), the static library's writer.
 - **The errors** are all a `LanternException` (`DocumentException`,
   `ProblemException`, `PinMismatchException`…); nothing else is thrown on
   purpose.
@@ -147,7 +170,7 @@ The core, the client and `FetchTransport` compile for the web too
 (`tools/web_smoke.dart` is compiled to JavaScript and run in CI by
 `tools/web_smoke_run.cjs`, against a real HTTP server, and fails if it does not
 reach its end; `test/web_transport_test.dart` runs under Node with
-`dart test -p node`). Not there yet: the server toolkit, in slices (`plans/lantern/sdk-dart.md` of the workbench).
+`dart test -p node`). The server does not (it needs `dart:io`).
 
 ## Working on it
 
@@ -164,7 +187,7 @@ The tests that need a server (the reference server, the malicious one in
 the `cryptography` package, and are skipped without it:
 `LANTERN_PYTHON=python3 dart test --concurrency=1`.
 
-Dart 3.10 or newer. Two runtime dependencies, both pure Dart: [`cryptography`](https://pub.dev/packages/cryptography) (the SHA-256 and ed25519, and the encrypted saves later) and [`unorm_dart`](https://pub.dev/packages/unorm_dart) (Unicode normalization, for the paths of a manifest); `lints` and `test` for development.
+Dart 3.10 or newer. Three runtime dependencies, all pure Dart: [`cryptography`](https://pub.dev/packages/cryptography) (the SHA-256 and ed25519, and the encrypted saves later), [`unorm_dart`](https://pub.dev/packages/unorm_dart) (Unicode normalization, for the paths of a manifest) and [`shelf`](https://pub.dev/packages/shelf) (only `shelf.dart` uses it); `lints` and `test` for development.
 
 ## Licence
 

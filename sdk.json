@@ -108,7 +108,8 @@
       "install": null,
       "adapters": [
         "dart:io (pinned TLS)",
-        "fetch (web)"
+        "fetch (web)",
+        "shelf"
       ],
       "requires": "Dart 3.10.0+ (Flutter included)",
       "readme": "dart/README.md"
@@ -156,7 +157,7 @@
         },
         "dart": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         },
         "dotnet": {
           "client": "yes",
@@ -452,7 +453,7 @@
         },
         "dart": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         },
         "dotnet": {
           "client": "yes",
@@ -489,7 +490,7 @@
         },
         "dart": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         },
         "dotnet": {
           "client": "yes",
@@ -724,7 +725,8 @@
     "python": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "typescript": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "go": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
-    "rust": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas"
+    "rust": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
+    "dart": "Lantern Core"
   },
   "calls": [
     {
@@ -879,12 +881,13 @@
         "c": null,
         "python": "LanternApp",
         "typescript": "LanternApp",
-        "dart": null
+        "dart": "LanternServer"
       },
       "where": {
         "cpp": "cpp/include/lantern/events.hpp",
         "python": "python/src/lantern/server/__init__.py",
-        "typescript": "typescript/src/node/sqlite-accounts.ts"
+        "typescript": "typescript/src/node/sqlite-accounts.ts",
+        "dart": "dart/lib/server.dart"
       }
     },
     {
@@ -1016,11 +1019,32 @@
       "source": "/**\n * A static library: a library written as JSON files (GitHub Pages, a NAS, a USB stick), then read back (`StaticLibrary.open(\"https://…\")` reads one over HTTP).\n *\n *     node --conditions=source examples/static-library.ts out/\n *\n * SPEC.md § 21. The files are the same documents a live server sends, with their SHA-256 and a handshake in\n * `lantern.json`, so a client reads them with no server code behind them.\n */\n\nimport { mkdtempSync, rmSync } from \"node:fs\";\nimport { tmpdir } from \"node:os\";\nimport { join } from \"node:path\";\nimport { StaticLibrary } from \"lantern-protocol\";\nimport { FileStaticSource, libraryInput, writeStatic } from \"lantern-protocol/node\";\nimport { MemoryLibrary } from \"lantern-protocol/server\";\n\nconst library = new MemoryLibrary({ base: \"/api/lantern\" });\nlibrary.addAppFile({\n  data: new TextEncoder().encode(\"a made-up game\"),\n  platform: \"switch\",\n  title_id: \"0100ABCD00010000\",\n  app_id: \"0100ABCD00010000\",\n  type: \"base\",\n  version_code: 0,\n  version_name: \"1.0.0\",\n  name: \"Frost Garden\",\n  format: \"nsp\",\n});\n\nconst given = process.argv[2];\nconst out = given ?? join(mkdtempSync(join(tmpdir(), \"lantern-static-\")), \"shelf\");\ntry {\n  const summary = await writeStatic(\n    await libraryInput(library, { uid: \"3d5c7e1a-0b2f-4c6d-9e8a-1f2b3c4d5e6f\", name: \"Shelf on a stick\" }),\n    out,\n  );\n  console.log(`wrote ${JSON.stringify(summary)}`);\n  const shelf = await StaticLibrary.open(new FileStaticSource(out));\n  const names: string[] = [];\n  for await (const app of shelf.apps(\"switch\")) names.push(app.name ?? app.app_id);\n  console.log(shelf.hello.name, JSON.stringify(names));\n} finally {\n  if (given === undefined) rmSync(join(out, \"..\"), { recursive: true, force: true });\n}\n"
     },
     {
+      "id": "demo-server",
+      "language": "dart",
+      "path": "dart/example/demo_server.dart",
+      "title": "SPDX-FileCopyrightText: 2026 JigSawFr SPDX-License-Identifier: MIT",
+      "source": "// SPDX-FileCopyrightText: 2026 JigSawFr\n// SPDX-License-Identifier: MIT\n\n// Serves a small fictional library with the Dart server, for the conformance\n// suite and for trying a client.\n//\n//     dart run example/demo_server.dart --addr 127.0.0.1:8090\n//     python3 spec/conformance/run.py http://127.0.0.1:8090/\n//\n// It speaks plain HTTP on a loopback address only (SPEC.md § 2): TLS is the\n// application's, and this demo has none. `--pairing public` (or `private`,\n// which asks for a token) also pairs devices (SPEC.md § 5.2) and takes tokens\n// bound to a key (§ 5.4). A demo has no sign-in, so it approves nothing: an\n// application's own page calls `LanternServer.approvePairing`, as the tests do.\n\nimport 'dart:io';\n\nimport 'package:lantern_protocol/server.dart';\nimport 'package:lantern_protocol/server_io.dart';\n\nimport '_demo_library.dart';\n\nString? _argument(List<String> arguments, String name) {\n  final at = arguments.indexOf(name);\n  return at >= 0 && at + 1 < arguments.length ? arguments[at + 1] : null;\n}\n\nFuture<void> main(List<String> arguments) async {\n  final addr = _argument(arguments, '--addr') ?? '127.0.0.1:8090';\n  final cut = addr.lastIndexOf(':');\n  final host = addr.substring(0, cut);\n  final port = int.tryParse(addr.substring(cut + 1));\n  if (port == null || !(await InternetAddress.lookup(host)).first.isLoopback) {\n    stderr.writeln(\n      'demo: plain HTTP is for a loopback address only (SPEC.md § 2); '\n      '$addr is not one',\n    );\n    exit(1);\n  }\n  ServerAuth? auth;\n  final mode = _argument(arguments, '--pairing');\n  if (mode != null) {\n    if (mode != 'public' && mode != 'private') {\n      stderr.writeln('demo: --pairing: public or private, not $mode');\n      exit(1);\n    }\n    final accounts = MemoryAccounts()\n      ..insert(const AccountInfo('demo', ['library']));\n    auth = ServerAuth(accounts, MemoryTokens(), public: mode == 'public');\n  }\n  final server = LanternServer(\n    demoLibrary(),\n    ServerOptions(\n      uid: demoUid,\n      name: 'Demo shelf',\n      base: demoBase,\n      softwareName: 'lantern-demo-dart',\n      softwareVersion: '0.5.0',\n      motd: 'A fictional library, for tests.',\n      corsOrigins: const [demoOrigin],\n      auth: auth,\n    ),\n  );\n  final http = await serve(server, address: host, port: port);\n  stderr.writeln('demo: serving on http://$host:${http.port}$demoBase/v1');\n}\n"
+    },
+    {
       "id": "read-library",
       "language": "dart",
       "path": "dart/example/read_library.dart",
       "title": "Reads a Lantern library: who serves it, its apps, what a console is missing, and one verified download",
       "source": "// Reads a Lantern library: who serves it, its apps, what a console is missing, and one verified download.\n//\n//     dart run example/read_library.dart https://shelf.example.org/ [platform]\n//\n// The download is checked against the SHA-256 the server lists and renamed only when it matches; a `.part`\n// file is resumed with a Range request after a cut (SPEC.md § 6.6).\n\nimport 'dart:io';\n\nimport 'package:lantern_protocol/io.dart';\nimport 'package:lantern_protocol/lantern_protocol.dart';\n\nFuture<void> main(List<String> arguments) async {\n  if (arguments.isEmpty) {\n    stderr.writeln('usage: read_library.dart <url> [platform]');\n    exit(2);\n  }\n  final transport = IoTransport();\n  final client = Client(\n    arguments[0],\n    transport,\n    ClientOptions(\n      platform: arguments.length > 1 ? arguments[1] : 'switch',\n      userAgent: 'ReadLibrary/1.0',\n    ),\n  );\n  try {\n    final hello = await client.handshake();\n    stdout.writeln(\n      '${hello.name}: ${(hello.features.keys.toList()..sort()).join(', ')}',\n    );\n\n    final apps = await client.allApps(\n      const AppsOptions(pageSize: 5),\n    ); // every page, cursor by cursor\n    for (final app in apps) {\n      stdout.writeln(\n        '  ${app.name} ${app.versionName ?? app.versionCode} (${app.size} bytes)',\n      );\n    }\n\n    // What a console that holds the first app, at version 0, is missing.\n    if (apps.isNotEmpty) {\n      final page = await client.missing(\n        [(apps.first.appId, 0)],\n        ['update', 'dlc'],\n      );\n      stdout.writeln('missing: ${page.items.length} on the first page');\n    }\n\n    // The smallest non-empty file, downloaded to a temporary folder and checked on the way.\n    final files = apps.where((a) => a.size > 0).toList()\n      ..sort((a, b) => a.size - b.size);\n    if (files.isNotEmpty) {\n      final smallest = files.first;\n      final folder = await Directory.systemTemp.createTemp('lantern-');\n      try {\n        final target = '${folder.path}/${smallest.appId}.pkg';\n        await client.downloadApp(smallest, FileSink(target));\n        stdout.writeln(\n          'downloaded ${smallest.name}: ${File(target).lengthSync()} bytes, '\n          'sha256 ${smallest.sha256.substring(0, 12)}… matched',\n        );\n      } finally {\n        await folder.delete(recursive: true);\n      }\n    }\n  } finally {\n    transport.close();\n  }\n}\n"
+    },
+    {
+      "id": "serve-io",
+      "language": "dart",
+      "path": "dart/example/serve_io.dart",
+      "title": "SPDX-FileCopyrightText: 2026 JigSawFr SPDX-License-Identifier: MIT",
+      "source": "// SPDX-FileCopyrightText: 2026 JigSawFr\n// SPDX-License-Identifier: MIT\n\n// Serves a library over Lantern with dart:io: the apps in a folder's files, to every client of the network.\n//\n//     dart run example/serve_io.dart ./games 8090\n//\n// Plain HTTP is for a loopback address (SPEC.md § 2): put TLS in front of it, or give `serve` a SecurityContext.\n\nimport 'dart:io';\nimport 'dart:math';\n\nimport 'package:lantern_protocol/lantern_protocol.dart';\nimport 'package:lantern_protocol/server.dart';\nimport 'package:lantern_protocol/server_io.dart';\n\nFuture<void> main(List<String> arguments) async {\n  if (arguments.length < 2) {\n    stderr.writeln('usage: serve_io.dart <folder of .nsp files> <port>');\n    exit(2);\n  }\n  final library = MemoryLibrary('/api/lantern');\n  for (final file in Directory(arguments[0]).listSync().whereType<File>()) {\n    final name = file.uri.pathSegments.last;\n    if (!name.endsWith('.nsp')) {\n      continue;\n    }\n    // A Switch game is named by its title id: 0100AB1200010000.nsp\n    final id = name.substring(0, name.length - 4);\n    await library.addAppFile(\n      App(\n        id: '',\n        platform: 'switch',\n        titleId: id,\n        appId: id,\n        type: 'base',\n        versionCode: 0,\n        name: id,\n        size: 0,\n        format: 'nsp',\n        sha256: '',\n        file: '',\n      ),\n      file.path,\n    );\n  }\n  final server = LanternServer(\n    library,\n    ServerOptions(uid: uuidV4(secureBytes(16)), name: 'My shelf'),\n  );\n  final http = await serve(server, port: int.parse(arguments[1]));\n  stdout.writeln('serving on http://127.0.0.1:${http.port}/');\n}\n\nList<int> secureBytes(int count) {\n  final out = List<int>.filled(count, 0);\n  final random = Random.secure();\n  for (var i = 0; i < count; i++) {\n    out[i] = random.nextInt(256);\n  }\n  return out;\n}\n"
+    },
+    {
+      "id": "serve-shelf",
+      "language": "dart",
+      "path": "dart/example/serve_shelf.dart",
+      "title": "SPDX-FileCopyrightText: 2026 JigSawFr SPDX-License-Identifier: MIT",
+      "source": "// SPDX-FileCopyrightText: 2026 JigSawFr\n// SPDX-License-Identifier: MIT\n\n// Serves a library over Lantern from a shelf application: the handler answers the routes of the server and lets\n// the rest of the application answer the others.\n//\n//     dart run example/serve_shelf.dart 8090\n\nimport 'dart:io';\nimport 'dart:math';\n\nimport 'package:lantern_protocol/lantern_protocol.dart';\nimport 'package:lantern_protocol/server.dart';\nimport 'package:lantern_protocol/shelf.dart';\nimport 'package:shelf/shelf.dart' as shelf;\nimport 'package:shelf/shelf_io.dart' as shelf_io;\n\nFuture<void> main(List<String> arguments) async {\n  final random = Random.secure();\n  final library = MemoryLibrary('/api/lantern')\n    ..addAppBytes(\n      App(\n        id: '',\n        platform: 'switch',\n        titleId: '0100AB1200010000',\n        appId: '0100AB1200010000',\n        type: 'base',\n        versionCode: 0,\n        name: 'A fictional game',\n        size: 0,\n        format: 'nsp',\n        sha256: '',\n        file: '',\n      ),\n      List<int>.generate(1024, (i) => i % 251),\n    );\n  final server = LanternServer(\n    library,\n    ServerOptions(\n      uid: uuidV4([for (var i = 0; i < 16; i++) random.nextInt(256)]),\n      name: 'My shelf',\n    ),\n  );\n  final app = shelf.Cascade()\n      .add(lanternHandler(server))\n      .add((request) => shelf.Response.ok('The rest of the application'))\n      .handler;\n  final http = await shelf_io.serve(\n    app,\n    '127.0.0.1',\n    arguments.isEmpty ? 8090 : int.parse(arguments[0]),\n  );\n  stdout.writeln('serving on http://127.0.0.1:${http.port}/');\n}\n"
     },
     {
       "id": "watch-library",
