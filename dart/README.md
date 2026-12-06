@@ -21,9 +21,40 @@ there.
 - Every example of the specification reads and writes back unchanged
   (`test/examples_test.dart`).
 
-Nothing else is there yet: the core (canonical JSON, digests, the `schema` rule,
-profiles), the client, the server toolkit and the static libraries follow, in
-slices (`plans/lantern/sdk-dart.md` of the workbench).
+- **The core, with no input or output** (the same tables as the other
+  languages, the same test vectors of `spec/vectors/`):
+  - canonical JSON (`canonicalJson`, `canonicalBytes`, RFC 8785, SPEC.md § 2.3),
+    numbers as ECMAScript writes them, on the VM and on the web;
+  - digests: `sha256`, `Sha256Sink` (as the bytes come), `contentDigest`,
+    `formatDigest`, `parseDigest`, `digestSha256` (RFC 9530);
+  - a server's key: `spkiSha256Pem` and `spkiSha256` (the SHA-256 of the
+    certificate's `SubjectPublicKeyInfo`, read with a small DER reader of its
+    own), `shortFingerprint`, `checkPin`;
+  - the `uid`: `uuidV4`, `uuidV7`, `isUuid`; the random bytes and the clock are
+    the caller's;
+  - the `schema` rule (SPEC.md § 3.2): `readDocument` and `parseDocument` give
+    `null` for a document of a newer `schema` (absent, never written back);
+  - error answers (SPEC.md § 12): `problemError` reads a status, a body and a
+    `Retry-After` into a `ProblemException` with its `ProblemKind`; a code this
+    library does not know is read by its status;
+  - the limits of SPEC.md § 13 (`package:lantern_protocol/limits.dart`):
+    `loadJson` reads a document within them, as I-JSON (no name given twice, no
+    integer beyond 2^53 - 1, no lone surrogate, nested 16 deep at most);
+  - the open vocabularies and what a reader makes of a value it does not know:
+    `effectiveKind`, `effectiveAssets` and `effectiveGenres` on the documents,
+    `package:lantern_protocol/vocabulary.dart`;
+  - the platform profiles of Annex A (`package:lantern_protocol/profiles.dart`):
+    id forms, version codes, cheat and homebrew paths; whether a client installs
+    an app and which variant it prefers (`package:lantern_protocol/variants.dart`);
+    rating caps (`hiddenByCap`, `stricterCap`, SPEC.md § 5.6).
+- **The errors** are all a `LanternException` (`DocumentException`,
+  `ProblemException`, `PinMismatchException`…); nothing else is thrown on
+  purpose.
+
+The core compiles for the web too (`tools/web_smoke.dart` is compiled to
+JavaScript in CI). Not there yet: the signatures, the client, the server toolkit
+and the static libraries, in slices (`plans/lantern/sdk-dart.md` of the
+workbench).
 
 ## Working on it
 
@@ -35,7 +66,7 @@ python3 tools/generate.py            # the classes, after the specification move
 dart format . && dart analyze --fatal-infos && dart test
 ```
 
-Dart 3.10 or newer. No runtime dependency; `lints` and `test` for development.
+Dart 3.10 or newer. One runtime dependency, [`cryptography`](https://pub.dev/packages/cryptography) (pure Dart, for the SHA-256 now, and for ed25519 and the encrypted saves later); `lints` and `test` for development.
 
 ## Licence
 
