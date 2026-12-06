@@ -916,7 +916,8 @@ Result<bool> DnssdResponder::serve_once(UdpSocket& socket, std::chrono::millisec
     if (!*got || (*got)->size > max_query)
         return false;
     const Datagram& datagram = **got;
-    // Only a host of the local network is heard (RFC 6762 § 2): a datagram from elsewhere is spoofed or misrouted
+    // Only a host of the local network is heard (RFC 6762 § 2): a datagram from elsewhere is spoofed or
+    // misrouted
     if (!is_local_address(datagram.address_view()))
         return false;
     const auto answered = answer(std::span<const std::byte>(buffer.data(), datagram.size), datagram.port);
@@ -948,7 +949,8 @@ Result<void> DnssdResponder::claim(UdpSocket& socket, const ProbeOptions& option
                 = socket.receive(buffer, std::max(milliseconds(1), duration_cast<milliseconds>(end - now)));
             if (!got)
                 return std::unexpected(got.error());
-            // A probe from a source outside the local network cannot claim the name: one host would force every rename
+            // A probe from a source outside the local network cannot claim the name: one host would force
+            // every rename
             if (*got && (*got)->size <= max_query && is_local_address((*got)->address_view()))
                 conflict = conflict || conflicts(std::span<const std::byte>(buffer.data(), (*got)->size));
         }
