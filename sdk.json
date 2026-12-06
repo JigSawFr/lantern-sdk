@@ -460,7 +460,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -497,7 +497,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },

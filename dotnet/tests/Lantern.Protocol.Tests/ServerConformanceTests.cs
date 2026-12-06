@@ -116,6 +116,45 @@ public sealed partial class ServerConformanceTests
         }
     }
 
+    [Fact]
+    public async Task TheSuitePassesOverAPrivateLibraryWithAPairedDevicesTokenAndKey()
+    {
+        if (Python is null)
+        {
+            return; // LANTERN_PYTHON is not set
+        }
+
+        var accounts = new MemoryAccounts();
+        accounts.Insert(new AccountInfo("mila", ["library"]));
+        await using var served = await Served.StartAsync(Served.Options() with { Auth = new ServerAuth(accounts, new MemoryTokens()) { PairInterval = 1 } });
+        var key = SigningKey.FromSeed([.. Enumerable.Range(0, 32).Select(i => (byte)(7 * i + 1))]);
+        using var transport = new HttpTransport();
+        var device = new LanternClient(served.Url, transport, new ClientOptions { Platform = "switch" });
+        var pairing = await device.PairAsync("Conformance console", ["library"], new PairOptions { Key = key });
+        await served.Server.ApprovePairingAsync(served.Server.PendingPairings().Single().Id, "mila");
+        await Task.Delay(1100);
+        var token = (await device.PollPairingAsync(pairing))!;
+        var folder = Directory.CreateTempSubdirectory("lantern-key");
+        try
+        {
+            var keyFile = Path.Combine(folder.FullName, "device.key");
+            await File.WriteAllTextAsync(keyFile, key.SeedBase64);
+            var output = await RunAsync([served.Url, "--origin", DemoLibrary.Origin, "--token", token.Token, "--key", keyFile]);
+            Assert.Matches(Passed(), output);
+            Assert.DoesNotContain("FAIL", output, StringComparison.Ordinal);
+            Assert.Contains("Levels reached (SPEC.md § 17, draft 0.11): " + Levels + "\n", output, StringComparison.Ordinal);
+            foreach (var id in Required)
+            {
+                var lines = output.Split('\n').Where(l => Regex.IsMatch(l, @"^\w+\s+§ \S+\s+" + Regex.Escape(id) + @"\s")).ToList();
+                Assert.All(lines, l => Assert.StartsWith("PASS", l, StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     [GeneratedRegex(@"\d+ passed, 0 failed")]
     private static partial Regex Passed();
 }

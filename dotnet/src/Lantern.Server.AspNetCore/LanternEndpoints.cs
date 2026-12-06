@@ -12,7 +12,7 @@ public static class LanternEndpoints
 {
     /// <summary>
     /// Maps the server's routes: the handshake at <c>/.well-known/lantern</c> and everything below its
-    /// <see cref="LanternServer.Base"/>, for every method. The server answers whatever it is asked, errors
+    /// <see cref="LanternServer.Base"/>, and the pairing page when the server pairs, for every method. The server answers whatever it is asked, errors
     /// included, so a request that reaches a route is the server's to answer. The application keeps TLS (SPEC.md
     /// § 2): plain HTTP is for a loopback address only.
     /// </summary>
@@ -25,6 +25,11 @@ public static class LanternEndpoints
         group.Map(LanternServer.WellKnown, handle);
         group.Map(server.Base, handle);
         group.Map(server.Base + "/{**rest}", handle);
+        if (server.PairPath is { } page)
+        {
+            group.Map(page, handle);
+        }
+
         return group;
     }
 

@@ -61,7 +61,7 @@ jobs:
   test:
     name: tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -86,7 +86,7 @@ jobs:
       - name: dotnet test (the client against every scenario of the malicious test server, python/tools/hostile_server.py)
         env:
           LANTERN_PYTHON: python
-        run: dotnet test -c Release
+        run: dotnet test -c Release --output Detailed
 
   conformance:
     name: the conformance suite against the demo server, as a program

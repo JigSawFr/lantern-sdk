@@ -32,6 +32,12 @@ public sealed record Caller(CallerState State, IReadOnlyList<string> Scopes)
     /// <summary>The cap on what is rated.</summary>
     public RatingCap? RatingCap { get; init; }
 
+    /// <summary>The device's name, when there is a token.</summary>
+    public string? Device { get; init; }
+
+    /// <summary>The device's id, when there is a token.</summary>
+    public string? DeviceId { get; init; }
+
     /// <summary>The word the handshake says for <see cref="State"/>.</summary>
     public string Word => State switch
     {
@@ -48,10 +54,12 @@ public sealed record Caller(CallerState State, IReadOnlyList<string> Scopes)
 /// <remarks>
 /// The server listens to nothing itself: whatever listens (the ASP.NET Core adapter, <c>Lantern.Server.AspNetCore</c>,
 /// or a few lines over any HTTP server) hands it requests. This version serves the family <c>library</c> (the
-/// handshake, the apps, what a device is missing, the files with ranges and their digest) to everyone, the scope
-/// <c>library</c> for each, and refuses a request that carries a token with 401, as § 4.2 says of a token the server
-/// does not know. TLS is the application's (SPEC.md § 2): the server does not check that a plain request comes from a
-/// loopback address, whatever listens does.
+/// handshake, the apps, what a device is missing, the files with ranges and their digest). Without
+/// <see cref="ServerOptions.Auth"/> it serves them to everyone, the scope <c>library</c> for each, and refuses a
+/// request that carries a token with 401, as § 4.2 says of a token the server does not know. With it, it knows
+/// accounts and tokens, pairs devices (SPEC.md § 5.2), takes the invitations of an administration (§ 5.5) and checks
+/// the signed requests of the tokens bound to a device key (§ 5.4). TLS is the application's (SPEC.md § 2): the
+/// server does not check that a plain request comes from a loopback address, whatever listens does.
 /// </remarks>
 public sealed partial class LanternServer
 {
@@ -79,6 +87,8 @@ public sealed partial class LanternServer
     private readonly int _hstsAge;
     private readonly ErrorHook? _onError;
     private readonly Func<long> _clock;
+    private readonly Sealer _forms;
+    private readonly Gate? _gate;
 
     /// <summary>A server over <paramref name="library"/>.</summary>
     /// <exception cref="DocumentException">An option is not what SPEC.md allows: a <c>uid</c> that is not a random UUID, a <c>base</c> that is not a path, a page limit beyond 1000, a platform or an origin that is not one.</exception>
@@ -115,6 +125,11 @@ public sealed partial class LanternServer
         if (options.HstsMaxAge < HstsMin)
         {
             throw new DocumentException("hsts_max_age", "15552000 seconds (six months) or more (SPEC.md § 2, L-2-11)");
+        }
+
+        if (options.Auth is { } auth && ValidAuth(auth) is { } bad)
+        {
+            throw new DocumentException(bad.Name, bad.Detail);
         }
 
         if (options.Secret is { Length: 0 })
@@ -170,6 +185,8 @@ public sealed partial class LanternServer
         _hsts = options.Hsts;
         _hstsAge = options.HstsMaxAge;
         _onError = options.OnError;
+        _forms = new Sealer(secret);
+        _gate = options.Auth is null ? null : new Gate(options.Auth);
     }
 
     /// <summary>The server's <c>uid</c>.</summary>
@@ -181,11 +198,14 @@ public sealed partial class LanternServer
     /// <summary>The path every route lives under.</summary>
     public string Base { get; }
 
+    /// <summary>The path of the pairing page (<see cref="ServerAuth.PairPath"/>), or <c>null</c> when the server does not pair: whatever listens hands it requests to this path too.</summary>
+    public string? PairPath => _gate?.Auth.PairPath;
+
     /// <summary>The most a request body may be: a longer one is a 413.</summary>
     public static int RequestBodyLimit => BodyLimit;
 
     /// <summary>Whether <paramref name="path"/> is one of the server's: the handshake, or below its base.</summary>
-    public bool Owns(string path) => path == WellKnown || CorsRoute(path);
+    public bool Owns(string path) => path == WellKnown || CorsRoute(path) || (_gate is not null && _gate.Auth.PairPath == path);
 
     /// <summary>The answer to <paramref name="request"/>. It never throws but for a cancellation: a failure of the server answers 500 <c>internal</c> (SPEC.md § 12).</summary>
     public async Task<ServerReply> HandleAsync(ServerRequest request, CancellationToken cancellationToken = default)
@@ -247,10 +267,15 @@ public sealed partial class LanternServer
     {
         var path = request.Path;
         var notFound = ServerProblemException.NotFound("No such route on this server.");
+        if (_gate is { } page && path == page.Auth.PairPath)
+        {
+            return await PairPageAsync(request, ct).ConfigureAwait(false);
+        }
+
         var v1 = Base + "/v1";
         if (path == WellKnown || path == v1 || path == v1 + "/")
         {
-            var caller = Caller(request);
+            var caller = await CallerOfAsync(request, ct).ConfigureAwait(false);
             if (request.Method is not ("GET" or "HEAD"))
             {
                 throw ServerProblemException.MethodNotAllowed(["GET", "HEAD"]);
@@ -269,6 +294,24 @@ public sealed partial class LanternServer
         foreach (var part in path[(v1.Length + 1)..].Split('/'))
         {
             segments.Add(PercentDecode(part) ?? throw notFound);
+        }
+
+        if (_gate is not null)
+        {
+            // Pairing is for whoever reaches the server (SPEC.md § 4.2): it takes no token.
+            if (segments is ["pairing"])
+            {
+                return request.Method == "POST"
+                    ? await PairStartAsync(request, ct).ConfigureAwait(false)
+                    : throw ServerProblemException.MethodNotAllowed(["POST"]);
+            }
+
+            if (segments is ["pairing", { Length: > 0 }])
+            {
+                return request.Method == "GET"
+                    ? await PairPollAsync(request, segments[1], ct).ConfigureAwait(false)
+                    : throw ServerProblemException.MethodNotAllowed(["GET"]);
+            }
         }
 
         var routes = new List<Route>();
@@ -292,7 +335,7 @@ public sealed partial class LanternServer
             throw notFound;
         }
 
-        var who = Caller(request);
+        var who = await CallerOfAsync(request, ct).ConfigureAwait(false);
         var route = routes.Find(r => r.Methods.Contains(request.Method))
             ?? throw ServerProblemException.MethodNotAllowed(routes.SelectMany(r => r.Methods));
         Allow(who, route.Family);
@@ -300,27 +343,6 @@ public sealed partial class LanternServer
     }
 
     private sealed record Route(string Family, string[] Methods, Func<ServerRequest, Caller, IReadOnlyList<string>, CancellationToken, Task<ServerReply>> Handler);
-
-    /// <summary>Who calls: everyone, as this server takes no token (SPEC.md § 4.2).</summary>
-    private static Caller Caller(ServerRequest request)
-    {
-        var header = request.Headers["Authorization"]?.Trim();
-        if (string.IsNullOrEmpty(header))
-        {
-            return new Caller(CallerState.Anonymous, ["library"]);
-        }
-
-        var space = header.IndexOf(' ', StringComparison.Ordinal);
-        var scheme = space < 0 ? header : header[..space];
-        var value = space < 0 ? string.Empty : header[(space + 1)..];
-        if (!scheme.Equals("bearer", StringComparison.OrdinalIgnoreCase) || value.Trim().Length == 0)
-        {
-            throw ServerProblemException.Unauthorized(
-                "This server takes no token: Authorization: Bearer <token> is the only scheme, and none is needed here.");
-        }
-
-        throw ServerProblemException.Unauthorized("Unknown, revoked or expired token.", invalidToken: true);
-    }
 
     private static void Allow(Caller caller, string family)
     {
@@ -376,6 +398,13 @@ public sealed partial class LanternServer
             features["library"] = Documents.Schema;
         }
 
+        // Whoever reaches the server may pair, with a key (SPEC.md § 4.2).
+        if (_gate is not null)
+        {
+            features["pairing"] = Documents.Schema;
+            features["signatures"] = Documents.Schema;
+        }
+
         var hello = new Handshake
         {
             Schema = Documents.Schema,
@@ -394,6 +423,7 @@ public sealed partial class LanternServer
                 Bound = caller.Name is null ? null : caller.Bound,
                 RatingCap = caller.RatingCap,
             },
+            Auth = _gate is null ? null : new HandshakeAuth { BearerOnly = _gate.Auth.BearerOnly, Skew = _gate.Auth.Skew },
             Features = features,
             Limits = new HandshakeLimits { PageSize = _limit },
             Language = _motd?.Language,
