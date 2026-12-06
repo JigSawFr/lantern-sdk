@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <ranges>
 #include <vector>
 
 #include <lantern/encoding.hpp>
@@ -170,11 +171,11 @@ Result<void> MemorySyncStore::write(std::string_view user, std::string_view coll
         }
         else
         {
-            for (auto at = undo.rbegin(); at != undo.rend(); ++at)
+            for (Undo& entry : std::views::reverse(undo))
             {
-                kept.items.erase(at->key);
-                if (at->before)
-                    kept.items.try_emplace(at->key, std::move(*at->before));
+                kept.items.erase(entry.key);
+                if (entry.before)
+                    kept.items.try_emplace(entry.key, std::move(*entry.before));
             }
             kept.rev = rev_before;
         }
