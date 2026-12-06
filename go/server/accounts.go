@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
 )
 
 // CodeAlphabet is the pairing alphabet (SPEC.md § 5.2): no 0, O, 1 or I.
@@ -40,10 +40,7 @@ func OrderedScopes(scopes []string) []string {
 
 // NewToken is a new token: `et_` and 256 random bits (SPEC.md § 5.1 asks for 128 at least).
 func NewToken() string {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		panic("lantern: no randomness: " + err.Error())
-	}
+	raw := rnd.Bytes(32)
 	return "et_" + base64.RawURLEncoding.EncodeToString(raw)
 }
 
@@ -55,19 +52,13 @@ func TokenHash(token string) string {
 
 // NewDeviceID is a device's id (SPEC.md § 5.7): `d_` and 16 hex digits.
 func NewDeviceID() string {
-	raw := make([]byte, 8)
-	if _, err := rand.Read(raw); err != nil {
-		panic("lantern: no randomness: " + err.Error())
-	}
+	raw := rnd.Bytes(8)
 	return "d_" + hex.EncodeToString(raw)
 }
 
 // NewCode is a code of the pairing alphabet, symbols long, in groups of 4 joined by `-` (SPEC.md § 5.2).
 func NewCode(symbols int) string {
-	raw := make([]byte, symbols)
-	if _, err := rand.Read(raw); err != nil {
-		panic("lantern: no randomness: " + err.Error())
-	}
+	raw := rnd.Bytes(symbols)
 	var b strings.Builder
 	for i, c := range raw {
 		if i > 0 && i%4 == 0 {

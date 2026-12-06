@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"net/http"
 	"regexp"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
 	"github.com/JigSawFr/lantern-sdk/go/schema"
 )
 
@@ -100,10 +100,7 @@ func (m *MemorySync) SetRetention(d time.Duration) {
 }
 
 func newGeneration() string {
-	raw := make([]byte, 9)
-	if _, err := rand.Read(raw); err != nil {
-		panic("lantern: no randomness: " + err.Error())
-	}
+	raw := rnd.Bytes(9)
 	return "g_" + base64.RawURLEncoding.EncodeToString(raw)
 }
 

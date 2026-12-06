@@ -108,7 +108,7 @@ func (c *Client) Pair(ctx context.Context, device string, scopes []string, opts 
 	if err := lantern.CheckPairingCode(code, c.root); err != nil {
 		return nil, err
 	}
-	spki := c.LastSPKI()
+	spki := resp.spki // the connection of this answer, not the last one the client opened
 	c.mu.Lock()
 	if spki != "" && c.tofu && c.pin == "" {
 		c.pin = spki

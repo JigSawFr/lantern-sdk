@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
 )
 
 // Signed requests (SPEC.md § 5.4, RFC 9421 HTTP Message Signatures).
@@ -63,11 +65,7 @@ func ShortFingerprint(hexSum string) (string, error) {
 
 // NewNonce is a nonce: 128 random bits, base64url, 22 characters.
 func NewNonce() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(err) // the system has no randomness: nothing safe is left to do
-	}
-	return base64.RawURLEncoding.EncodeToString(b[:])
+	return base64.RawURLEncoding.EncodeToString(rnd.Bytes(16))
 }
 
 // SigningKey is a device's Ed25519 key for one server (SPEC.md § 5.4): made at pairing, kept with

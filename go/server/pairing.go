@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
 )
 
 // Pairing (SPEC.md § 5.2), on the server's side: the codes waiting for their user, the poll
@@ -167,10 +167,7 @@ func (d *PairingDesk) purge(now time.Time) {
 }
 
 func randomText(prefix string, n int) string {
-	raw := make([]byte, n)
-	if _, err := rand.Read(raw); err != nil {
-		panic("lantern: no randomness: " + err.Error())
-	}
+	raw := rnd.Bytes(n)
 	return prefix + base64.RawURLEncoding.EncodeToString(raw)
 }
 

@@ -185,3 +185,17 @@ func httptestServer(t *testing.T, h http.Handler) string {
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
+
+func TestOpenPeerRefusesAddressesThatAreNotHTTP(t *testing.T) {
+	c, err := client.New("http://127.0.0.1:1", client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("a", 64)
+	for _, url := range []string{"file:///etc/passwd", "ftp://192.168.1.2/x", "http://", "//192.168.1.2", "http://user:pw@192.168.1.2:9", "192.168.1.2:8080"} {
+		_, err := c.OpenPeer(context.Background(), &lantern.Peer{URL: url}, "grant", 1, sha, 0, nil)
+		if err == nil || !strings.Contains(err.Error(), "peer address") {
+			t.Errorf("%q: %v", url, err)
+		}
+	}
+}

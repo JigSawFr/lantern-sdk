@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
+	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
 	"github.com/JigSawFr/lantern-sdk/go/schema"
 )
 
@@ -82,10 +82,7 @@ func (m *MemoryLibrary) File(_ context.Context, id string) (File, error) {
 }
 
 func randomID(prefix string, n int) string {
-	raw := make([]byte, n)
-	if _, err := rand.Read(raw); err != nil {
-		panic("lantern: no randomness: " + err.Error())
-	}
+	raw := rnd.Bytes(n)
 	return prefix + base64.RawURLEncoding.EncodeToString(raw)
 }
 
