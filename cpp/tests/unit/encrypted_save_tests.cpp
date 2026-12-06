@@ -111,7 +111,7 @@ TEST_CASE("encrypted saves: an archive that changes between two passes is refuse
     REQUIRE(source);
     const auto digest = source->digest(); // the digest's pass
     REQUIRE(digest);
-    std::vector<std::byte> out(source->size());
+    std::vector<std::byte> out(static_cast<std::size_t>(source->size()));
     REQUIRE(source->read(0, out)); // the sending's pass: the same bytes
     archive.bytes[save_chunk_size + 5] = std::byte { 8 }; // the last chunk changes
     std::array<std::byte, 16> head {};
