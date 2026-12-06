@@ -14,6 +14,7 @@
 #include <string_view>
 #include <utility>
 
+#include <lantern/hkdf.hpp>
 #include <lantern/accounts.hpp>
 #include <lantern/homebrew.hpp>
 #include <lantern/server.hpp>
@@ -1187,6 +1188,7 @@ LANTERN_API lantern_status lantern_server_create(const lantern_server_options* o
         std::array<std::uint8_t, 32> seed {};
         std::memcpy(seed.data(), given.grant_seed, seed.size());
         made.grant_seed = seed;
+        lantern::secure_wipe(seed);
     }
     if (given.grant_lifetime != 0)
         made.grant_lifetime = given.grant_lifetime;

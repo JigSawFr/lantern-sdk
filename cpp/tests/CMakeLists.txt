@@ -58,6 +58,7 @@ if (LANTERN_BUILD_TESTS)
         unit/server_sync_tests.cpp
         unit/server_tests.cpp
         unit/signing_tests.cpp
+        unit/url_tests.cpp
         unit/static_export_tests.cpp
         unit/v04_client_tests.cpp
         unit/v05_client_tests.cpp

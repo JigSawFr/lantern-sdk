@@ -15,6 +15,9 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
+#if defined(__linux__) || defined(__FreeBSD__)
+#include <sys/random.h>
+#endif
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -24,6 +27,22 @@ namespace lantern::posix
 
 Result<void> SystemRandom::fill(std::span<std::uint8_t> out)
 {
+#if defined(__linux__) || defined(__FreeBSD__)
+    // getrandom(2): no descriptor to open for each call, and no failure when the process has none left
+    while (!out.empty())
+    {
+        const ssize_t got = ::getrandom(out.data(), out.size(), 0);
+        if (got < 0 && errno == EINTR)
+            continue;
+        if (got < 0 && errno == ENOSYS)
+            break; // an old kernel: /dev/urandom below
+        if (got <= 0)
+            return fail(Category::storage, "getrandom gave nothing");
+        out = out.subspan(static_cast<std::size_t>(got));
+    }
+    if (out.empty())
+        return {};
+#endif
     const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return fail(Category::storage, "no /dev/urandom");

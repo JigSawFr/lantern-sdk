@@ -1,3 +1,4 @@
+#include <lantern/hkdf.hpp>
 #include <lantern/client.hpp>
 
 #include "client_internal.hpp"
@@ -435,6 +436,7 @@ Result<void> Client::set_bearer_token(std::string_view token)
 {
     if (!bearer_token(token))
         return fail(Category::usage, "not a bearer token (RFC 6750)");
+    wipe_token();
     token_.assign(token);
     signer_.reset();
     return {};
@@ -455,15 +457,26 @@ Result<void> Client::set_credentials(std::string_view token, const DeviceKey& ke
         return set;
     if (auto used = use_key(key); !used)
     {
-        token_.clear();
+        wipe_token();
         return used;
     }
     return {};
 }
 
+Client::~Client()
+{
+    wipe_token();
+}
+
+void Client::wipe_token() noexcept
+{
+    secure_wipe(std::as_writable_bytes(std::span(token_.data(), token_.size())));
+    token_.clear();
+}
+
 void Client::clear_bearer_token() noexcept
 {
-    token_.clear();
+    wipe_token();
     signer_.reset();
 }
 
