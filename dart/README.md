@@ -47,12 +47,21 @@ there.
     id forms, version codes, cheat and homebrew paths; whether a client installs
     an app and which variant it prefers (`package:lantern_protocol/variants.dart`);
     rating caps (`hiddenByCap`, `stricterCap`, SPEC.md § 5.6).
+- **Device keys and signed requests** (SPEC.md § 5.4, RFC 9421):
+  `SigningKey` (from a seed the caller drew; `signRequest` gives
+  `Content-Digest`, `Signature-Input` and `Signature`), `verifyRequest` for a
+  server (the refusals of § 5.4 in their order, with a `NonceCache`),
+  `targetUri`, `acceptSignature`. Ed25519 is the pure-Dart one of `cryptography`
+  behind the strict equation of § 8.4: keys and points of small order,
+  non-canonical encodings and an `S` not reduced are refused, as the vectors
+  `signatures` and `ed25519-refused` check. The operations answer with a `Future`;
+  nothing draws random bytes or reads a clock.
 - **The errors** are all a `LanternException` (`DocumentException`,
   `ProblemException`, `PinMismatchException`…); nothing else is thrown on
   purpose.
 
 The core compiles for the web too (`tools/web_smoke.dart` is compiled to
-JavaScript in CI). Not there yet: the signatures, the client, the server toolkit
+JavaScript in CI). Not there yet: the client, the server toolkit
 and the static libraries, in slices (`plans/lantern/sdk-dart.md` of the
 workbench).
 
@@ -66,7 +75,7 @@ python3 tools/generate.py            # the classes, after the specification move
 dart format . && dart analyze --fatal-infos && dart test
 ```
 
-Dart 3.10 or newer. One runtime dependency, [`cryptography`](https://pub.dev/packages/cryptography) (pure Dart, for the SHA-256 now, and for ed25519 and the encrypted saves later); `lints` and `test` for development.
+Dart 3.10 or newer. One runtime dependency, [`cryptography`](https://pub.dev/packages/cryptography) (pure Dart, for the SHA-256 and ed25519, and for the encrypted saves later); `lints` and `test` for development.
 
 ## Licence
 

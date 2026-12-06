@@ -25,6 +25,7 @@ export 'src/limits.dart'
     show clip, ijsonProblem, jsonDepth, loadJson, printable, utf8Length;
 export 'src/problem.dart';
 export 'src/ratings.dart';
+export 'src/signatures.dart';
 export 'src/spki.dart';
 export 'src/uid.dart';
 export 'src/vocabulary.dart'
