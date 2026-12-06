@@ -11,6 +11,7 @@
 #include <lantern/device_key.hpp>
 #include <lantern/digest.hpp>
 #include <lantern/ed25519.hpp>
+#include <lantern/hkdf.hpp>
 #include <lantern/http_signature.hpp>
 #include <lantern/tls.hpp>
 
@@ -236,7 +237,7 @@ LANTERN_API lantern_status lantern_device_key_from_seed(const uint8_t seed[32],
     lantern::KeySeed copy {};
     std::memcpy(copy.data(), seed, copy.size());
     auto key = lantern::DeviceKey::from_seed(copy);
-    std::ranges::fill(copy, std::uint8_t { 0 });
+    lantern::secure_wipe(copy);
     return give_key(std::move(key), allocator, out, error);
 }
 
@@ -251,7 +252,7 @@ LANTERN_API void lantern_device_key_seed(const lantern_device_key* key, uint8_t 
         return;
     auto seed = as_key(key)->seed();
     std::memcpy(out, seed.data(), seed.size());
-    std::ranges::fill(seed, std::uint8_t { 0 });
+    lantern::secure_wipe(seed);
 }
 
 LANTERN_API void lantern_device_key_public_key(const lantern_device_key* key, uint8_t out[32])

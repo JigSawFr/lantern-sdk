@@ -525,6 +525,13 @@ class Client
 
     [[nodiscard]] Allocator allocator() const noexcept { return allocator_; }
 
+    // Wipes the bearer token before its memory is freed; a Client holds references: no assignment
+    ~Client();
+    Client(const Client&)            = default;
+    Client(Client&&)                 = default;
+    Client& operator=(const Client&) = delete;
+    Client& operator=(Client&&)      = delete;
+
   private:
     Client(Transport& transport, const ClientConfig& config);
 
@@ -584,6 +591,7 @@ class Client
     String user_agent_;
     String platform_;
     String accept_language_;
+    void wipe_token() noexcept; // overwrites the token before it is dropped
     String token_;
     String base_;
     String accept_schema_;

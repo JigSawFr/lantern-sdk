@@ -44,6 +44,15 @@ Result<UrlParts> split_url(std::string_view url) noexcept
     out.target                  = rest.substr(slash);
     if (out.target.contains('#'))
         return fail(Category::usage, "a URL with a fragment");
+    // The target goes into the request line as it is: a control character or a space (CR, LF, NUL, DEL...)
+    // would end the line or the header and let a URL a server gave inject a request
+    if (std::ranges::any_of(out.target,
+            [](char c)
+            {
+                const auto byte = static_cast<unsigned char>(c);
+                return byte <= 0x20 || byte == 0x7f;
+            }))
+        return fail(Category::usage, "a URL with a space or a control character");
     if (out.target.empty())
         out.target = "/";
     else if (out.target.front() != '/')
