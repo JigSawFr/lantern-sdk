@@ -6,10 +6,11 @@
 //     python3 spec/conformance/run.py http://127.0.0.1:8090/
 //
 // It speaks plain HTTP on a loopback address only (SPEC.md § 2): TLS is the application's, and this demo has none.
+// `--pairing public` (or `private`, which asks for a token) also pairs devices (SPEC.md § 5.2) and takes tokens
+// bound to a key (§ 5.4). A demo has no sign-in, so it approves nothing: an application's own page calls
+// `LanternServer.ApprovePairingAsync`, as the tests do.
 
 using System.Net;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Lantern;
 using Lantern.Demo;
 using Lantern.Server;
@@ -19,15 +20,9 @@ using Microsoft.Extensions.Logging;
 
 if (args.Contains("--families"))
 {
-    // What tools/check_matrix.py reads: the specification's families and those this demo's server offers to its anonymous caller
-    var offered = new LanternServer(DemoLibrary.Create(), new ServerOptions { Uid = DemoLibrary.Uid, Name = "Demo shelf" });
-    var reply = await offered.HandleAsync(new ServerRequest("GET", LanternServer.WellKnown));
-    var hello = Handshake.FromJson(JsonDocument.Parse(await reply.BytesAsync()).RootElement);
-    Console.WriteLine(new JsonObject
-    {
-        ["families"] = new JsonArray([.. Vocabulary.Families.Select(f => (JsonNode?)f)]),
-        ["server"] = new JsonArray([.. Vocabulary.Families.Where(f => hello.Features.GetValueOrDefault(f) > 0).Select(f => (JsonNode?)f)]),
-    }.ToJsonString());
+    // What tools/check_matrix.py reads: the specification's families and those this demo's server offers to a
+    // device it paired, which holds every scope the server has
+    Console.WriteLine(await Families.RunAsync());
     return 0;
 }
 
@@ -40,10 +35,26 @@ if (colon < 0 || !int.TryParse(addr[(colon + 1)..], out var port) || port is < 0
     return 1;
 }
 
+ServerAuth? auth = null;
+var mode = Argument(args, "--pairing");
+if (mode is not null)
+{
+    if (mode is not ("public" or "private"))
+    {
+        await Console.Error.WriteLineAsync($"demo: --pairing: public or private, not {mode}");
+        return 1;
+    }
+
+    var accounts = new MemoryAccounts();
+    accounts.Insert(new AccountInfo("demo", Families.Held));
+    auth = new ServerAuth(accounts, new MemoryTokens()) { Public = mode == "public", Admin = accounts };
+}
+
 var server = new LanternServer(
     DemoLibrary.Create(),
     new ServerOptions
     {
+        Auth = auth,
         Uid = DemoLibrary.Uid,
         Name = "Demo shelf",
         Base = DemoLibrary.Base,

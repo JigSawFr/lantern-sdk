@@ -105,6 +105,34 @@ public static partial class Signatures
         return y >= FieldPrime;
     }
 
+    private static readonly BigInteger CurveD =
+        BigInteger.Remainder(-121665 * BigInteger.ModPow(121666, FieldPrime - 2, FieldPrime) + FieldPrime, FieldPrime);
+
+    /// <summary>
+    /// Whether <paramref name="key"/> (32 bytes) may be a device's public key (SPEC.md § 5.4): a canonical encoding
+    /// of a point on the curve that is not of small order.
+    /// </summary>
+    public static bool AcceptableDeviceKey(ReadOnlySpan<byte> key)
+    {
+        if (key.Length != 32 || RefusedPoint(key))
+        {
+            return false;
+        }
+
+        var y = LittleEndian(key) & ((BigInteger.One << 255) - 1);
+        var y2 = y * y % FieldPrime;
+        var u = (y2 - 1 + FieldPrime) % FieldPrime;
+        var v = (CurveD * y2 + 1) % FieldPrime;
+        if (v.IsZero)
+        {
+            return false;
+        }
+
+        // x² = u / v must be a square in the field (Euler's criterion)
+        var w = u * BigInteger.ModPow(v, FieldPrime - 2, FieldPrime) % FieldPrime;
+        return w.IsZero || BigInteger.ModPow(w, (FieldPrime - 1) >> 1, FieldPrime).IsOne;
+    }
+
     /// <summary>
     /// Verifies an Ed25519 signature as § 8.4 requires: a key or an R of small order, a key or an R that is not
     /// canonical, or an S of L or more, never verifies, whatever the equation says.

@@ -58,6 +58,12 @@ public sealed record ServerOptions
     /// <summary>Its <c>max-age</c> in seconds (31536000 by default, six months at least).</summary>
     public int HstsMaxAge { get; init; } = 31536000;
 
+    /// <summary>
+    /// How the server knows who calls and pairs devices (SPEC.md § 5); <c>null</c>, the default, serves the library
+    /// to everyone and takes no token.
+    /// </summary>
+    public ServerAuth? Auth { get; init; }
+
     /// <summary>Told of what fails in the server (a library's error), before it answers 500.</summary>
     public ErrorHook? OnError { get; init; }
 
