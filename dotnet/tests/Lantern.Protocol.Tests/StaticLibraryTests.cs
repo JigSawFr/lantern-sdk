@@ -66,8 +66,18 @@ public sealed partial class StaticLibraryTests : IClassFixture<StaticLibraryTest
             var app = Library.AddAppBytes(
                 new App
                 {
-                    Id = string.Empty, Platform = "switch", TitleId = id, AppId = id, Type = "base", VersionCode = code, Name = "Big Game",
-                    Size = 0, Format = "nsp", Sha256 = string.Empty, File = string.Empty, Added = "2026-11-01T12:00:00Z",
+                    Id = string.Empty,
+                    Platform = "switch",
+                    TitleId = id,
+                    AppId = id,
+                    Type = "base",
+                    VersionCode = code,
+                    Name = "Big Game",
+                    Size = 0,
+                    Format = "nsp",
+                    Sha256 = string.Empty,
+                    File = string.Empty,
+                    Added = "2026-11-01T12:00:00Z",
                 },
                 data);
             return Library.AddChunkIndexAsync(app.Id, 65536).GetAwaiter().GetResult();
@@ -174,8 +184,16 @@ public sealed partial class StaticLibraryTests : IClassFixture<StaticLibraryTest
     private static JsonElement AppDoc(string id, string file, string? hash = null, long size = 3) => JsonDocument.Parse(
         new JsonObject
         {
-            ["id"] = id, ["platform"] = "switch", ["title_id"] = TitleId, ["app_id"] = TitleId, ["type"] = "base", ["version_code"] = 0,
-            ["size"] = size, ["format"] = "nsp", ["sha256"] = hash ?? Sha, ["file"] = file,
+            ["id"] = id,
+            ["platform"] = "switch",
+            ["title_id"] = TitleId,
+            ["app_id"] = TitleId,
+            ["type"] = "base",
+            ["version_code"] = 0,
+            ["size"] = size,
+            ["format"] = "nsp",
+            ["sha256"] = hash ?? Sha,
+            ["file"] = file,
         }.ToJsonString()).RootElement;
 
     private static Dictionary<string, object?> Page(params object[] items) => new Dictionary<string, object?> { ["schema"] = 1, ["items"] = items, ["next"] = null };
@@ -638,7 +656,9 @@ public sealed partial class StaticLibraryTests : IClassFixture<StaticLibraryTest
         var library = new MemoryLibrary("/api/lantern");
         library.AddTitle(new Title
         {
-            Platform = "switch", TitleId = TitleId, Name = "Frost Garden",
+            Platform = "switch",
+            TitleId = TitleId,
+            Name = "Frost Garden",
             Icon = new Image { Url = "media/icon.png" },
             Banner = new Image { Url = "/media/banner.png" },
             Screenshots = [new Image { Url = "https://img.example.org/a.png", External = true }, new Image { Url = "../a.png" }, new Image { Url = "media/b.png" }],
