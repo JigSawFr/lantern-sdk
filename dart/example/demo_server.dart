@@ -1,6 +1,3 @@
-// SPDX-FileCopyrightText: 2026 JigSawFr
-// SPDX-License-Identifier: MIT
-
 // Serves a small fictional library with the Dart server, for the conformance
 // suite and for trying a client.
 //
@@ -27,9 +24,9 @@ String? _argument(List<String> arguments, String name) {
 
 Future<void> main(List<String> arguments) async {
   final addr = _argument(arguments, '--addr') ?? '127.0.0.1:8090';
-  final cut = addr.lastIndexOf(':');
-  final host = addr.substring(0, cut);
-  final port = int.tryParse(addr.substring(cut + 1));
+  final split = splitAddress(addr);
+  final host = split?.$1 ?? '';
+  final port = split?.$2;
   if (port == null || !(await InternetAddress.lookup(host)).first.isLoopback) {
     stderr.writeln(
       'demo: plain HTTP is for a loopback address only (SPEC.md § 2); '
@@ -45,11 +42,11 @@ Future<void> main(List<String> arguments) async {
       exit(1);
     }
     final accounts = MemoryAccounts()
-      ..insert(const AccountInfo('demo', ['library']));
+      ..insert(const AccountInfo('demo', ['library', 'cheats.write']));
     auth = ServerAuth(accounts, MemoryTokens(), public: mode == 'public');
   }
   final server = LanternServer(
-    demoLibrary(),
+    await demoLibrary(),
     ServerOptions(
       uid: demoUid,
       name: 'Demo shelf',
@@ -62,5 +59,6 @@ Future<void> main(List<String> arguments) async {
     ),
   );
   final http = await serve(server, address: host, port: port);
-  stderr.writeln('demo: serving on http://$host:${http.port}$demoBase/v1');
+  final shown = host.contains(':') ? '[$host]' : host;
+  stderr.writeln('demo: serving on http://$shown:${http.port}$demoBase/v1');
 }

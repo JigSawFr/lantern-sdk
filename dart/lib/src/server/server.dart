@@ -10,7 +10,9 @@
 /// HTTP server) hands it requests.
 ///
 /// This version serves the family `library` (the handshake, the apps, what a
-/// device is missing, the files with ranges and their digest) and the way to a
+/// device is missing, the files with ranges and their digest), the families
+/// that read the library besides it (`titles`, `changes`, `sections`,
+/// `homebrew`, `cheats`, which a [LanternLibrary] offers) and the way to a
 /// token: pairing (SPEC.md § 5.2) and signed requests (§ 5.4). Given no
 /// [ServerOptions.auth], it serves the library to everyone, the scope `library`
 /// for each, and refuses a request that carries a token with 401, as § 4.2
@@ -37,6 +39,7 @@ import '../generated/models.dart' as gen show scopes;
 import '../homebrew.dart' show caselessKey;
 import '../limits.dart' as limits;
 import '../missing.dart' show missingApps;
+import '../profiles.dart' show profile, titleIdOk;
 import '../ratings.dart' show hiddenByCap, stricterCap;
 import '../signatures.dart';
 import '../transport.dart' show Headers;
@@ -50,6 +53,7 @@ import 'seal.dart';
 import 'time.dart';
 
 part 'cors.dart';
+part 'families.dart';
 part 'files.dart';
 part 'pairing.dart';
 part 'respond.dart';
@@ -278,6 +282,7 @@ final class LanternServer extends _Core
   @override
   final _Gate? _gate;
   final int Function() _clock;
+  Future<void> _cheatsTail = Future<void>.value();
 
   LanternServer._(this._lib, ServerOptions o, this._fixed, this._origins)
     : _uid = o.uid,
@@ -475,31 +480,42 @@ final class LanternServer extends _Core
           segments[0] == 'files' &&
           segments[1].isNotEmpty)
         _Route('library', ['GET', 'HEAD'], (r, c, s) => _file(r, c, s[1])),
+      ..._familyRoutes(segments),
     ];
+    // A route of a family the server does not have is not one; so a method of
+    // a family it has not (writing cheat sets) is one the route does not take.
+    routes.removeWhere((r) => !_offers(r.family));
     if (routes.isEmpty) {
       throw notFound;
     }
     final caller = await _caller(request);
     final route = routes.where((r) => r.methods.contains(request.method));
     if (route.isEmpty) {
-      final allowed = <String>[for (final r in routes) ...r.methods];
+      final allowed = <String>{for (final r in routes) ...r.methods}.toList();
       throw ServerProblem.methodNotAllowed(allowed);
     }
-    _allow(caller, route.first.family);
+    _allow(caller, _scopeOfFamily(route.first.family));
     return route.first.handler(request, caller, segments);
   }
 
-  /// The platforms the server has something for (SPEC.md § 4.2): those of its
-  /// apps, but `web` (Annex A.7).
-  List<String> _platforms(List<App> apps) {
+  Future<List<String>> _platforms(List<App> apps) async {
     final fixed = _fixed;
     if (fixed != null) {
       return fixed;
     }
-    return ({for (final a in apps) a.platform}..remove('web')).toList()..sort();
+    final found = <String>{for (final a in apps) a.platform};
+    if (_lib.offers('titles')) {
+      found.addAll([for (final t in await _lib.titles(const [])) t.platform]);
+    }
+    if (_lib.offers('homebrew')) {
+      found.addAll([for (final h in await _lib.homebrew(const [])) h.platform]);
+    }
+    if (_lib.offers('cheats')) {
+      found.addAll([for (final c in await _lib.cheats()) c.platform]);
+    }
+    return (found..remove('web')).toList()..sort();
   }
 
-  /// An app with its `file` completed with the base when it holds an id alone.
   App _complete(App app) {
     if (app.file.contains('/')) {
       return app;
@@ -539,8 +555,17 @@ final class LanternServer extends _Core
     final apps = await _allApps();
     final features = <String, int>{for (final f in vocabulary.families) f: 0};
     // A family is offered to the callers that hold its scope (SPEC.md § 4.2).
-    if (_allows(caller, 'library')) {
-      features['library'] = docs.schema;
+    for (final family in const [
+      'library',
+      'titles',
+      'changes',
+      'sections',
+      'homebrew',
+      'cheats',
+    ]) {
+      if (_offers(family) && _allows(caller, _scopeOfFamily(family))) {
+        features[family] = docs.schema;
+      }
     }
     // Whoever reaches the server may pair, with a key (SPEC.md § 4.2).
     if (_gate != null) {
@@ -557,7 +582,7 @@ final class LanternServer extends _Core
           : Software(name: _software.$1, version: _software.$2),
       base: base,
       versions: const [1],
-      platforms: _platforms(apps),
+      platforms: await _platforms(apps),
       motd: _motd?.$1,
       account: Account(
         name: caller.name,
@@ -590,9 +615,18 @@ final class LanternServer extends _Core
     List<App> apps,
     String scope,
     _Sort sort,
-  ) {
+  ) async {
     final size = pageSize(q['page_size'], _size, _limit);
-    final page = _cursors.paginate(apps, sort.key, size, q['cursor'], scope);
+    final releases = sort == _Sort.byRelease
+        ? await _releases()
+        : const <(String, String), int>{};
+    final page = _cursors.paginate(
+      apps,
+      (a) => sort.key(a, releases),
+      size,
+      q['cursor'],
+      scope,
+    );
     return _jsonReply(
       request,
       200,
@@ -607,18 +641,16 @@ final class LanternServer extends _Core
 
   Future<List<App>> _visibleApps(Caller caller) async {
     final apps = await _allApps();
-    final cap = caller.ratingCap;
-    if (cap == null) {
+    if (caller.ratingCap == null) {
       return apps;
     }
-    // This library describes no titles, so nothing it serves is rated.
+    final hider = await _hider(caller);
     return [
       for (final a in apps)
-        if (!hiddenByCap(const <Rating>[], cap)) a,
+        if (!hider.hides(a.platform, a.titleId)) a,
     ];
   }
 
-  /// `GET <base>/v1/apps` (SPEC.md § 6.2).
   Future<ServerReply> _apps(ServerRequest request, Caller caller) async {
     final q = _query(request);
     final platform = _platformOf(request, q, false);
@@ -732,16 +764,28 @@ final class LanternServer extends _Core
   }
 
   Future<bool> _fileHidden(Caller caller, String id) async {
-    final cap = caller.ratingCap;
-    if (cap == null || !hiddenByCap(const <Rating>[], cap)) {
+    if (caller.ratingCap == null) {
       return false;
     }
+    final hider = await _hider(caller);
     final tail = '/files/$id';
-    return (await _allApps()).any((a) => a.file.endsWith(tail));
+    if ((await _allApps()).any(
+      (a) => a.file.endsWith(tail) && hider.hides(a.platform, a.titleId),
+    )) {
+      return true;
+    }
+    if (_lib.offers('homebrew')) {
+      for (final e in await _lib.homebrew(const [])) {
+        if (hider.hidesHomebrew(e) &&
+            [e.package, ...?e.packages].any((p) => p.file.endsWith(tail))) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 }
 
-/// How a list of apps is ordered (SPEC.md § 6.2).
 enum _Sort {
   byName('name'),
   byAdded('added'),
@@ -757,13 +801,17 @@ enum _Sort {
     _ => throw ServerProblem.badRequest('sort is name, added, release.'),
   };
 
-  SortKey key(App app) => switch (this) {
+  SortKey key(App app, Map<(String, String), int> releases) => switch (this) {
     _Sort.byAdded => <Object>[
       -(app.added == null ? 0 : parseRfc3339(app.added!) ?? 0),
       app.id,
     ],
-    // No titles here: no app has a release, so they all come last, by id.
-    _Sort.byRelease => <Object>[1, 0, app.id],
+    // Newest first by the title's release; an app of a title with none comes
+    // last, by id.
+    _Sort.byRelease => switch (releases[(app.platform, app.titleId)]) {
+      final day? => <Object>[0, -day, app.id],
+      null => <Object>[1, 0, app.id],
+    },
     _Sort.byName => <Object>[caselessKey(app.name ?? ''), app.id],
   };
 }

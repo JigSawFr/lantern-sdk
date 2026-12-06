@@ -56,9 +56,9 @@ Future<void> main() async {
   }
 
   final accounts = MemoryAccounts()
-    ..insert(const AccountInfo('demo', ['library']));
+    ..insert(const AccountInfo('demo', ['library', 'cheats.write']));
   final server = LanternServer(
-    demoLibrary(entropy: entropy),
+    await demoLibrary(entropy: entropy),
     ServerOptions(
       uid: demoUid,
       name: 'Demo shelf',

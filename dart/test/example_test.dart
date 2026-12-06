@@ -147,6 +147,39 @@ void main() {
     );
 
     test(
+      'serve_families.dart serves titles, homebrew, cheats and a shelf',
+      () async {
+        final port = await freePort();
+        final apps = await served('example/serve_families.dart', ['$port']);
+        expect(apps.single.name, 'A fictional game');
+        final transport = IoTransport();
+        addTearDown(transport.close);
+        final client = Client(
+          'http://127.0.0.1:$port/',
+          transport,
+          ClientOptions(platform: 'switch', userAgent: 'ExampleTest/1.0'),
+        );
+        final titles = await client.titles(['0100AB1200010000']);
+        expect(titles.titles.single.publisher, 'Fjord Works');
+        expect(
+          (await client.homebrewList()).items.single.id,
+          'org.example.hello',
+        );
+        final sets = await client.cheatSets(
+          '0100AB1200010000',
+          buildId: '4A1B2C3D4E5F6071',
+        );
+        expect(sets.cheats.single.source, 'My list');
+        expect(
+          utf8.decode(await client.cheatText(sets.cheats.single)),
+          contains('lamp oil'),
+        );
+        expect((await client.sections()).sections.single.id, 'new');
+        expect((await client.changes()).since, isNotEmpty);
+      },
+    );
+
+    test(
       'demo_server.dart serves the demo library, on a loopback address only',
       () async {
         final port = await freePort();
