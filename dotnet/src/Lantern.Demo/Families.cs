@@ -38,6 +38,8 @@ internal static class Families
                 Base = DemoLibrary.Base,
                 Auth = new ServerAuth(accounts, new MemoryTokens()) { Entropy = Entropy, Admin = accounts },
                 Entropy = Entropy,
+                Saves = new SaveOptions(new MemorySaves()),
+                Requests = new MemoryRequests(),
             });
         var seed = new byte[32];
         for (var i = 0; i < seed.Length; i++)

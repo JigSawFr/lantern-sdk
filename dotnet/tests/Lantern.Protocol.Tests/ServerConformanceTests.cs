@@ -18,11 +18,26 @@ namespace Lantern.Tests;
 public sealed partial class ServerConformanceTests
 {
     /// <summary>The conformance levels the demo server reaches (SPEC.md § 17): tools/site_data.py reads them from here for the site.</summary>
-    public const string Levels = "Lantern Core";
+    public const string Levels = "Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves";
+
+    /// <summary>The levels reached without a token.</summary>
+    public const string AnonymousLevels = "Lantern Core +titles +homebrew +cheats";
 
     private static readonly string[] Required =
     [
         "handshake.well-known", "handshake.v1", "handshake.platforms", "auth.unknown-token", "apps.list", "files.range", "cors.preflight",
+        "changes.token", "changes.bad-token", "titles.known", "titles.unknown", "titles.bulk", "titles.bulk-limit", "titles.images", "titles.changes",
+        "titles.bad-token", "homebrew.entries", "homebrew.pages", "homebrew.filters", "homebrew.packages", "homebrew.manifests", "homebrew.updates",
+        "homebrew.updates-platform", "homebrew.unknown", "cheats.sets", "cheats.text", "cheats.unknown", "schema.refused.homebrew",
+    ];
+
+    /// <summary>The checks that pass only with a token that may write cheat sets, save, ask and administer.</summary>
+    private static readonly string[] RequiredWithWrite =
+    [
+        "cheats.write-cycle", "saves.limits", "saves.list", "saves.no-platform", "saves.upload", "saves.read", "saves.upload-digest",
+        "saves.upload-too-large", "saves.single", "saves.cleanup", "e2e.upload", "requests.list", "requests.create", "requests.delete",
+        "admin.refused", "admin.users", "admin.pairings", "admin.rating-cap", "admin.refuse", "admin.devices", "admin.invitations",
+        "admin.requests", "admin.users-write", "admin.users-delete", "invitations.rate-limit", "schema.refused.saves", "schema.refused.requests",
     ];
 
     private static readonly string[] Discovery = ["discovery.reply", "discovery.rate", "discovery.dns-sd"];
@@ -101,8 +116,8 @@ public sealed partial class ServerConformanceTests
             "--dns-sd", "127.0.0.1:" + mdns.ToString(System.Globalization.CultureInfo.InvariantCulture),
         ]);
         Assert.Matches(Passed(), output);
-        Assert.Contains("Levels reached (SPEC.md § 17, draft 0.11): " + Levels + "\n", output, StringComparison.Ordinal);
-        foreach (var id in Required.Concat(Discovery))
+        Assert.Contains("Levels reached (SPEC.md § 17, draft 0.11): " + AnonymousLevels + "\n", output, StringComparison.Ordinal);
+        foreach (var id in Required.Concat(Discovery).Append("cheats.write"))
         {
             var lines = output.Split('\n').Where(l => Regex.IsMatch(l, @"^\w+\s+§ \S+\s+" + Regex.Escape(id) + @"\s")).ToList();
 
@@ -125,12 +140,17 @@ public sealed partial class ServerConformanceTests
         }
 
         var accounts = new MemoryAccounts();
-        accounts.Insert(new AccountInfo("mila", ["library"]));
-        await using var served = await Served.StartAsync(Served.Options() with { Auth = new ServerAuth(accounts, new MemoryTokens()) { PairInterval = 1 } });
+        accounts.Insert(new AccountInfo("mila", ["library", "cheats.write", "saves", "requests", "admin"]));
+        await using var served = await Served.StartAsync(Served.Options() with
+        {
+            Auth = new ServerAuth(accounts, new MemoryTokens()) { PairInterval = 1, Admin = accounts },
+            Saves = new SaveOptions(new MemorySaves()),
+            Requests = new MemoryRequests(),
+        });
         var key = SigningKey.FromSeed([.. Enumerable.Range(0, 32).Select(i => (byte)(7 * i + 1))]);
         using var transport = new HttpTransport();
         var device = new LanternClient(served.Url, transport, new ClientOptions { Platform = "switch" });
-        var pairing = await device.PairAsync("Conformance console", ["library"], new PairOptions { Key = key });
+        var pairing = await device.PairAsync("Conformance console", ["library", "cheats.write", "saves", "requests", "admin"], new PairOptions { Key = key });
         await served.Server.ApprovePairingAsync(served.Server.PendingPairings().Single().Id, "mila");
         await Task.Delay(1100);
         var token = (await device.PollPairingAsync(pairing))!;
@@ -139,13 +159,14 @@ public sealed partial class ServerConformanceTests
         {
             var keyFile = Path.Combine(folder.FullName, "device.key");
             await File.WriteAllTextAsync(keyFile, key.SeedBase64);
-            var output = await RunAsync([served.Url, "--origin", DemoLibrary.Origin, "--token", token.Token, "--key", keyFile]);
+            var output = await RunAsync([served.Url, "--origin", DemoLibrary.Origin, "--admin-writes", "--token", token.Token, "--key", keyFile]);
             Assert.Matches(Passed(), output);
             Assert.DoesNotContain("FAIL", output, StringComparison.Ordinal);
             Assert.Contains("Levels reached (SPEC.md § 17, draft 0.11): " + Levels + "\n", output, StringComparison.Ordinal);
-            foreach (var id in Required)
+            foreach (var id in Required.Concat(RequiredWithWrite))
             {
                 var lines = output.Split('\n').Where(l => Regex.IsMatch(l, @"^\w+\s+§ \S+\s+" + Regex.Escape(id) + @"\s")).ToList();
+                Assert.True(lines.Count > 0 || !RequiredWithWrite.Contains(id), id + " did not run:\n" + output);
                 Assert.All(lines, l => Assert.StartsWith("PASS", l, StringComparison.Ordinal));
             }
         }

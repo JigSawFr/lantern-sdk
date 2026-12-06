@@ -42,7 +42,7 @@ public sealed partial class LanternServer
                         (text.Length == 0 || HomebrewRules.CaselessKey(a.Name ?? string.Empty).Contains(needle, StringComparison.Ordinal)))
             .ToList();
         var scope = Listings.ScopeOf(Parts("apps", platform ?? string.Empty, kind, format, titleId, text, sort.Word));
-        return AppsPage(request, q, found, scope, sort);
+        return await AppsPageAsync(request, q, found, scope, sort, ct).ConfigureAwait(false);
     }
 
     /// <summary><c>POST &lt;base&gt;/v1/apps/missing</c> (SPEC.md § 6.3).</summary>
@@ -91,7 +91,7 @@ public sealed partial class LanternServer
 
         var scope = Listings.ScopeOf(new JsonArray(
             "missing", platform, installed, wants, StringsOrNull(formats), StringsOrNull(satisfies), sort.Word));
-        return AppsPage(request, q, found, scope, sort);
+        return await AppsPageAsync(request, q, found, scope, sort, ct).ConfigureAwait(false);
     }
 
     /// <summary><c>GET &lt;base&gt;/v1/files/{id}</c> (SPEC.md § 6.6).</summary>
@@ -108,15 +108,24 @@ public sealed partial class LanternServer
 
     private async Task<bool> FileHiddenAsync(Caller caller, string id, CancellationToken ct)
     {
-        var cap = caller.RatingCap;
-        if (cap is null || !Ratings.HiddenByCap([], cap))
+        if (caller.RatingCap is null)
         {
             return false;
         }
 
+        var hider = await HiderAsync(caller, ct).ConfigureAwait(false);
         var tail = "/files/" + id;
-        return (await AllAppsAsync(ct).ConfigureAwait(false)).Exists(a => a.File.EndsWith(tail, StringComparison.Ordinal));
+        if ((await AllAppsAsync(ct).ConfigureAwait(false)).Exists(a => a.File.EndsWith(tail, StringComparison.Ordinal) && hider.Hides(a.Platform, a.TitleId)))
+        {
+            return true;
+        }
+
+        return _library.Offers("homebrew") &&
+               (await _library.HomebrewAsync([], ct).ConfigureAwait(false))
+                   .Any(e => hider.HidesHomebrew(e) && PackagesOf(e).Any(p => p.File.EndsWith(tail, StringComparison.Ordinal)));
     }
+
+    private static IEnumerable<Package> PackagesOf(Homebrew entry) => [entry.Package, .. entry.Packages ?? []];
 
     private static JsonArray Parts(params string[] parts)
     {
@@ -230,12 +239,12 @@ public sealed partial class LanternServer
             _ => throw ServerProblemException.BadRequest("sort is name, added, release."),
         };
 
-        public IReadOnlyList<object> Key(App app) => _word switch
+        public IReadOnlyList<object> Key(App app, Dictionary<(string, string), long> releases) => _word switch
         {
             "added" => [-(app.Added is null ? 0L : ServerTime.ParseRfc3339(app.Added) ?? 0L), app.Id],
 
-            // No titles here: no app has a release, so they all come last, by id.
-            "release" => [1L, 0L, app.Id],
+            // Newest first by the title's release; an app of a title with none comes last, by id.
+            "release" => releases.TryGetValue((app.Platform, app.TitleId), out var day) ? [0L, -day, app.Id] : [1L, 0L, app.Id],
             _ => [HomebrewRules.CaselessKey(app.Name ?? string.Empty), app.Id],
         };
     }

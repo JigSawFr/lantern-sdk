@@ -62,6 +62,8 @@ var server = new LanternServer(
         SoftwareVersion = "0.5.0",
         Motd = "A fictional library, for tests.",
         CorsOrigins = [DemoLibrary.Origin],
+        Saves = auth is null ? null : new SaveOptions(new MemorySaves()),
+        Requests = auth is null ? null : new MemoryRequests(),
     });
 var builder = WebApplication.CreateSlimBuilder();
 builder.Logging.ClearProviders();

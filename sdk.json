@@ -201,7 +201,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -238,7 +238,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -275,7 +275,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -312,7 +312,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -349,7 +349,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -386,7 +386,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -423,7 +423,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -534,7 +534,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -682,7 +682,7 @@
         },
         "dotnet": {
           "client": "yes",
-          "server": "no"
+          "server": "yes"
         }
       }
     },
@@ -730,7 +730,7 @@
     "go": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "rust": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
     "dart": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +events +peers +sync +encrypted_saves +deltas",
-    "dotnet": "Lantern Core"
+    "dotnet": "Lantern Core +titles +homebrew +saves +cheats +requests +admin +encrypted_saves"
   },
   "calls": [
     {

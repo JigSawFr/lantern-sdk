@@ -160,32 +160,127 @@ public abstract class LanternLibrary
     /// <summary>The bytes of the file named by <paramref name="id"/>.</summary>
     public abstract Task<LibraryFile> FileAsync(string id, CancellationToken cancellationToken = default);
 
-    /// <summary>Whether the library has the family (<c>titles</c>, <c>homebrew</c>…): none yet here.</summary>
+    /// <summary>
+    /// Whether the library has the family <c>titles</c>, <c>homebrew</c>, <c>cheats</c> or <c>sections</c> to serve
+    /// (SPEC.md § 4.2): the handshake offers a family that it has, and the routes of one it has not are 404.
+    /// <c>changes</c> is offered when <see cref="Journal"/> gives one.
+    /// </summary>
     public virtual bool Offers(string family) => false;
+
+    /// <summary>The titles it knows (SPEC.md § 7), the best sheet it has for each of the <paramref name="languages"/> asked (<c>Accept-Language</c>, best first).</summary>
+    public virtual Task<IReadOnlyList<Title>> TitlesAsync(IReadOnlyList<string> languages, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Title>>([]);
+
+    /// <summary>The homebrew it offers (SPEC.md § 8), manifests included: the server leaves them out of a listing.</summary>
+    public virtual Task<IReadOnlyList<Homebrew>> HomebrewAsync(IReadOnlyList<string> languages, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Homebrew>>([]);
+
+    /// <summary>The cheat sets it holds (SPEC.md § 10).</summary>
+    public virtual Task<IReadOnlyList<CheatSet>> CheatsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CheatSet>>([]);
+
+    /// <summary>The text of the cheat set <paramref name="id"/>.</summary>
+    public virtual Task<LibraryFile> CheatFileAsync(string id, CancellationToken cancellationToken = default) =>
+        throw ServerProblemException.NotFound("No such cheat set.");
+
+    /// <summary>The shelves it curates (SPEC.md § 6.5), each with the ids of its apps in order.</summary>
+    public virtual Task<IReadOnlyList<Section>> SectionsAsync(IReadOnlyList<string> languages, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Section>>([]);
+
+    /// <summary>An image of a title, by the name its <c>url</c> ends with (<c>&lt;sha256&gt;.&lt;extension&gt;</c>, SPEC.md § 7.1).</summary>
+    public virtual Task<LibraryFile> MediaAsync(string name, CancellationToken cancellationToken = default) =>
+        throw ServerProblemException.NotFound("No such image.");
+
+    /// <summary>The journal of its changes, which <c>changes</c> and the title changes read; none by default.</summary>
+    public virtual IJournal? Journal => null;
+
+    /// <summary>
+    /// Whether clients may write cheat sets (scope <c>cheats.write</c>, SPEC.md § 10): then <see cref="WriteCheatAsync"/>
+    /// and <see cref="DeleteCheatAsync"/> are the library's to implement. A server that does not pair never takes them.
+    /// </summary>
+    public virtual bool WritesCheats => false;
+
+    /// <summary>
+    /// Keeps a cheat set, new, or replacing the set <paramref name="replacing"/> under its own id; the server has
+    /// checked the draft (the platform's forms, the size, the format, that a new set does not exist) and the set it replaces.
+    /// </summary>
+    public virtual Task<CheatSet> WriteCheatAsync(CheatDraft draft, string? replacing, CancellationToken cancellationToken = default) =>
+        throw ServerProblemException.MethodNotAllowed(["GET", "HEAD"]);
+
+    /// <summary>Removes the cheat set <paramref name="id"/>; <c>false</c> when there is none.</summary>
+    public virtual Task<bool> DeleteCheatAsync(string id, CancellationToken cancellationToken = default) =>
+        throw ServerProblemException.MethodNotAllowed(["GET", "HEAD"]);
 
     /// <summary>The path of a file's bytes under <paramref name="baseUrl"/>.</summary>
     public static string FilePath(string baseUrl, string id) => baseUrl + "/v1/files/" + id;
 }
 
-/// <summary>A library held in memory: apps added one by one with their bytes.</summary>
-public sealed class MemoryLibrary : LanternLibrary
+/// <summary>A cheat set a client writes (SPEC.md § 10), checked by the server before the library sees it.</summary>
+/// <param name="Platform">The platform's name.</param>
+/// <param name="TitleId">The title it is for.</param>
+/// <param name="Source">Where it comes from (<c>Lantern</c> when the client gave none).</param>
+/// <param name="Text">Its text, in the platform's own format, 1 MiB at most.</param>
+public sealed record CheatDraft(string Platform, string TitleId, string Source, string Text)
+{
+    /// <summary>The build of the game, in the profile's form, where the platform has one.</summary>
+    public string? BuildId { get; init; }
+
+    /// <summary>A note for people, on one line.</summary>
+    public string? Note { get; init; }
+}
+
+/// <summary>
+/// A library's change journal, for <c>GET &lt;base&gt;/v1/changes</c> and <c>GET &lt;base&gt;/v1/titles/changes</c> (SPEC.md
+/// § 6.4, § 7.3). Positions grow with each change; the epoch changes when the journal starts over (a token of another
+/// epoch is too old).
+/// </summary>
+public interface IJournal
+{
+    /// <summary>The journal's epoch.</summary>
+    string Epoch { get; }
+
+    /// <summary>The position of the last change.</summary>
+    int Position { get; }
+
+    /// <summary>The oldest position the journal still answers from.</summary>
+    int Oldest { get; }
+
+    /// <summary>The apps added since <paramref name="after"/> and still there, and the ids of those removed, for <paramref name="platform"/> or for every one.</summary>
+    Task<(IReadOnlyList<App> Added, IReadOnlyList<string> Removed)> AppChangesAsync(int after, string? platform, CancellationToken cancellationToken = default);
+
+    /// <summary>The titles added or changed since <paramref name="after"/>, and those removed.</summary>
+    Task<(IReadOnlyList<Title> Titles, IReadOnlyList<RemovedTitle> Removed)> TitleChangesAsync(
+        int after, string? platform, IReadOnlyList<string> languages, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A library held in memory: apps added one by one with their bytes, and the sheets, homebrew, cheat sets and shelves of its families.</summary>
+public sealed partial class MemoryLibrary : LanternLibrary, IJournal
 {
     private readonly Action<Span<byte>> _entropy;
     private readonly Func<long> _clock;
     private readonly Lock _lock = new();
     private readonly List<App> _apps = [];
     private readonly Dictionary<string, LibraryFile> _files = new(StringComparer.Ordinal);
+    private readonly List<string> _families;
+    private readonly string _epoch;
 
     /// <summary>
     /// An empty library for a server whose routes live under <paramref name="baseUrl"/>. <paramref name="entropy"/> draws
-    /// the ids, <paramref name="clock"/> (Unix seconds) dates what is added.
+    /// the ids, <paramref name="clock"/> (Unix seconds) dates what is added. It offers the families
+    /// <see cref="MemoryFamilies"/> unless <paramref name="families"/> names fewer; the journal, which <c>changes</c>
+    /// reads, is always kept.
     /// </summary>
-    public MemoryLibrary(string baseUrl, Action<Span<byte>>? entropy = null, Func<long>? clock = null)
+    public MemoryLibrary(string baseUrl, Action<Span<byte>>? entropy = null, Func<long>? clock = null, IReadOnlyList<string>? families = null)
     {
         Base = baseUrl ?? throw new ArgumentNullException(nameof(baseUrl));
         _entropy = entropy ?? RandomNumberGenerator.Fill;
         _clock = clock ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        _families = [.. MemoryFamilies.Where(f => families is null || families.Contains(f))];
+        _epoch = RandomId(string.Empty, 4);
     }
+
+    /// <summary>The families a <see cref="MemoryLibrary"/> offers unless told otherwise.</summary>
+    public static IReadOnlyList<string> MemoryFamilies { get; } = ["titles", "homebrew", "cheats", "sections"];
 
     /// <summary>The path every route lives under.</summary>
     public string Base { get; }
@@ -233,6 +328,7 @@ public sealed class MemoryLibrary : LanternLibrary
             }
 
             var added = AppCopy.With(app, id, file.Size, file.Sha256, FilePath(Base, fileId), app.Added ?? ServerTime.FormatRfc3339(_clock()));
+            Record(Change.Added, id, added.Platform);
             _apps.Add(added);
             _files[fileId] = file;
             return added;
@@ -260,8 +356,12 @@ public sealed class MemoryLibrary : LanternLibrary
             var app = _apps[at];
             _apps.RemoveAt(at);
             _files.Remove(app.File[(app.File.LastIndexOf('/') + 1)..]);
+            Record(Change.Removed, app.Id, app.Platform);
         }
     }
+
+    /// <inheritdoc />
+    public override bool Offers(string family) => _families.Contains(family);
 
     /// <inheritdoc />
     public override Task<IReadOnlyList<App>> AppsAsync(CancellationToken cancellationToken = default)
@@ -302,7 +402,7 @@ public sealed class MemoryLibrary : LanternLibrary
         }
     }
 
-    private string RandomId(string prefix, int count)
+    internal string RandomId(string prefix, int count)
     {
         var raw = new byte[count];
         _entropy(raw);

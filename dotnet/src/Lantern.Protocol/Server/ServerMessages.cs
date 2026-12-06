@@ -28,7 +28,7 @@ public sealed class ServerRequest
     public Headers Headers { get; init; } = new();
 
     /// <summary>
-    /// The body. A body above <see cref="LanternServer.RequestBodyLimit"/> may be given as one byte more than the
+    /// The body. A body above <see cref="LanternServer.BodyLimit"/> (or <see cref="LanternServer.RequestBodyLimit"/>) may be given as one byte more than the
     /// limit: the server answers 413 without reading further.
     /// </summary>
     public ReadOnlyMemory<byte> Body { get; init; }
