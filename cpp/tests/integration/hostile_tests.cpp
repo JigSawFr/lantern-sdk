@@ -484,7 +484,8 @@ TEST_CASE("hostile: the scenario run_server.py serves, refused as the Python cli
         CHECK(holds.error().category() == Category::refused);
         DownloadState state;
         Sink sink;
-        const auto got = device->download_from_peer(peer, **grant, { app.file, app.size, app.sha256 }, state, sink);
+        const auto got
+            = device->download_from_peer(peer, **grant, { app.file, app.size, app.sha256 }, state, sink);
         REQUIRE_FALSE(got);
         CHECK(got.error().category() == Category::refused);
         for (const Logged& entry : server_log())
