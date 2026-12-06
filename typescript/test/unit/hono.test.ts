@@ -52,4 +52,33 @@ describe("fetchHandler() under Hono", () => {
       lantern.shutdown(1);
     }
   });
+
+  test("a body with no Content-Length is cut at the limit, not read whole", async () => {
+    const lantern = await makeLantern({}, {});
+    const handle = fetchHandler(lantern, { bodyLimit: 16, remote: () => "127.0.0.1" });
+    let pulled = 0;
+    const chunk = new Uint8Array(8).fill(120);
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        if (pulled > 1000) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    try {
+      const answer = await handle(
+        new Request("https://shelf.example.org/api/lantern/v1/requests", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${DEMO_TOKEN}`, "Content-Type": "application/json" },
+          body,
+          duplex: "half",
+        } as RequestInit),
+      );
+      assert.equal(answer.status, 413);
+      // The 16 bytes of the limit and the chunk that crossed it, not the 1000 the source had.
+      assert.ok(pulled < 20, `read ${pulled} chunks`);
+    } finally {
+      lantern.shutdown(1);
+    }
+  });
 });
