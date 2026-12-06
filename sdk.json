@@ -106,7 +106,10 @@
       "role": "both",
       "package": "lantern_protocol",
       "install": null,
-      "adapters": [],
+      "adapters": [
+        "dart:io (pinned TLS)",
+        "fetch (web)"
+      ],
       "requires": "Dart 3.10.0+ (Flutter included)",
       "readme": "dart/README.md"
     },

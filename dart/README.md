@@ -126,18 +126,28 @@ there.
   `verify: false` shows the key of a server no CA vouches for, so that a client
   pins it), and `FileSink` (`<path>.part`, renamed on commit).
   `example/read_library.dart` reads a library with them; CI runs it.
-- **On the web**, the client compiles and runs (`tools/web_smoke.dart`), but
-  a browser cannot pin a key: give it a `Transport` over `fetch` (for instance
-  one made of `package:http`), which is to speak HTTPS to a server whose
-  certificate the browser's authorities vouch for. `IoTransport` is not for
-  the web, and the web `Transport` is not in this package yet.
+- **On the web** (`package:lantern_protocol/web.dart`): `FetchTransport`, over
+  the platform's `fetch()` (Flutter web, a browser, Node). It follows no
+  redirect (a redirect is an `UnexpectedResponseException`), sends no cookie
+  and no cached answer, cuts an answer that is silent past the client's
+  timeout, and reads the body as it arrives. A browser cannot pin a key and
+  tells a page nothing of the one it used (`Response.spki` is null): it is
+  HTTPS to a server whose certificate the browser's authorities vouch for;
+  pinning a server on the local network is `IoTransport`'s, off the web. The
+  browser also applies CORS: a server answering a page of another origin must
+  allow it and expose the headers the client reads (`Repr-Digest`,
+  `Content-Range`, `Retry-After`, `Date`). The signing key is asynchronous
+  (`SigningKey`): WebCrypto where the page is a secure context, pure Dart
+  elsewhere. `IoTransport` and `dart:io` are not for the web.
 - **The errors** are all a `LanternException` (`DocumentException`,
   `ProblemException`, `PinMismatchException`…); nothing else is thrown on
   purpose.
 
-The core compiles for the web too (`tools/web_smoke.dart` is compiled to
-JavaScript, and run, in CI). Not there yet: the web `Transport` and the
-server toolkit, in slices (`plans/lantern/sdk-dart.md` of the workbench).
+The core, the client and `FetchTransport` compile for the web too
+(`tools/web_smoke.dart` is compiled to JavaScript and run in CI by
+`tools/web_smoke_run.cjs`, against a real HTTP server, and fails if it does not
+reach its end; `test/web_transport_test.dart` runs under Node with
+`dart test -p node`). Not there yet: the server toolkit, in slices (`plans/lantern/sdk-dart.md` of the workbench).
 
 ## Working on it
 
