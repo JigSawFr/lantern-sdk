@@ -1,0 +1,17 @@
+name: lantern_protocol
+description: >-
+  Client and server library for the Lantern protocol, the open protocol
+  between console homebrews and the library servers people run at home.
+version: 0.5.0 # x-release-please-version
+repository: https://github.com/JigSawFr/lantern-sdk
+homepage: https://lantern.boreale.dev/
+issue_tracker: https://github.com/JigSawFr/lantern-sdk/issues
+# Nothing is published until the first release (RELEASING.md)
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

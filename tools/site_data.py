@@ -65,6 +65,10 @@ LANGUAGES: list[dict[str, Any]] = [
         "id": "rust", "name": "Rust", "folder": "rust", "status": "building", "role": "both",
         "package": "lantern-protocol", "install": None, "adapters": [],
     },
+    {
+        "id": "dart", "name": "Dart", "folder": "dart", "status": "building", "role": "both",
+        "package": "lantern_protocol", "install": None, "adapters": [],
+    },
 ]
 #: Where each language's calls are looked for.
 SOURCES = {"cpp": "cpp/include", "c": "c/include", "python": "python/src", "typescript": "typescript/src"}
@@ -78,7 +82,7 @@ LEVEL_FILES = {
     "rust": ("rust/tests/server_conformance.rs", r'^const LEVELS: &str = "(.*)";$'),
 }
 SUPPORT = {"✓": "yes", "◐": "partial", "–": "no"}
-COLUMN_ID = {"C++": "cpp", "C": "c", "Python": "python", "TypeScript": "typescript", "Go": "go", "Rust": "rust"}
+COLUMN_ID = {"C++": "cpp", "C": "c", "Python": "python", "TypeScript": "typescript", "Go": "go", "Rust": "rust", "Dart": "dart"}
 
 
 def text(path: str) -> str:
@@ -114,6 +118,7 @@ def requires() -> dict[str, str]:
         "typescript": f"Node {node.removeprefix('>=')}+ or a browser",
         "go": f"Go {one(r'^go (\S+)$', 'go/go.mod')}+",
         "rust": f"Rust {one(r'^rust-version = "(.*)"', 'rust/Cargo.toml')}+",
+        "dart": f"Dart {one(r'^  sdk: \^(\S+)$', 'dart/pubspec.yaml')}+ (Flutter included)",
     }
 
 
