@@ -12,7 +12,7 @@ it ("client / server": ✓ yes, – no, ◐ part of it). What can be shown is:
   families its demo offers;
 - the C++ server shows ✓ for exactly the families whose checks the conformance runs of ctest must pass
   (cpp/tests/integration/run_conformance.py, which `ctest` runs against the C++ demo server);
-- the Rust and Go clients show ✓ for a family whose calls exist and are called by the library's own tests, ◐ when
+- the Rust, Go and Dart clients show ✓ for a family whose calls exist and are called by the library's own tests, ◐ when
   only some are, – when none is (their calls are listed in CLIENTS below);
 - the C API's server shows ✓ for exactly the families whose checks the run of ctest's `c_conformance` must pass
   (c/tests/conformance/run_conformance.py, against the C demo server);
@@ -53,8 +53,9 @@ CPP_CONFORMANCE = {
     "encrypted_saves": "e2e.upload",
     "deltas": "features.deltas",
 }
-#: The calls that read each family in the Rust client (`fn name`, under rust/src) and the Go client (`func … Name`, under
-#: go/), which the libraries' tests must call. A family with no entry is not read.
+#: The calls that read each family in the Rust client (`fn name`, under rust/src), the Go client (`func … Name`, under
+#: go/) and the Dart client (`Future<…> name`, under dart/lib), which the libraries' tests must call. A family with no
+#: entry is not read.
 CLIENTS: dict[str, dict[str, list[str]]] = {
     "Rust": {
         "library": ["apps", "all_apps", "missing"],
@@ -92,11 +93,20 @@ CLIENTS: dict[str, dict[str, list[str]]] = {
         "sync": ["Syncer"],
         "deltas": ["DownloadWithSeeds"],
     },
+    # The Dart client grows by slice (plans/lantern/sdk-dart.md of the workbench): a family appears with its calls.
+    "Dart": {
+        "library": ["apps", "allApps", "missing"],
+        "titles": ["title", "titles"],
+        "changes": ["changes", "titleChanges"],
+        "sections": ["sections"],
+        "signatures": ["signRequest"],
+    },
 }
 #: Where each client's calls are defined, how a definition reads, and where its tests are.
 CLIENT_SOURCES = {
     "Rust": ("rust/src", "*.rs", r"\bfn {name}\b", "rust/tests", "*.rs", r"\b{name}\("),
     "Go": ("go", "*.go", r"^func (?:\([^)]*\) )?{name}\b", "go", "*_test.go", r"\b{name}\("),
+    "Dart": ("dart/lib", "*.dart", r"\bFuture<.*>\s+{name}\b", "dart/test", "*_test.dart", r"\b{name}\("),
 }
 CELL = re.compile(r"^(✓|–) / (✓|–|◐)$")
 
@@ -227,7 +237,7 @@ def main() -> None:
                 problems.append(f"{name} / {library}: a server marked '{server}' needs a conformance run in CI, and this check knows none for it")
     if problems:
         sys.exit("README.md's table of families:\n  " + "\n  ".join(problems))
-    print(f"the table of {len(rows)} families agrees with the servers of Python, TypeScript, Go, Rust, C++ and C, and the clients of Rust and Go")
+    print(f"the table of {len(rows)} families agrees with the servers of Python, TypeScript, Go, Rust, C++ and C, and the clients of Rust, Go and Dart")
 
 
 if __name__ == "__main__":

@@ -300,6 +300,7 @@ SDK_KEYWORDS = {
     "typescript": "as async await break case catch class const continue default else export extends false finally for from function if import in instanceof interface let new null of return static switch this throw true try type typeof undefined var void while",
     "go": "break case chan const continue default defer else false for func go if import interface map nil package range return select struct switch true type var",
     "rust": "as async await break const continue crate else enum false fn for if impl in let loop match mod move mut pub ref return self Self static struct trait true type unsafe use where while",
+    "dart": "abstract as async await break case catch class const continue default do else enum extends extension false final finally for if implements import in is late library mixin new null on required return sealed static super switch this throw true try typedef var void while with yield",
 }
 _DQ = r'"(?:\\.|[^"\\\n])*"'
 _SQ = r"'(?:\\.|[^'\\\n])*'"
@@ -311,6 +312,7 @@ SDK_SYNTAX = {
     "cpp": (r"//[^\n]*", f"{_DQ}|{_CHAR}"), "c": (r"//[^\n]*", f"{_DQ}|{_CHAR}"),
     "python": (r"#[^\n]*", f"{_TRIPLE}|{_DQ}|{_SQ}"), "typescript": (r"//[^\n]*", f"{_DQ}|{_SQ}|{_TICK}"),
     "go": (r"//[^\n]*", f"{_DQ}|{_TICK}|{_CHAR}"), "rust": (r"//[^\n]*", _DQ),
+    "dart": (r"//[^\n]*", f"{_TRIPLE}|{_DQ}|{_SQ}"),
 }
 
 
