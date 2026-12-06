@@ -16,6 +16,7 @@ use crate::digest::sha256_hex;
 use crate::error::{Error, Result};
 use crate::generated::models::{Homebrew, ManifestEntry, Package, Signature};
 use crate::limits::{PATH, PATH_PART};
+use crate::profiles::{profile, roots};
 use crate::signatures::{ed25519_verify, short_fingerprint};
 
 /// What an author signs with (SPEC.md § 8.4).
@@ -197,6 +198,81 @@ pub fn check_package(entry: &Homebrew, package: &Package) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Where a package writes, by its platform's roots (SPEC.md § 8.3, Annex A): the paths it
+/// writes without asking, and those it shows the user and writes only once they agree.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InstallPlan {
+    /// Paths under a free root.
+    pub free: Vec<String>,
+    /// Paths under a root that asks for consent.
+    pub consent: Vec<String>,
+}
+
+fn under(path: &str, root: &str) -> bool {
+    if root.ends_with('/') {
+        path.starts_with(root)
+    } else {
+        path == root
+    }
+}
+
+/// Says where `package` of `entry` writes, as [`check_package`] checks it first (its manifest
+/// follows the rules and has the digest the package says, its signature verifies).
+///
+/// # Errors
+///
+/// [`Error::Document`] for a platform without a profile of homebrew, a manifest that breaks
+/// § 8.2 or whose digest is not `manifest_sha256`, and a path outside every root of the
+/// platform; [`Error::Integrity`] as [`check_package`].
+pub fn plan_install(entry: &Homebrew, package: &Package) -> Result<InstallPlan> {
+    let profile = profile(&entry.platform)
+        .filter(|p| !p.homebrew_formats.is_empty())
+        .ok_or_else(|| {
+            Error::field(
+                format!(
+                    "no profile for {} homebrew: nothing of it is installed",
+                    entry.platform
+                ),
+                "platform",
+            )
+        })?;
+    check_package(entry, package)?;
+    let listed = match (&package.manifest, &package.path) {
+        (Some(manifest), _) => manifest.clone(),
+        (None, Some(path)) => vec![ManifestEntry {
+            path: path.clone(),
+            size: package.size,
+            sha256: package.sha256.clone(),
+            ..Default::default()
+        }],
+        (None, None) => Vec::new(),
+    };
+    check_manifest(&listed)?;
+    if manifest_digest(&listed) != package.manifest_sha256 {
+        return Err(Error::Integrity(
+            "manifest_sha256 is not the digest of the manifest".to_owned(),
+        ));
+    }
+    let (free, consent) = roots(profile, &entry.id);
+    let mut plan = InstallPlan::default();
+    for file in &listed {
+        if free.iter().any(|root| under(&file.path, root)) {
+            plan.free.push(file.path.clone());
+        } else if consent.iter().any(|root| under(&file.path, root)) {
+            plan.consent.push(file.path.clone());
+        } else {
+            return Err(Error::field(
+                format!(
+                    "{:?} is outside the roots of {}'s homebrew (Annex A)",
+                    file.path, entry.platform
+                ),
+                "path",
+            ));
+        }
+    }
+    Ok(plan)
 }
 
 /// The packages of `entry` a device of `arch` may take (SPEC.md § 8.2): the

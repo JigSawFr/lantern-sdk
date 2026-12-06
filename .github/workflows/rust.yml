@@ -121,6 +121,29 @@ jobs:
           kill "$pid"
           grep -q '^Levels reached .*: Lantern Core +titles +homebrew +cheats +peers +deltas$' "$RUNNER_TEMP/demo.txt"
 
+  hostile:
+    name: the client against the malicious test server
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+      - name: Install the server's requirements
+        run: uv pip install "cryptography>=42" -r ../spec/tools/requirements.txt
+      - name: Every scenario of the malicious test server (python/tools/hostile_server.py), TLS pinning, downloads, grants, mirrors, peers and static libraries included (a scenario with no test fails)
+        env:
+          LANTERN_PYTHON: python
+        run: cargo test --locked --all-features --test hostile_server -- --nocapture
+
   msrv:
     name: the oldest Rust (rust-version)
     runs-on: ubuntu-26.04
