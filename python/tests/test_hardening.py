@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sqlite3
+import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -25,6 +26,7 @@ from test_server_auth import HOST
 from test_server_auth import call as signed
 from test_server_auth import doc as document
 
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 TITLE = "0500ABCDEF120000"
 
 
@@ -247,6 +249,7 @@ def test_the_saves_index_and_archives_are_synced(tmp_path: Path, fsyncs: list[in
         app.shutdown()
 
 
+@posix_only
 def test_a_secret_is_written_by_a_name_not_guessed(tmp_path: Path) -> None:
     from lantern.server import SecretsFile
 
@@ -322,6 +325,7 @@ def test_the_adapters_key_a_client_by_its_forwarded_address() -> None:
 # A decrypted save is the user's plaintext (A6, A15: e2e.py).
 
 
+@posix_only
 def test_a_decrypted_archive_is_private_and_a_planted_part_file_is_not_followed(tmp_path: Path) -> None:
     pytest.importorskip("cryptography")
     from lantern import e2e
