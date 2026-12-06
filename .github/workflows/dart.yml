@@ -1,6 +1,7 @@
 # The Dart library (dart/): the generated classes against the specification's
 # schemas, `dart format`, `dart analyze` (strict, with the lints of
-# dart/analysis_options.yaml), and the tests on the oldest Dart the package
+# dart/analysis_options.yaml), the core and the client compiled to JavaScript and
+# run, and the tests on the oldest Dart the package
 # declares (its `environment`) and on the newest stable one, against the
 # specification's examples.
 # The Dart SDK is the one dart.dev archives: downloaded by version and checked
@@ -25,6 +26,8 @@ defaults:
 
 env:
   PUB_ENVIRONMENT: lantern_sdk_ci
+  PYTHON_VERSION: "3.15"
+  UV_VERSION: 0.13.6
 
 jobs:
   lint:
@@ -49,8 +52,10 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
       - name: dart analyze
         run: dart analyze --fatal-infos
-      - name: The core compiles for the web
-        run: dart compile js --output "$RUNNER_TEMP/web_smoke.js" tools/web_smoke.dart
+      - name: The core and the client compile for the web, and run there
+        run: |
+          dart compile js --output "$RUNNER_TEMP/web_smoke.js" tools/web_smoke.dart
+          node "$RUNNER_TEMP/web_smoke.js"
 
   test:
     name: tests (Dart ${{ matrix.dart }})
@@ -73,6 +78,16 @@ jobs:
       - name: Dart ${{ matrix.dart }}
         working-directory: ${{ runner.temp }}
         run: ${{ github.workspace }}/.github/scripts/install-dart.sh "${{ matrix.dart }}" "${{ matrix.sha256 }}"
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+      - name: Install the reference server's requirements
+        run: uv pip install "cryptography>=42" -r ../spec/tools/requirements.txt
       - run: dart pub get
-      - name: Tests
-        run: dart test
+      - name: Tests, the client against the reference server (a public library, over TLS) and every scenario of the malicious test server (python/tools/hostile_server.py)
+        env:
+          LANTERN_PYTHON: python
+        # one at a time: each scenario starts a server of its own
+        run: dart test --concurrency=1

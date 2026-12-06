@@ -484,6 +484,7 @@ a.req:hover, a.req:target, a.req:focus-visible { color: var(--aurora); border-co
 .table td.badge { white-space: nowrap; }
 .table td.badge img { display: block; height: 28px; width: auto; max-width: none; }
 .table td.badge a { display: inline-flex; align-items: center; min-height: 28px; }
+.matrix, .calls { position: relative; }
 .matrix th[scope="row"] { text-align: left; white-space: nowrap; }
 .matrix td { text-align: center; font-family: var(--mono); }
 .matrix td.reached { color: var(--aurora); }

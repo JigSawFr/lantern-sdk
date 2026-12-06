@@ -56,13 +56,37 @@ there.
   non-canonical encodings and an `S` not reduced are refused, as the vectors
   `signatures` and `ed25519-refused` check. The operations answer with a `Future`;
   nothing draws random bytes or reads a clock.
+- **The client** (`Client`, SPEC.md § 4 to § 7), over a `Transport` it is
+  given: the handshake (`handshake`, `offers`), the library (`apps`, `allApps`,
+  `missing`, `changes`, `sections`), titles (`title`, `titles`, `titleChanges`)
+  and verified downloads (`download`, `downloadApp`: a `DownloadSink` holds what
+  arrived, a `Range` resumes it from there, the SHA-256 is computed as the
+  bytes come, and nothing is kept as the file until its size and digest are
+  right). A token and its device key (`setToken`) sign every request to the
+  server's origin and to no other; a clock that was off, or a nonce taken
+  twice, is mended once from the server's `Date`, never in a loop; a redirect
+  is never followed, plain HTTP goes to a loopback address only, a document
+  of a newer `schema` is a `NewerSchemaException`. The client does no input or
+  output, draws its random bytes from `ClientOptions.entropy` and reads
+  `ClientOptions.clock`.
+- **On the Dart VM** (`package:lantern_protocol/io.dart`): `IoTransport`,
+  over `dart:io`'s `HttpClient`, with the server's key pinned (SPEC.md § 5.3:
+  checked as the handshake ends, before a byte of the request is written;
+  `verify: false` shows the key of a server no CA vouches for, so that a client
+  pins it), and `FileSink` (`<path>.part`, renamed on commit).
+  `example/read_library.dart` reads a library with them; CI runs it.
+- **On the web**, the client compiles and runs (`tools/web_smoke.dart`), but
+  a browser cannot pin a key: give it a `Transport` over `fetch` (for instance
+  one made of `package:http`), which is to speak HTTPS to a server whose
+  certificate the browser's authorities vouch for. `IoTransport` is not for
+  the web, and the web `Transport` is not in this package yet.
 - **The errors** are all a `LanternException` (`DocumentException`,
   `ProblemException`, `PinMismatchException`…); nothing else is thrown on
   purpose.
 
 The core compiles for the web too (`tools/web_smoke.dart` is compiled to
-JavaScript in CI). Not there yet: the client, the server toolkit
-and the static libraries, in slices (`plans/lantern/sdk-dart.md` of the
+JavaScript, and run, in CI). Not there yet: pairing, homebrew, saves, cheats,
+requests, the admin calls, events, peers, sync and the server toolkit, in slices (`plans/lantern/sdk-dart.md` of the
 workbench).
 
 ## Working on it
@@ -74,6 +98,11 @@ dart pub get
 python3 tools/generate.py            # the classes, after the specification moved
 dart format . && dart analyze --fatal-infos && dart test
 ```
+
+The tests that need a server (the reference server, the malicious one in
+`python/tools/hostile_server.py`) run when `LANTERN_PYTHON` names a Python with
+the `cryptography` package, and are skipped without it:
+`LANTERN_PYTHON=python3 dart test --concurrency=1`.
 
 Dart 3.10 or newer. One runtime dependency, [`cryptography`](https://pub.dev/packages/cryptography) (pure Dart, for the SHA-256 and ed25519, and for the encrypted saves later); `lints` and `test` for development.
 

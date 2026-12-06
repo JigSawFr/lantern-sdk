@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 JigSawFr
 // SPDX-License-Identifier: MIT
 
-// Compiled to JavaScript in CI: the core does no input or output, so it must
-// compile for the web, and give there what it gives on the VM.
+// Compiled to JavaScript and run under Node in CI: the core and the client do
+// no input or output of their own (a transport does), so they must compile for
+// the web, and give there what they give on the VM.
+
+import 'dart:convert';
 
 import 'package:lantern_protocol/lantern_protocol.dart';
 import 'package:lantern_protocol/profiles.dart' as profiles;
@@ -52,4 +55,115 @@ Future<void> main() async {
   ], List<int>.filled(64, 0))) {
     throw StateError('small order');
   }
+  await clientSmoke();
+}
+
+/// A client over a transport that answers from memory: the handshake, a page
+/// of apps, a signed request, and a download that is checked.
+Future<void> clientSmoke() async {
+  final file = List<int>.generate(3000, (i) => i * 7 % 251);
+  final digest = sha256Hex(file);
+  final seen = <Request>[];
+  final transport = _Memory((request) {
+    seen.add(request);
+    final path = Uri.parse(request.url).path;
+    final headers = Headers.of({'Content-Type': 'application/json'});
+    switch (path) {
+      case '/.well-known/lantern':
+        return Response.bytes(
+          200,
+          headers,
+          utf8.encode(
+            jsonEncode({
+              'schema': 1,
+              'uid': '6f1c2a8e-4b7d-4e2a-9c31-8d5e2f0a7b14',
+              'name': 'Living room shelf',
+              'base': '/api/lantern',
+              'versions': [1],
+              'platforms': ['switch'],
+              'account': {
+                'state': 'anonymous',
+                'scopes': ['library'],
+              },
+              'features': {'library': 1},
+            }),
+          ),
+        );
+      case '/api/lantern/v1/apps':
+        return Response.bytes(
+          200,
+          headers,
+          utf8.encode(
+            jsonEncode({'schema': 1, 'items': <Object?>[], 'next': null}),
+          ),
+        );
+      default:
+        return Response.bytes(
+          200,
+          Headers.of({
+            'Repr-Digest': formatDigest(digest) ?? '',
+            'Content-Length': '${file.length}',
+          }),
+          file,
+        );
+    }
+  });
+  final key = await SigningKey.fromSeed(List<int>.generate(32, (i) => i));
+  final client = Client(
+    'https://shelf.example.org',
+    transport,
+    ClientOptions(
+      platform: 'switch',
+      clock: () => 1793345400,
+      entropy: (buffer) => buffer.fillRange(0, buffer.length, 7),
+    ),
+  )..setToken('et_abc', key);
+  if ((await client.handshake()).name != 'Living room shelf') {
+    throw StateError('handshake');
+  }
+  if (!await client.offers('library') || await client.offers('saves')) {
+    throw StateError('offers');
+  }
+  if ((await client.allApps()).isNotEmpty) {
+    throw StateError('apps');
+  }
+  if (seen.last.headers['Signature'] == null ||
+      seen.last.headers['Authorization'] != 'Bearer et_abc') {
+    throw StateError('a signed request');
+  }
+  final sink = MemorySink();
+  await client.download(
+    '/api/lantern/v1/files/f_one',
+    sink,
+    Expected(sha256: digest, size: file.length),
+  );
+  if (sha256Hex(sink.bytes) != digest || !sink.committed) {
+    throw StateError('download');
+  }
+  final wrong = MemorySink();
+  try {
+    await client.download(
+      '/api/lantern/v1/files/f_one',
+      wrong,
+      Expected(sha256: '00' * 32, size: file.length),
+    );
+    throw StateError('a file that is not the document\'s was kept');
+  } on IntegrityException {
+    if (wrong.bytes.isNotEmpty) {
+      throw StateError('a refused file was kept');
+    }
+  }
+}
+
+final class _Memory implements Transport {
+  final Response Function(Request request) answer;
+
+  _Memory(this.answer);
+
+  @override
+  Future<Response> send(Request request, {required Duration timeout}) async =>
+      answer(request);
+
+  @override
+  void pinSeen(String spki) {}
 }
