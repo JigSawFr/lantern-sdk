@@ -473,6 +473,85 @@ Stream<Uint8List> encryptStream(
   );
 }
 
+/// A backup sealed on demand from an archive read by range: its size, its
+/// SHA-256 and any range of its bytes, one chunk sealed at a time. The same
+/// header always gives the same bytes (the nonces come from the chunk index),
+/// so a resumed upload sends what the first try would have.
+final class SealedSource {
+  final Uint8List _fileKey;
+  final Uint8List _head;
+  final int _plain;
+  final Future<Uint8List> Function(int start, int end) _read;
+
+  SealedSource._(this._fileKey, this._head, this._plain, this._read);
+
+  /// The source of an archive of [length] bytes, which [read] gives by range
+  /// (`start` included, `end` excluded), sealed under [header] (from
+  /// [newHeader]).
+  ///
+  /// Throws a [RefusedBackupException] when the header is not [key]'s.
+  static Future<SealedSource> open(
+    SaveKey key,
+    List<int> header,
+    int length,
+    Future<Uint8List> Function(int start, int end) read,
+  ) async {
+    if (header.length < e2eHeader) {
+      throw _refused('the header is cut');
+    }
+    final head = Uint8List.fromList(header.sublist(0, e2eHeader));
+    return SealedSource._(await openHeader(key, head), head, length, read);
+  }
+
+  /// The backup's size.
+  int get size => encryptedSize(_plain);
+
+  /// The backup's SHA-256, hex, in one pass.
+  Future<String> sha256Hex() async {
+    final hash = Sha256Sink();
+    var offset = 0;
+    while (true) {
+      final part = await readAt(offset, e2eChunk + e2eTag);
+      if (part.isEmpty) {
+        return hash.closeHex();
+      }
+      hash.add(part);
+      offset += part.length;
+    }
+  }
+
+  /// Up to [max] bytes of the backup from [offset]; empty at its end. Holds
+  /// at most the range and one chunk.
+  Future<Uint8List> readAt(int offset, int max) async {
+    final out = BytesBuilder(copy: false);
+    var at = offset;
+    if (at < e2eHeader && max > 0) {
+      final take = e2eHeader - at < max ? e2eHeader - at : max;
+      out.add(_head.sublist(at, at + take));
+      at += take;
+    }
+    const span = e2eChunk + e2eTag;
+    final chunks = _plain == 0 ? 1 : (_plain + e2eChunk - 1) ~/ e2eChunk;
+    while (out.length < max && at < size) {
+      final index = (at - e2eHeader) ~/ span;
+      final skip = (at - e2eHeader) % span;
+      final from = index * e2eChunk;
+      final to = from + e2eChunk < _plain ? from + e2eChunk : _plain;
+      final sealed = await xchacha20Poly1305Seal(
+        _fileKey,
+        chunkNonce(index, index + 1 == chunks),
+        await _read(from, to),
+        _head,
+      );
+      final room = max - out.length;
+      final take = sealed.length - skip < room ? sealed.length - skip : room;
+      out.add(sealed.sublist(skip, skip + take));
+      at += take;
+    }
+    return out.takeBytes();
+  }
+}
+
 /// The encrypted backup of [archive], under [header] (from [newHeader]).
 ///
 /// Throws a [RefusedBackupException] when the header is not [key]'s.

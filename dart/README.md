@@ -108,7 +108,10 @@ there.
 - **Encrypted saves and deltas** (SPEC.md §§ 9.4, 6.7): `SaveKey` (from a
   recovery phrase, a QR text or fresh entropy), `saveUploadEncrypted`,
   `saveUploadEncryptedResumable`, `saveDownloadEncrypted` (XChaCha20-Poly1305,
-  nothing sent for a key that does not match); `downloadWithSeeds`,
+  nothing sent for a key that does not match), and for a large backup
+  `saveUploadEncryptedResumableFrom` (the archive read by range, sealed one
+  chunk at a time) and `saveDownloadEncryptedTo` (a `FileSink` for the encrypted
+  bytes, the archive given to a callback a chunk at a time); `downloadWithSeeds`,
   `downloadAppWithSeeds` and `downloadPackageWithSeeds` read only the chunks
   a file lacks, by `Range`, and fall back to the whole file when the index or
   an answer cannot be trusted.

@@ -233,13 +233,16 @@ impl<T: Transport> Client<T> {
         meta: &SaveMeta,
         platform: Option<&str>,
     ) -> Result<Upload> {
-        self.upload_start_with(title_id, archive, meta, platform, None)
+        let size = archive.len() as u64;
+        let sha256 = crate::digest::sha256_hex(archive);
+        self.upload_start_with(title_id, size, &sha256, meta, platform, None)
     }
 
     fn upload_start_with(
         &mut self,
         title_id: &str,
-        archive: &[u8],
+        size: u64,
+        sha256: &str,
         meta: &SaveMeta,
         platform: Option<&str>,
         key_id: Option<&str>,
@@ -248,8 +251,8 @@ impl<T: Transport> Client<T> {
         meta.check()?;
         let request = UploadRequest {
             schema: SCHEMA,
-            size: i64::try_from(archive.len()).map_err(|_| Error::field("too large", "size"))?,
-            sha256: crate::digest::sha256_hex(archive),
+            size: i64::try_from(size).map_err(|_| Error::field("too large", "size"))?,
+            sha256: sha256.to_owned(),
             kind: meta.kind.clone(),
             slot: meta.slot.clone(),
             game_version_code: meta.game_version_code,
@@ -367,19 +370,33 @@ impl<T: Transport> Client<T> {
         platform: Option<&str>,
         retries: u32,
     ) -> Result<Save> {
-        self.save_upload_resumable_with(title_id, archive, meta, platform, retries, None)
+        let size = archive.len() as u64;
+        let sha256 = crate::digest::sha256_hex(archive);
+        let mut slice = |offset: u64, max: usize| -> Result<Vec<u8>> {
+            let from = usize::try_from(offset).unwrap_or(usize::MAX);
+            let end = archive.len().min(from.saturating_add(max));
+            Ok(archive.get(from..end).unwrap_or_default().to_vec())
+        };
+        self.save_upload_resumable_with(
+            title_id, size, &sha256, &mut slice, meta, platform, retries, None,
+        )
     }
 
+    /// The resumable upload, from a function that gives the bytes at an
+    /// offset (at most `max` of them): the body is read a chunk at a time.
+    #[allow(clippy::too_many_arguments)]
     fn save_upload_resumable_with(
         &mut self,
         title_id: &str,
-        archive: &[u8],
+        size: u64,
+        sha256: &str,
+        body: &mut dyn FnMut(u64, usize) -> Result<Vec<u8>>,
         meta: &SaveMeta,
         platform: Option<&str>,
         retries: u32,
         key_id: Option<&str>,
     ) -> Result<Save> {
-        let started = self.upload_start_with(title_id, archive, meta, platform, key_id)?;
+        let started = self.upload_start_with(title_id, size, sha256, meta, platform, key_id)?;
         let chunk_size = usize::try_from(started.chunk_size)
             .ok()
             .filter(|n| *n > 0)
@@ -387,12 +404,11 @@ impl<T: Transport> Client<T> {
         let mut offset = u64::try_from(started.offset).unwrap_or(0);
         let mut failures = 0;
         loop {
-            let from = usize::try_from(offset).unwrap_or(usize::MAX);
-            let end = archive.len().min(from.saturating_add(chunk_size));
-            let chunk = archive.get(from..end).unwrap_or_default();
-            match self.upload_chunk(&started.upload, offset, chunk) {
+            let chunk = body(offset, chunk_size)?;
+            let end = offset + chunk.len() as u64;
+            match self.upload_chunk(&started.upload, offset, &chunk) {
                 Ok(Some(save)) => return Ok(save),
-                Ok(None) => offset = end as u64,
+                Ok(None) => offset = end,
                 Err(e @ (Error::Transport(_) | Error::Problem(_))) => {
                     let retry = match &e {
                         Error::Problem(p) => p.kind == ProblemKind::Conflict,
@@ -452,11 +468,45 @@ impl<T: Transport> Client<T> {
         platform: Option<&str>,
         retries: u32,
     ) -> Result<Save> {
+        self.save_upload_encrypted_resumable_from(
+            title_id,
+            &mut std::io::Cursor::new(archive),
+            key,
+            meta,
+            platform,
+            retries,
+        )
+    }
+
+    /// As [`save_upload_encrypted_resumable`](Self::save_upload_encrypted_resumable),
+    /// from a seekable source (a file): the archive is read and sealed one
+    /// chunk at a time, so neither it nor the encrypted backup is held whole.
+    /// It is read twice, once for the backup's SHA-256 and once to send it.
+    ///
+    /// # Errors
+    ///
+    /// As [`save_upload_resumable`](Self::save_upload_resumable), and
+    /// [`Error::Io`] when the source cannot be read.
+    #[cfg(feature = "e2e")]
+    pub fn save_upload_encrypted_resumable_from<R: std::io::Read + std::io::Seek>(
+        &mut self,
+        title_id: &str,
+        source: &mut R,
+        key: &crate::e2e::SaveKey,
+        meta: &SaveMeta,
+        platform: Option<&str>,
+        retries: u32,
+    ) -> Result<Save> {
         let header = crate::e2e::new_header(key, self.options.entropy.as_ref())?;
-        let sealed = crate::e2e::encrypt(key, archive, &header)?;
+        let mut sealed = crate::e2e::SealedSource::new(key, &header, source)?;
+        let size = sealed.size();
+        let sha256 = sealed.sha256_hex()?;
+        let mut body = |offset: u64, max: usize| sealed.read_at(offset, max);
         self.save_upload_resumable_with(
             title_id,
-            &sealed,
+            size,
+            &sha256,
+            &mut body,
             meta,
             platform,
             retries,
@@ -480,6 +530,33 @@ impl<T: Transport> Client<T> {
         save: &Save,
         key: &crate::e2e::SaveKey,
     ) -> Result<Vec<u8>> {
+        let mut sink = crate::download::MemorySink::new();
+        let mut archive = Vec::new();
+        self.save_download_encrypted_to(save, key, &mut sink, &mut archive)?;
+        Ok(archive)
+    }
+
+    /// As [`save_download_encrypted`](Self::save_download_encrypted), with the
+    /// encrypted bytes held by `sink` (a [`FileSink`](crate::download::FileSink)
+    /// keeps them on disk) and the archive written to `writer` a chunk at a
+    /// time: neither is held whole in memory. Returns the archive's size.
+    ///
+    /// A chunk is written once it opens: when this fails, what `writer` got is
+    /// not an archive. Write to a temporary file and keep it only on success
+    /// (L-9.4-1).
+    ///
+    /// # Errors
+    ///
+    /// As [`save_download_encrypted`](Self::save_download_encrypted), and
+    /// [`Error::Io`] when `writer` fails.
+    #[cfg(feature = "e2e")]
+    pub fn save_download_encrypted_to(
+        &mut self,
+        save: &Save,
+        key: &crate::e2e::SaveKey,
+        sink: &mut dyn crate::download::DownloadSink,
+        writer: &mut dyn std::io::Write,
+    ) -> Result<u64> {
         let Some(encryption) = &save.encryption else {
             return Err(Error::RefusedBackup(
                 "not a backup encrypted with lantern-save-e2e-1".to_owned(),
@@ -499,8 +576,8 @@ impl<T: Transport> Client<T> {
                 key.key_id()
             )));
         }
-        let mut sink = crate::download::MemorySink::new();
-        self.save_download(save, &mut sink, false)?;
-        crate::e2e::decrypt(key, sink.bytes())
+        self.save_download(save, sink, false)?;
+        let mut held = sink.held()?;
+        crate::e2e::decrypt_stream(key, &mut held, writer)
     }
 }

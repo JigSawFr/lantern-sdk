@@ -134,7 +134,12 @@ impl DownloadSink for FileSink {
         }
     }
     fn held(&mut self) -> Result<Box<dyn Read + '_>> {
-        Ok(Box::new(File::open(&self.part).map_err(|e| io(&e))?))
+        // Once committed, what it holds is the file itself.
+        let file = match File::open(&self.part) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => File::open(&self.path),
+            other => other,
+        };
+        Ok(Box::new(file.map_err(|e| io(&e))?))
     }
     fn append(&mut self, chunk: &[u8]) -> Result<()> {
         let mut file = crate::fsafe::open_part(&self.part, 0o600).map_err(|e| io(&e))?;

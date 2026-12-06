@@ -219,11 +219,19 @@ extension ClientSaves on Client {
     Uint8List archive, {
     SaveMeta meta = const SaveMeta(),
     String? platform,
-  }) => _uploadStart(titleId, archive, meta, platform, null);
+  }) => _uploadStart(
+    titleId,
+    archive.length,
+    sha256Hex(archive),
+    meta,
+    platform,
+    null,
+  );
 
   Future<Upload> _uploadStart(
     String titleId,
-    Uint8List archive,
+    int size,
+    String sha256,
     SaveMeta meta,
     String? platform,
     String? keyId,
@@ -232,8 +240,8 @@ extension ClientSaves on Client {
     meta.check();
     final request = UploadRequest(
       schema: schema,
-      size: archive.length,
-      sha256: sha256Hex(archive),
+      size: size,
+      sha256: sha256,
       kind: meta.kind,
       slot: meta.slot,
       gameVersionCode: meta.gameVersionCode,
@@ -333,37 +341,54 @@ extension ClientSaves on Client {
     SaveMeta meta = const SaveMeta(),
     String? platform,
     int retries = 3,
-  }) => _saveUploadResumable(titleId, archive, meta, platform, retries, null);
+  }) => _saveUploadResumable(
+    titleId,
+    archive.length,
+    sha256Hex(archive),
+    (offset, max) async {
+      final from = offset > archive.length ? archive.length : offset;
+      final end = from + max > archive.length ? archive.length : from + max;
+      return Uint8List.sublistView(archive, from, end);
+    },
+    meta,
+    platform,
+    retries,
+    null,
+  );
 
+  /// The resumable upload, from a function that gives the bytes at an offset
+  /// (at most `max` of them): the body is read a chunk at a time.
   Future<Save> _saveUploadResumable(
     String titleId,
-    Uint8List archive,
+    int size,
+    String sha256,
+    Future<Uint8List> Function(int offset, int max) body,
     SaveMeta meta,
     String? platform,
     int retries,
     String? keyId,
   ) async {
-    final started = await _uploadStart(titleId, archive, meta, platform, keyId);
+    final started = await _uploadStart(
+      titleId,
+      size,
+      sha256,
+      meta,
+      platform,
+      keyId,
+    );
     if (started.chunkSize <= 0) {
       throw const DocumentException('chunk_size', 'upload start');
     }
     var offset = started.offset < 0 ? 0 : started.offset;
     var failures = 0;
     while (true) {
-      final from = offset > archive.length ? archive.length : offset;
-      final end = from + started.chunkSize > archive.length
-          ? archive.length
-          : from + started.chunkSize;
+      final chunk = await body(offset, started.chunkSize);
       try {
-        final save = await uploadChunk(
-          started.upload,
-          offset,
-          Uint8List.sublistView(archive, from, end),
-        );
+        final save = await uploadChunk(started.upload, offset, chunk);
         if (save != null) {
           return save;
         }
-        offset = end;
+        offset += chunk.length;
       } on LanternException catch (error) {
         final retry = switch (error) {
           TransportException() => true,

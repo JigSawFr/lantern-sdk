@@ -18,7 +18,7 @@
 //! vectors (`vectors/encrypted-saves.json`).
 
 use std::fmt;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
@@ -472,6 +472,107 @@ pub fn encrypt_stream(
         std::mem::swap(&mut current, &mut next);
         have = ahead;
         index += 1;
+    }
+}
+
+/// A backup sealed on demand from a seekable archive: its size, its SHA-256
+/// and any range of its bytes, one chunk sealed at a time. The same header
+/// always gives the same bytes (the nonces come from the chunk index), so a
+/// resumed upload sends what the first try would have.
+pub struct SealedSource<R: Read + Seek> {
+    file_key: Zeroizing<Vec<u8>>,
+    head: Vec<u8>,
+    reader: R,
+    plain: u64,
+}
+
+impl<R: Read + Seek> SealedSource<R> {
+    /// The source of `reader` sealed under `header` (from [`new_header`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::RefusedBackup`] when the header is not `key`'s; [`Error::Io`]
+    /// when the archive's size cannot be read.
+    pub fn new(key: &SaveKey, header: &[u8], mut reader: R) -> Result<Self> {
+        let head = header
+            .get(..HEADER)
+            .ok_or_else(|| refused("the header is cut"))?
+            .to_vec();
+        let file_key = Zeroizing::new(open_header(key, &head)?);
+        let plain = reader
+            .seek(SeekFrom::End(0))
+            .map_err(|error| Error::Io(error.to_string()))?;
+        Ok(Self {
+            file_key,
+            head,
+            reader,
+            plain,
+        })
+    }
+
+    /// The backup's size.
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        encrypted_size(self.plain)
+    }
+
+    /// The backup's SHA-256, hex, in one pass.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Io`] when the archive cannot be read.
+    pub fn sha256_hex(&mut self) -> Result<String> {
+        let mut hash = Sha256::new();
+        let mut offset = 0;
+        loop {
+            let part = self.read_at(offset, CHUNK + TAG)?;
+            if part.is_empty() {
+                return Ok(to_hex(&hash.finalize()));
+            }
+            hash.update(&part);
+            offset += part.len() as u64;
+        }
+    }
+
+    /// Up to `max` bytes of the backup from `offset`; empty at its end. Holds
+    /// at most the range and one chunk.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Io`] when the archive cannot be read.
+    pub fn read_at(&mut self, offset: u64, max: usize) -> Result<Vec<u8>> {
+        let total = self.size();
+        let mut out = Vec::with_capacity(max.min(CHUNK + TAG + HEADER));
+        let mut at = offset;
+        if at < HEADER as u64 {
+            let from = usize::try_from(at).unwrap_or(HEADER);
+            let part = self.head.get(from..).unwrap_or_default();
+            out.extend_from_slice(part.get(..part.len().min(max)).unwrap_or_default());
+            at += out.len() as u64;
+        }
+        let span = (CHUNK + TAG) as u64;
+        let chunks = self.plain.div_ceil(CHUNK as u64).max(1);
+        while out.len() < max && at < total {
+            let index = (at - HEADER as u64) / span;
+            let skip = usize::try_from((at - HEADER as u64) % span).unwrap_or(0);
+            self.reader
+                .seek(SeekFrom::Start(index * CHUNK as u64))
+                .map_err(|error| Error::Io(error.to_string()))?;
+            let mut piece = vec![0_u8; CHUNK];
+            let have = fill(&mut self.reader, &mut piece)?;
+            piece.truncate(have);
+            let sealed = xchacha20poly1305_seal(
+                &self.file_key,
+                &chunk_nonce(index, index + 1 == chunks),
+                &piece,
+                &self.head,
+            )?;
+            let rest = sealed.get(skip..).unwrap_or_default();
+            let take = rest.len().min(max - out.len());
+            out.extend_from_slice(rest.get(..take).unwrap_or_default());
+            at += take as u64;
+        }
+        Ok(out)
     }
 }
 

@@ -73,7 +73,11 @@ README says what is there.
   `decrypt` in chunks of 64 KiB sealed by XChaCha20-Poly1305, and on the client
   `save_upload_encrypted`, `save_upload_encrypted_resumable` and
   `save_download_encrypted` (nothing is returned of a backup that does not
-  open: `Error::RefusedBackup`). Checked byte for byte against
+  open: `Error::RefusedBackup`). For a large backup, `save_upload_encrypted_resumable_from`
+  (a seekable source, sealed one chunk at a time) and `save_download_encrypted_to`
+  (a `FileSink` for the encrypted bytes, the archive written to a `Write` a chunk
+  at a time) hold neither the archive nor the backup whole; the one-request
+  upload keeps its body in memory. Checked byte for byte against
   `vectors/encrypted-saves.json`.
 
 - **Administration** (SPEC.md § 5.7, scope `admin`): accounts (list, make,
