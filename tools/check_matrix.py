@@ -109,6 +109,10 @@ CLIENTS: dict[str, dict[str, list[str]]] = {
     },
     # The C# client grows by slice (plans/lantern/sdk-dotnet.md of the workbench): a family appears with its calls.
     "C#": {
+        "library": ["AppsPageAsync", "AppsAsync", "MissingPageAsync", "MissingAsync"],
+        "titles": ["TitleAsync", "TitlesAsync"],
+        "changes": ["ChangesAsync", "TitleChangesAsync"],
+        "sections": ["SectionsAsync"],
         "pairing": ["PairAsync", "PollPairingAsync"],
         "signatures": ["SignRequest"],
     },

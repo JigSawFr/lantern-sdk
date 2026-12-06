@@ -186,7 +186,7 @@ public sealed partial class LanternClient
             : throw new UnexpectedResponseException(Text.Format($"{what}: \"{Text.Clip(address, 100)}\" is not on the server's origin"));
     }
 
-    private string Join(string address, string what)
+    internal string Join(string address, string what)
     {
         if (!Uri.TryCreate(new Uri(_root + "/"), address, out var joined))
         {
@@ -234,7 +234,7 @@ public sealed partial class LanternClient
         return Signatures.NewNonce(random);
     }
 
-    private TransportRequest Prepare(Call call, string url)
+    internal TransportRequest Prepare(Call call, string url)
     {
         if (!Origins.PlainHttpAllowed(url))
         {
@@ -363,7 +363,7 @@ public sealed partial class LanternClient
             : new UnexpectedResponseException(Text.Format($"{what}: status {status}"), status);
     }
 
-    private async Task<string> CallUrlAsync(Call call, CancellationToken cancellationToken)
+    internal async Task<string> CallUrlAsync(Call call, CancellationToken cancellationToken)
     {
         if (call.WellKnown)
         {
