@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT
+
+namespace Lantern;
+
+/// <summary>A certificate this library cannot read (SPEC.md § 5.3).</summary>
+public sealed class CertificateException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public CertificateException(string message)
+        : base("certificate: " + message)
+    {
+    }
+}
+
+/// <summary>The connection failed before an answer was read, or the answer stopped coming.</summary>
+public sealed class TransportException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public TransportException(string message, Exception? inner = null)
+        : base("transport: " + message, inner)
+    {
+    }
+}
+
+/// <summary>
+/// The server's key is not the one pinned at pairing (SPEC.md § 5.3): an alarm, never retried and never cured by
+/// the client itself; only pairing again, by the user, replaces a pin.
+/// </summary>
+public sealed class PinMismatchException : LanternException
+{
+    /// <summary>Makes the error with the fingerprints (SHA-256, hex) of the key seen and of the one pinned.</summary>
+    public PinMismatchException(string seen, string pinned)
+        : base(Text.Format($"the server's key changed: {Spki.ShortFingerprint(seen) ?? string.Empty}, pinned {Spki.ShortFingerprint(pinned) ?? string.Empty}"))
+    {
+        Seen = seen;
+        Pinned = pinned;
+    }
+
+    /// <summary>The fingerprint of the key the server showed.</summary>
+    public string Seen { get; }
+
+    /// <summary>The fingerprint that was pinned.</summary>
+    public string Pinned { get; }
+}
+
+/// <summary>Plain HTTP to an address that is not a loopback one (SPEC.md § 2): refused before anything is sent.</summary>
+public sealed class InsecureTransportException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public InsecureTransportException(string message)
+        : base("insecure transport: " + message)
+    {
+    }
+}
+
+/// <summary>An answer the client does not take: a status or a type the protocol does not give, a redirect.</summary>
+public sealed class UnexpectedResponseException : LanternException
+{
+    /// <summary>Makes the error, with the answer's status when there was one.</summary>
+    public UnexpectedResponseException(string message, int? status = null)
+        : base(message)
+    {
+        Status = status;
+    }
+
+    /// <summary>The HTTP status, when the error is about an answer.</summary>
+    public int? Status { get; }
+}
+
+/// <summary>
+/// A request a server refuses for its signature (SPEC.md § 5.4), with the code it answers: <c>signature_required</c>,
+/// <c>signature_invalid</c>, <c>signature_expired</c> or <c>signature_replayed</c>.
+/// </summary>
+public sealed class SignatureRefusedException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public SignatureRefusedException(string code, string message)
+        : base(code + ": " + message)
+    {
+        Code = code;
+    }
+
+    /// <summary>The problem code to answer with.</summary>
+    public string Code { get; }
+}
