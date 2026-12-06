@@ -629,11 +629,14 @@ Result<void> open_event_log(ServerState& state, RandomSource& random)
             }
             // More kept than this run keeps: the oldest go
             bool dropped = false;
-            while (hub.events.size() > hub.keep)
+            if (hub.events.size() > hub.keep)
             {
-                hub.floor = hub.events.front().seq;
-                hub.events.pop_front();
-                good.erase(good.begin());
+                // One pass over the excess: erasing from the front one by one is quadratic at a start
+                const std::size_t excess = hub.events.size() - hub.keep;
+                hub.floor                = hub.events[excess - 1].seq;
+                hub.events.erase(
+                    hub.events.begin(), hub.events.begin() + static_cast<std::ptrdiff_t>(excess));
+                good.erase(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(excess));
                 dropped = true;
             }
             if (good.size() != (*kept)->lines.size() || dropped)
@@ -903,6 +906,8 @@ Answer events_route(const ServerState& state, const ServerRequest& request, cons
 
 // A long poll's place among the streams (§ 18.4), free again when the lease is dropped: with the answer,
 // or with the held response when the adapter lets go of it.
+namespace
+{
 struct SlotLease
 {
     std::shared_ptr<const ServerState> state;
@@ -914,8 +919,11 @@ struct SlotLease
     }
     SlotLease(const SlotLease&)            = delete;
     SlotLease& operator=(const SlotLease&) = delete;
+    SlotLease(SlotLease&&)                 = delete;
+    SlotLease& operator=(SlotLease&&)      = delete;
     ~SlotLease() { release_slot(*state, key); }
 };
+} // namespace
 
 Answer long_poll_route(const ServerState& state, const ServerRequest& request, const Caller& caller)
 {

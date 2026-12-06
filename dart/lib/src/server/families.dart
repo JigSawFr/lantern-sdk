@@ -26,8 +26,10 @@ bool _sourceOk(String text) {
   return chars.skip(1).every((c) => word.hasMatch(c) || ' .\'()-'.contains(c));
 }
 
+// One run of blanks is read by one \s* only: two that share it cost O(N^2) on
+// a line of N blanks then a stray character, and freeze the isolate.
 final RegExp _cheatLine = RegExp(
-  r'^\s*(?:\[[^\]]{0,255}\]|\{[^}]{0,255}\}|[0-9A-Fa-f]{8}(?:\s+[0-9A-Fa-f]{8})*)?\s*$',
+  r'^\s*(?:(?:\[[^\]]{0,255}\]|\{[^}]{0,255}\}|[0-9A-Fa-f]{8}(?:\s+[0-9A-Fa-f]{8})*)\s*)?$',
 );
 
 /// A line of a cheat set in Atmosphère's or Luma3DS's format: a `[name]`, a

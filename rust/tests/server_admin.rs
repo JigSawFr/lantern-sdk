@@ -1063,6 +1063,30 @@ fn only_the_most_recent_backups_are_kept() {
 }
 
 #[test]
+fn an_account_holds_16_uploads_open_at_most() {
+    let r = rig();
+    let lea = r.token("lea", None);
+    let body = zip("long", 2500);
+    let open = |token: &str| {
+        r.raw(
+            "POST",
+            &format!("{V1}/saves/{TITLE}/uploads"),
+            Some(token),
+            &[("Content-Type", "application/json"), ("Lantern-Platform", "switch")],
+            &serde_json::to_vec(&json!({"schema": 1, "size": body.len(), "sha256": sha256_hex(&body), "kind": "account"})).unwrap(),
+        )
+    };
+    for _ in 0..16 {
+        assert_eq!(open(&lea).status, 201);
+    }
+    let refused = open(&lea);
+    assert_eq!(refused.status, 429);
+    assert!(refused.headers.get("Retry-After").is_some());
+    // Another account is not limited by it.
+    assert_eq!(open(&r.token("ana", None)).status, 201);
+}
+
+#[test]
 fn a_save_is_sent_in_chunks_that_resume() {
     let r = rig();
     let lea = r.token("lea", None);

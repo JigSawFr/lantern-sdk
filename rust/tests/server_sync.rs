@@ -594,6 +594,21 @@ fn a_collection_holds_its_limit_and_no_more() {
 }
 
 #[test]
+fn deletions_of_new_keys_take_a_slot_until_they_are_dropped() {
+    let r = rig_with(MemorySync::with_limit(2).unwrap(), |_| {});
+    let token = r.token("lea", None);
+    let gone = |n: u8| json!({"key": format!("switch/0100AB12000{n}0000"), "deleted": true, "updated": at("00.000")});
+    assert_eq!(
+        r.write(&token, "wishes", &json!([gone(1), gone(2)])).status,
+        200
+    );
+    let beyond = r.write(&token, "wishes", &json!([gone(3)]));
+    assert_eq!((beyond.status, beyond.code().as_str()), (413, "too_large"));
+    // A key already held, deleted or not, is not one more.
+    assert_eq!(r.write(&token, "wishes", &json!([gone(1)])).status, 200);
+}
+
+#[test]
 fn deletions_are_kept_a_while_then_the_client_reads_the_collection_whole() {
     let r = rig();
     let token = r.token("lea", None);

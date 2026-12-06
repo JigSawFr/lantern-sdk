@@ -22,7 +22,7 @@ from lantern.errors import (
     TransportError,
     UnexpectedResponse,
 )
-from lantern.grants import plain_http_to
+from lantern.grants import is_private, plain_http_to
 from lantern.http import Headers
 
 # A source that fails with one of these is left for the next (L-19.1-3, L-22.3-4).
@@ -57,7 +57,8 @@ def peer_sources(file: App | Package, chosen: Sequence[FoundPeer], grant: Grant 
     """The chosen peers with the grant asked for once, none when the server gave none (L-19.1-2)."""
     if grant is None:
         return []
-    urls = [peer.blob_url(file.sha256) for peer in chosen]
+    # A peer is on the LAN (§ 19.5): the grant is not sent to a public address an advertisement names.
+    urls = [peer.blob_url(file.sha256) for peer in chosen if is_private(peer.address)]
     return [Source(url, True, {"Lantern-Grant": grant.grant}) for url in urls if plain_http_to(url)]
 
 

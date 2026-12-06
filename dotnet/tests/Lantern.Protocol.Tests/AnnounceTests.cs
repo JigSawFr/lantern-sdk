@@ -77,6 +77,20 @@ public sealed class AnnounceTests
     }
 
     [Fact]
+    public void AFullTableIsPurgedOncePerWindowAndKeepsItsCounts()
+    {
+        var limiter = new DiscoveryLimiter(count: 1, window: 1000);
+        for (var i = 0; i < 10001; i++)
+        {
+            Assert.True(limiter.Allow($"10.1.{i / 256}.{i % 256}", 0));
+        }
+
+        Assert.True(limiter.Allow("10.0.0.1", 1500));
+        Assert.False(limiter.Allow("10.0.0.1", 1600));
+        Assert.True(limiter.Allow("10.1.0.0", 1700));
+    }
+
+    [Fact]
     public void ADatagramThatIsTooBigIsNotAnswered() =>
         Assert.Null(Reply("{\"schema\":1,\"lantern\":\"discover\",\"x\":\"" + new string('a', 1300) + "\"}"));
 

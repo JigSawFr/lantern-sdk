@@ -379,14 +379,23 @@ TEST_CASE("dnssd: a TXT that is not a server's is left out")
     const std::string id = "uid=" + std::string(uid);
     const std::vector<std::vector<std::string>> bad {
         { id, "v=1" }, // no path
-        { id, "path=//evil", "v=1" }, { id, "path=/a?b", "v=1" }, { id, "path=/api/lantern/", "v=1" },
+        { id, "path=//evil", "v=1" }, { id, "path=/a/../b", "v=1" }, { id, "path=/api/..", "v=1" },
+        { id, "path=/a%2e", "v=1" },
+        { id,
+            "path=/a\x01"
+            "b",
+            "v=1" },
+        { id, "path=/a?b", "v=1" }, { id, "path=/api/lantern/", "v=1" },
         { "path=/api/lantern", "v=1" }, // no uid
         { "uid=not-a-uuid", "path=/api/lantern", "v=1" }, { id, "path=/api/lantern" }, // no versions
         { id, "path=/api/lantern", "v=one" }, { id, "path=/api/lantern", "v=0" },
         { id, "path=/api/lantern", "v=2" }, // no version 1
     };
     for (const auto& pairs : bad)
+    {
+        INFO(pairs[1]);
         CHECK(servers_of(advertisement(Raw { 192, 168, 1, 20 }, pairs)).empty());
+    }
     CHECK(servers_of(advertisement(Raw { 192, 168, 1, 20 }, { id, "path=/api/lantern", "v=1" }, 0)).empty());
 }
 

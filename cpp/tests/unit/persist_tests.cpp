@@ -73,7 +73,7 @@ std::vector<std::byte> bytes(std::string_view text)
 
 std::string blob_text(MemoryBlobStore& blobs, std::string_view name)
 {
-    auto held = blobs.read(name, 1U << 24U, Allocator {});
+    auto held = blobs.read(name, 1U << 27U, Allocator {});
     REQUIRE(held);
     REQUIRE(held->has_value());
     return std::string(**held);
@@ -81,7 +81,7 @@ std::string blob_text(MemoryBlobStore& blobs, std::string_view name)
 
 bool has_blob(MemoryBlobStore& blobs, std::string_view name)
 {
-    auto held = blobs.read(name, 1U << 24U, Allocator {});
+    auto held = blobs.read(name, 1U << 27U, Allocator {});
     REQUIRE(held);
     return held->has_value();
 }
@@ -484,6 +484,28 @@ TEST_CASE(
     CHECK(blob_text(blobs, "sync.future") == R"({"schema":9,"generation":"g_y"})");
     blobs.set_failing(true);
     CHECK((*kept)->write("kim", "wishes", more, 3, start).error().category() == Category::storage);
+
+    // A write the store could not keep leaves no trace in memory: the same read before and after
+    const std::array<SyncItem, 2> lost { item_of("m", R"({"lost":1})", 3, false),
+        item_of("z", "{}", 3, false) };
+    const auto before = (*kept)->read("kim", "wishes", start, Allocator {});
+    REQUIRE(before);
+    CHECK((*kept)->write("kim", "wishes", lost, 3, start).error().category() == Category::storage);
+    CHECK((*kept)->write("kim", "novel", lost, 3, start).error().category() == Category::storage);
+    const auto unchanged = (*kept)->read("kim", "wishes", start, Allocator {});
+    REQUIRE(unchanged);
+    CHECK(unchanged->rev == before->rev);
+    CHECK(unchanged->items.size() == before->items.size());
+    for (const SyncItem& item : unchanged->items)
+    {
+        CHECK(item.key != "z");
+        CHECK(item.value.find("lost") == std::string::npos);
+    }
+    CHECK((*kept)->overview("kim", start, Allocator {})->collections.size() == 1);
+    CHECK((*kept)->erase("kim", "", Allocator {}).error().category() == Category::storage);
+    CHECK((*kept)->overview("kim", start, Allocator {})->collections.size() == 1);
+    CHECK((*kept)->forget("kim").error().category() == Category::storage);
+    CHECK((*kept)->overview("kim", start, Allocator {})->generation == before->generation);
 }
 
 TEST_CASE(
@@ -551,6 +573,48 @@ TEST_CASE(
     REQUIRE(blobs.write("events", "garbage\n"));
     DurableEventLog broken(blobs);
     CHECK(broken.load(Allocator {}).error().category() == Category::storage);
+}
+
+constexpr std::size_t blob_limit = std::size_t { 64 } * 1024 * 1024; // persist_internal.hpp
+
+TEST_CASE("event log: a journal beyond what a reader takes is dropped, and one near it is compacted")
+{
+    const std::size_t line_bytes = 1024 * 1024;
+    const std::string pad(line_bytes - 32, 'x');
+    const auto line
+        = [&](std::size_t seq) { return "{\"q\":" + std::to_string(seq) + ",\"p\":\"" + pad + "\"}"; };
+
+    // Too large to load: not an error that stops every start, but a journal that starts over
+    {
+        MemoryBlobStore blobs;
+        std::string big = "{\"schema\":1,\"epoch\":\"e\",\"floor\":0}\n";
+        big.append(blob_limit + 1, 'a');
+        REQUIRE(blobs.write("events", big));
+        DurableEventLog log(blobs);
+        const auto loaded = log.load(Allocator {});
+        REQUIRE(loaded);
+        CHECK_FALSE(loaded->has_value());
+        REQUIRE(log.reset("fresh", 0, {}));
+        CHECK(blob_text(blobs, "events").size() < 100);
+    }
+    // Appending near the limit compacts up to the floor trimmed to, and refuses what still does not fit
+    {
+        MemoryBlobStore blobs;
+        DurableEventLog log(blobs, "events", 1000);
+        REQUIRE(log.reset("e", 0, {}));
+        std::size_t seq = 0;
+        while (blob_text(blobs, "events").size() + line_bytes < blob_limit)
+            REQUIRE(log.append(line(++seq)));
+        CHECK(log.append(line(seq + 1)).error().category() == Category::limit);
+        REQUIRE(log.trim(seq - 4));
+        REQUIRE(log.append(line(seq + 1)));
+        DurableEventLog reader(blobs);
+        const auto loaded = reader.load(Allocator {});
+        REQUIRE(loaded);
+        REQUIRE(loaded->has_value());
+        CHECK((*loaded)->floor == seq - 4);
+        CHECK((*loaded)->lines.size() == 5);
+    }
 }
 
 namespace

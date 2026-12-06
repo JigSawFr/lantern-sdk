@@ -379,6 +379,10 @@ typedef struct lantern_credentials
 } lantern_credentials;
 /* Where a store's load() puts what it kept (copied at once). */
 typedef struct lantern_credentials_sink lantern_credentials_sink;
+/* Lifetime: the sink is valid only inside the load() call that received it.
+ * Keeping the pointer after load() returns, or using it from another thread,
+ * is undefined behaviour (it points to the library's stack). Same rule for
+ * lantern_response and lantern_header_sink below. */
 LANTERN_API lantern_status lantern_credentials_sink_set(
     lantern_credentials_sink* sink, const lantern_credentials* credentials);
 typedef struct lantern_credential_callbacks
@@ -500,6 +504,9 @@ typedef struct lantern_request
  * line, then the body (decoded from chunked) in order. Each returns false
  * when the library wants the transfer stopped: the transport then stops
  * and returns. */
+/* Lifetime: valid only inside the callback that received it (see
+ * lantern_credentials_sink). Do not keep it, nor use it after the callback
+ * returns or from another thread. */
 typedef struct lantern_response lantern_response;
 LANTERN_API bool lantern_response_status(lantern_response* response, uint16_t status);
 LANTERN_API bool lantern_response_header(
@@ -608,6 +615,8 @@ typedef struct lantern_signing_input
 
 /* Where a signer puts the headers it adds (Signature-Input, Signature,
  * Content-Digest); copied. */
+/* Lifetime: valid only inside the callback that received it (see
+ * lantern_credentials_sink). */
 typedef struct lantern_header_sink lantern_header_sink;
 LANTERN_API lantern_status lantern_header_sink_add(
     lantern_header_sink* sink, const char* name, const char* value);

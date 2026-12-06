@@ -47,6 +47,7 @@ final class DiscoveryLimiter {
   /// The window, in milliseconds.
   final int window;
   final Map<String, List<int>> _events = <String, List<int>>{};
+  int? _purged;
 
   /// A limiter of [count] replies in [window] milliseconds.
   DiscoveryLimiter({this.count = 5, this.window = 1000});
@@ -54,7 +55,10 @@ final class DiscoveryLimiter {
   /// Whether [address] may be answered at [now] (milliseconds); counts it when
   /// it may.
   bool allow(String address, int now) {
-    if (_events.length > 10000) {
+    // At most once a window: a full table is not walked at every datagram
+    final purged = _purged;
+    if (_events.length > 10000 && (purged == null || now - purged >= window)) {
+      _purged = now;
       _events.removeWhere((_, t) => now - t.last >= window);
     }
     final times = _events.putIfAbsent(address, () => <int>[]);

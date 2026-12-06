@@ -47,8 +47,8 @@ class SyncRoutes(AppBase):
 
     def h_sync_overview(self, request: ServerRequest, account: Account, args: Sequence[str]) -> ServerResponse:
         assert self.sync is not None
-        assert account.name is not None
-        generation, collections = self.sync.overview(account.name)
+        owner = self.owner(account)
+        generation, collections = self.sync.overview(owner)
         doc: JSONObject = {
             "schema": SCHEMA,
             "generation": generation,
@@ -60,26 +60,26 @@ class SyncRoutes(AppBase):
 
     def h_sync_erase(self, request: ServerRequest, account: Account, args: Sequence[str]) -> ServerResponse:
         assert self.sync is not None
-        assert account.name is not None
-        self.sync.erase(account.name)
+        owner = self.owner(account)
+        self.sync.erase(owner)
         for name in syncing.COLLECTIONS:
             self._sync_event(account, name, 0)
         return _no_content(request)
 
     def h_sync_read(self, request: ServerRequest, account: Account, args: Sequence[str]) -> ServerResponse:
         assert self.sync is not None
-        assert account.name is not None
+        owner = self.owner(account)
         name = self._collection(args[0])
         text = request.query.get("since")
         if text is not None and not decimal_text(text):
             raise bad_request("since is a revision, an integer.")
         since = int(text) if text is not None else None
-        generation, rev, items = self.sync.read(account.name, name, since)
+        generation, rev, items = self.sync.read(owner, name, since)
 
         def key(i: syncing.Item) -> SortKey:
             return (i.rev or 0, i.key) if since is not None else (i.key,)
 
-        scope = self.cursors.scope("sync", account.name, name, since, generation)
+        scope = self.cursors.scope("sync", owner, name, since, generation)
         page = self.cursors.page(items, key, size=self._size(request), cursor=request.query.get("cursor"), scope=scope)
         doc: JSONObject = {
             "schema": SCHEMA,
@@ -130,10 +130,10 @@ class SyncRoutes(AppBase):
 
     def h_sync_write(self, request: ServerRequest, account: Account, args: Sequence[str]) -> ServerResponse:
         assert self.sync is not None
-        assert account.name is not None
+        owner = self.owner(account)
         name = self._collection(args[0])
         if request.method == "DELETE":
-            self.sync.erase(account.name, name)
+            self.sync.erase(owner, name)
             self._sync_event(account, name, 0)
             return _no_content(request)
         raw = read_document(request)
@@ -147,9 +147,9 @@ class SyncRoutes(AppBase):
         checked = [self._sync_item(account, name, i) for i in items]
         if len({i.key for i in checked}) != len(checked):
             raise bad_request("An item's key twice in one write.")
-        before = self.sync.overview(account.name)[1][name][0]
+        before = self.sync.overview(owner)[1][name][0]
         generation, rev, out = self.sync.merge(
-            account.name,
+            owner,
             name,
             doc.generation,
             checked,
