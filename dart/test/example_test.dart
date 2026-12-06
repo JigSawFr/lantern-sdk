@@ -5,8 +5,12 @@
 // server. The README and the site show these files, so they cannot drift from
 // the library.
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:lantern_protocol/io.dart';
+import 'package:lantern_protocol/lantern_protocol.dart';
 import 'package:test/test.dart';
 
 import 'support/servers.dart';
@@ -60,5 +64,106 @@ void main() {
     ]);
     expect(done.exitCode, 2);
     expect('${done.stderr}', contains('usage'));
+  });
+
+  group('the programs that serve', () {
+    Future<int> freePort() async {
+      final socket = await ServerSocket.bind('127.0.0.1', 0);
+      final port = socket.port;
+      await socket.close();
+      return port;
+    }
+
+    /// Starts an example and waits for it to say where it serves; reads the
+    /// library it serves and stops it.
+    Future<List<App>> served(String script, List<String> arguments) async {
+      final process = await Process.start(Platform.resolvedExecutable, [
+        'run',
+        script,
+        ...arguments,
+      ]);
+      addTearDown(process.kill);
+      final ready = Completer<void>();
+      for (final stream in [process.stdout, process.stderr]) {
+        stream.transform(utf8.decoder).transform(const LineSplitter()).listen((
+          line,
+        ) {
+          if (line.contains('serving on') && !ready.isCompleted) {
+            ready.complete();
+          }
+        });
+      }
+      await ready.future.timeout(const Duration(seconds: 90));
+      final port = arguments.last.startsWith('127')
+          ? int.parse(arguments.last.split(':').last)
+          : int.parse(arguments.last);
+      final client = Client(
+        'http://127.0.0.1:$port/',
+        IoTransport(),
+        ClientOptions(platform: 'switch'),
+      );
+      return client.allApps();
+    }
+
+    test('serve_io.dart serves the files of a folder', () async {
+      final folder = await Directory.systemTemp.createTemp('lantern-games');
+      addTearDown(() => folder.delete(recursive: true));
+      File(
+        '${folder.path}/0100AB1200010000.nsp',
+      ).writeAsBytesSync(List<int>.generate(3000, (i) => i % 251));
+      File('${folder.path}/notes.txt').writeAsStringSync('not a game');
+      final apps = await served('example/serve_io.dart', [
+        folder.path,
+        '${await freePort()}',
+      ]);
+      expect(apps.single.titleId, '0100AB1200010000');
+      expect(apps.single.size, 3000);
+    });
+
+    test('serve_io.dart says how it is used', () async {
+      final done = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'example/serve_io.dart',
+      ]);
+      expect(done.exitCode, 2);
+      expect('${done.stderr}', contains('usage'));
+    });
+
+    test(
+      'serve_shelf.dart answers its routes and the application\'s',
+      () async {
+        final port = await freePort();
+        final apps = await served('example/serve_shelf.dart', ['$port']);
+        expect(apps.single.name, 'A fictional game');
+        final request = await HttpClient().getUrl(
+          Uri.parse('http://127.0.0.1:$port/elsewhere'),
+        );
+        final response = await request.close();
+        expect(
+          await response.transform(utf8.decoder).join(),
+          contains('rest of'),
+        );
+      },
+    );
+
+    test(
+      'demo_server.dart serves the demo library, on a loopback address only',
+      () async {
+        final port = await freePort();
+        final apps = await served('example/demo_server.dart', [
+          '--addr',
+          '127.0.0.1:$port',
+        ]);
+        expect(apps, hasLength(10));
+        final refused = await Process.run(Platform.resolvedExecutable, [
+          'run',
+          'example/demo_server.dart',
+          '--addr',
+          '0.0.0.0:$port',
+        ]);
+        expect(refused.exitCode, 1);
+        expect('${refused.stderr}', contains('loopback'));
+      },
+    );
   });
 }

@@ -67,7 +67,7 @@ LANGUAGES: list[dict[str, Any]] = [
     },
     {
         "id": "dart", "name": "Dart", "folder": "dart", "status": "building", "role": "both",
-        "package": "lantern_protocol", "install": None, "adapters": ["dart:io (pinned TLS)", "fetch (web)"],
+        "package": "lantern_protocol", "install": None, "adapters": ["dart:io (pinned TLS)", "fetch (web)", "shelf"],
     },
     {
         "id": "dotnet", "name": "C#", "folder": "dotnet", "status": "building", "role": "both",
@@ -84,6 +84,7 @@ LEVEL_FILES = {
     "typescript": ("typescript/test/integration/conformance.test.ts", r'^const LEVELS =\s*"(.*)";$'),
     "go": ("go/server/conformance_test.go", r'^const LEVELS = "(.*)"$'),
     "rust": ("rust/tests/server_conformance.rs", r'^const LEVELS: &str = "(.*)";$'),
+    "dart": ("dart/test/server_conformance_test.dart", r"^const String levels = '(.*)';$"),
 }
 SUPPORT = {"✓": "yes", "◐": "partial", "–": "no"}
 COLUMN_ID = {"C++": "cpp", "C": "c", "Python": "python", "TypeScript": "typescript", "Go": "go", "Rust": "rust", "Dart": "dart", "C#": "dotnet"}

@@ -8,7 +8,7 @@ it ("client / server": ✓ yes, – no, ◐ part of it). What can be shown is:
 - the rows are the families of the Python library's vocabulary, in its order,
   and those of the TypeScript and Go libraries', the same;
 - a server toolkit that is checked (Python's, TypeScript's: a caller who holds
-  every scope; Go's and Rust's: their demos' one anonymous caller) shows ✓ for exactly the
+  every scope; Go's, Rust's and Dart's: their demos' callers) shows ✓ for exactly the
   families its demo offers;
 - the C++ server shows ✓ for exactly the families whose checks the conformance runs of ctest must pass
   (cpp/tests/integration/run_conformance.py, which `ctest` runs against the C++ demo server);
@@ -18,7 +18,7 @@ it ("client / server": ✓ yes, – no, ◐ part of it). What can be shown is:
   (c/tests/conformance/run_conformance.py, against the C demo server);
 - no other server claims ✓: it would have no conformance run to show it.
 
-  tools/check_matrix.py        (from the repository's root; needs uv, node, go and cargo)
+  tools/check_matrix.py        (from the repository's root; needs uv, node, go, cargo and dart)
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 #: The columns of the table, in order, and which of them are servers that are checked.
 LIBRARIES = ("C++", "C", "Python", "TypeScript", "Go", "Rust", "Dart", "C#")
-CHECKED = ("Python", "TypeScript", "Go", "Rust")
+CHECKED = ("Python", "TypeScript", "Go", "Rust", "Dart")
 #: The C++ server's conformance runs (ctest's `conformance`): the check that shows each family, as the runner names it.
 CPP_CONFORMANCE = {
     "library": "features.library",
@@ -211,6 +211,7 @@ def main() -> None:
     typescript = run(["node", "tools/families.ts"], "typescript")
     go = run(["go", "run", "./internal/tools/families"], "go")
     rust = run(["cargo", "run", "--quiet", "--locked", "--example", "families", "--features", "server"], "rust")
+    dart = run(["dart", "run", "tools/families.dart"], "dart")
     problems: list[str] = []
     if python["families"] != typescript["families"]:
         problems.append(f"Python's families {python['families']} are not TypeScript's {typescript['families']}")
@@ -221,6 +222,8 @@ def main() -> None:
         problems.append(f"the table's rows {[n for n, _ in rows]} are not the families {python['families']}")
     if python["families"] != rust["families"]:
         problems.append(f"Python's families {python['families']} are not Rust's {rust['families']}")
+    if python["families"] != dart["families"]:
+        problems.append(f"Python's families {python['families']} are not Dart's {dart['families']}")
     clients = {library: client_support(library) for library in CLIENTS}
     conformed = cpp_conformed()
     c_conformed_families = c_conformed()
@@ -229,6 +232,7 @@ def main() -> None:
         "TypeScript": set(typescript["server"]),
         "Go": set(go["server"]),
         "Rust": set(rust["server"]),
+        "Dart": set(dart["server"]),
     }
     for name, cells in rows:
         for library, cell in cells.items():
@@ -253,7 +257,7 @@ def main() -> None:
                 problems.append(f"{name} / {library}: a server marked '{server}' needs a conformance run in CI, and this check knows none for it")
     if problems:
         sys.exit("README.md's table of families:\n  " + "\n  ".join(problems))
-    print(f"the table of {len(rows)} families agrees with the servers of Python, TypeScript, Go, Rust, C++ and C, and the clients of Rust, Go, Dart and C#")
+    print(f"the table of {len(rows)} families agrees with the servers of Python, TypeScript, Go, Rust, Dart, C++ and C, and the clients of Rust, Go, Dart and C#")
 
 
 if __name__ == "__main__":

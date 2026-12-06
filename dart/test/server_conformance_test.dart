@@ -1,0 +1,112 @@
+// SPDX-FileCopyrightText: 2026 JigSawFr
+// SPDX-License-Identifier: MIT
+
+// The specification's conformance suite (spec/conformance/run.py) against the
+// demo server over loopback, twice: as a library served to everyone, and as a
+// private one that pairs, with the token and the key of a device the test
+// pairs and approves (SPEC.md § 5). The whole of it passes, nothing the server
+// offers is skipped, and the levels reached are [levels].
+//
+// It needs a Python with `jsonschema` and `referencing`
+// (spec/tools/requirements.txt): LANTERN_PYTHON names it, and the test is
+// skipped without it.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:lantern_protocol/lantern_protocol.dart';
+import 'package:test/test.dart';
+
+import '../example/_demo_library.dart';
+import 'support/served.dart';
+
+/// The conformance levels the demo server reaches (SPEC.md § 17), to a caller
+/// with a token: tools/site_data.py reads them from here for the site.
+const String levels = 'Lantern Core';
+
+/// The checks of what the server offers: each must pass, not be skipped.
+const List<String> required = [
+  'handshake.well-known',
+  'handshake.v1',
+  'handshake.platforms',
+  'auth.unknown-token',
+  'apps.list',
+  'files.range',
+  'cors.preflight',
+];
+
+String? get _python => Platform.environment['LANTERN_PYTHON'];
+
+Future<String> _suite(List<String> arguments) async {
+  final done = await Process.run(_python!, [
+    '../spec/conformance/run.py',
+    ...arguments,
+  ]);
+  final out = '${done.stdout}';
+  expect(done.exitCode, 0, reason: '$out${done.stderr}');
+  return out;
+}
+
+void _check(String out, {required String reached}) {
+  expect(out, matches(RegExp(r'\d+ passed, 0 failed')));
+  expect(out, contains('Levels reached (SPEC.md § 17, draft 0.11): $reached'));
+  final lines = out.split('\n');
+  for (final id in required) {
+    final line = lines.where((l) => l.contains(' $id ')).toList();
+    if (line.isNotEmpty) {
+      expect(line.single, startsWith('PASS'), reason: id);
+    }
+  }
+}
+
+void main() {
+  test(
+    'the suite passes over the demo library, served to everyone',
+    () async {
+      final running = await start();
+      addTearDown(running.stop);
+      final out = await _suite([running.url, '--origin', demoOrigin]);
+      _check(out, reached: 'Lantern Core');
+    },
+    skip: _python == null ? 'LANTERN_PYTHON is not set' : null,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
+    'the suite passes over a private library, with a paired device\'s token and key',
+    () async {
+      final running = await start(pairs: true);
+      addTearDown(running.stop);
+      final key = await SigningKey.fromSeed(
+        List<int>.generate(32, (i) => 7 * i + 1),
+      );
+      final console = clientOf(running);
+      final pairing = await console.pair('Conformance console', [
+        'library',
+      ], key: key);
+      await running.server.approvePairing(
+        running.server.pairings().single.id,
+        'mila',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      final token = (await console.pollPairing(pairing))!;
+      final folder = await Directory.systemTemp.createTemp('lantern-key');
+      addTearDown(() => folder.delete(recursive: true));
+      final keyFile = File('${folder.path}/device.key')
+        ..writeAsStringSync(key.seedBase64);
+      final out = await _suite([
+        running.url,
+        '--origin',
+        demoOrigin,
+        '--token',
+        token.token,
+        '--key',
+        keyFile.path,
+      ]);
+      _check(out, reached: levels);
+      expect(utf8.decode(utf8.encode(out)), isNot(contains('FAIL')));
+    },
+    skip: _python == null ? 'LANTERN_PYTHON is not set' : null,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+}
