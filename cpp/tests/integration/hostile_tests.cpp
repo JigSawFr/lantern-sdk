@@ -81,6 +81,7 @@ struct Logged
     std::string method;
     std::string path;
     std::string authorization;
+    bool injected = false;
 };
 
 std::vector<Logged> server_log()
@@ -118,6 +119,8 @@ std::vector<Logged> server_log()
             entry.path = std::string(p->text());
         if (const json::Value* a = root.find("authorization"); a != nullptr && a->is_string())
             entry.authorization = std::string(a->text());
+        if (const json::Value* i = root.find("injected"); i != nullptr && i->kind() == json::Kind::boolean)
+            entry.injected = i->boolean();
         out.push_back(std::move(entry));
     }
     return out;
@@ -448,6 +451,20 @@ TEST_CASE("hostile: the scenario run_server.py serves, refused as the Python cli
             }
         }
         CHECK(asked_mirror);
+    }
+    else if (s.name == "mirror-url-injection")
+    {
+        // The mirror URLs with a space or a control character refused, the file from the server
+        Device device(s, false);
+        device.shake_with_token(s);
+        const App app = first_app(device);
+        REQUIRE(app.mirrors.size() == 3);
+        DownloadState state;
+        Sink sink;
+        REQUIRE(device->download_with_mirrors(app.mirrors, { app.file, app.size, app.sha256 }, state, sink));
+        CHECK(sink.bytes.size() == app.size);
+        for (const Logged& entry : server_log())
+            CHECK_FALSE(entry.injected);
     }
     else if (s.name == "static-newer-schema")
     {

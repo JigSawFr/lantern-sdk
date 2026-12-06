@@ -162,7 +162,7 @@ final class _Gate {
   final _Pairings pairings;
 
   _Gate(this.auth)
-    : nonces = NonceCache(keep: 2.0 * auth.skew),
+    : nonces = NonceCache(keep: 2.0 * auth.skew, limit: auth.nonceLimit),
       pairings = _Pairings(auth);
 }
 
@@ -188,6 +188,9 @@ final class _Gate {
   }
   if (auth.pairAttempts.$1 < 1 || auth.pairAttempts.$2 < 1) {
     return ('auth.pair_attempts', 'a count and a window above zero');
+  }
+  if (auth.nonceLimit < 1) {
+    return ('auth.nonce_limit', 'at least one nonce');
   }
   final spki = auth.spki;
   if (spki != null && !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(spki)) {

@@ -458,6 +458,12 @@ public sealed class ServerAuth
     /// <summary>The wrong codes an address may try: a count and a window, seconds.</summary>
     public (int Count, int Window) PairAttempts { get; init; } = (10, 600);
 
+    /// <summary>
+    /// How many live nonces the server keeps (200 000 by default): past it a new nonce is refused with a 429
+    /// <c>slow_down</c>, never one forgotten before its time (SPEC.md § 5.4).
+    /// </summary>
+    public int NonceLimit { get; init; } = 200000;
+
     /// <summary>Who may approve on the pairing page; <c>null</c> has the application approve by <see cref="LanternServer.ApprovePairingAsync"/>.</summary>
     public IApprover? Approver { get; init; }
 

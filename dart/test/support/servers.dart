@@ -92,7 +92,12 @@ Future<Served> reference(List<String> arguments) =>
     Served.start('typescript/test/fixtures/reference.py', arguments);
 
 /// A request the hostile server read.
-typedef Seen = ({String method, String path, String? authorization});
+typedef Seen = ({
+  String method,
+  String path,
+  String? authorization,
+  bool injected,
+});
 
 /// One scenario of the malicious server.
 final class Hostile extends Served {
@@ -130,6 +135,8 @@ final class Hostile extends Served {
           authorization:
               (jsonDecode(line) as Map<Object?, Object?>)['authorization']
                   as String?,
+          injected:
+              (jsonDecode(line) as Map<Object?, Object?>)['injected'] == true,
         ),
   ];
 

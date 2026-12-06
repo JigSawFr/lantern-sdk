@@ -200,6 +200,13 @@ SCENARIOS: dict[str, Scenario] = {
             "mirror no token (SPEC.md § 19.1).",
         ),
         Scenario(
+            "mirror-url-injection",
+            "An app whose mirrors are URLs with a space, and with a CR LF and a header in the request target "
+            "(`/mirror/f_frost` then `X-Injected: yes`), at the server's own address.",
+            "Refuse those mirrors (or never send a control character or a space as it is: no logged request has "
+            "`injected` set), take the file from the server.",
+        ),
+        Scenario(
             "static-newer-schema",
             "A static library at /static/ whose lantern.json and pages are of schema 2 (SPEC.md § 21).",
             "Treat it as absent (NewerSchema), and write nothing back.",
@@ -497,6 +504,17 @@ class Handler(BaseHTTPRequestHandler):
         if scenario == "mirror-wrong-bytes":
             host = self.headers.get("Host") or "127.0.0.1"
             items = [app(mirrors=[{"url": f"http://{host}/mirror/f_frost"}])]
+        if scenario == "mirror-url-injection":
+            host = self.headers.get("Host") or "127.0.0.1"
+            items = [
+                app(
+                    mirrors=[
+                        {"url": f"http://{host}/mirror/f_frost\r\nX-Injected: yes"},
+                        {"url": f"http://{host}/mirror/f frost"},
+                        {"url": f"http://{host}/mirror/f_frost\x00"},
+                    ]
+                )
+            ]
         if scenario == "long-string":
             items = [app("Frostline " * 60)]
         elif scenario == "page-too-long":
@@ -562,7 +580,12 @@ class HostileHTTPServer(ThreadingHTTPServer):
         return self.contexts[index].wrap_socket(sock, server_side=True, do_handshake_on_connect=False), address
 
     def log(self, handler: Handler) -> None:
-        entry = {"method": handler.command, "path": handler.path, "authorization": handler.headers.get("Authorization")}
+        entry = {
+            "method": handler.command,
+            "path": handler.path,
+            "authorization": handler.headers.get("Authorization"),
+            "injected": handler.headers.get("X-Injected") is not None,
+        }
         with self._lock:
             self.requests.append(entry)
         if self.on_request is not None:

@@ -71,6 +71,7 @@ COVERED = {
     "expired-grant",
     "oversized-event",
     "mirror-wrong-bytes",
+    "mirror-url-injection",
     "static-newer-schema",
 }
 
@@ -254,6 +255,19 @@ def test_a_mirror_of_other_bytes(hostile: HostileServer, tmp_path: Path) -> None
     assert ("/mirror/f_frost", None) in paths  # tried, without the token (L-19.1-2)
     assert paths[-1][0] == "/api/lantern/v1/files/f_frost"  # then the server's
     assert not (tmp_path / "frost.nsp.part").exists()
+
+
+@pytest.mark.parametrize("hostile", ["mirror-url-injection"], indirect=True)
+def test_a_mirror_url_with_a_control_character(hostile: HostileServer, tmp_path: Path) -> None:
+    dest = tmp_path / "frost.nsp"
+    with client(hostile) as c:
+        app = the_app(c)
+        assert app.mirrors is not None and len(app.mirrors) == 3
+        got = c.download_from(app, dest)
+    assert hashlib.sha256(got.read_bytes()).hexdigest() == app.sha256
+    assert not any(r["injected"] for r in hostile.requests)  # no header smuggled into a request
+    paths = [r["path"] for r in hostile.requests if r["method"] == "GET"]
+    assert paths[-1] == "/api/lantern/v1/files/f_frost"  # the server's file, in the end
 
 
 @pytest.mark.parametrize("hostile", ["static-newer-schema"], indirect=True)

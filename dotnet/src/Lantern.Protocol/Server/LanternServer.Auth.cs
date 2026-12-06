@@ -40,6 +40,11 @@ public sealed partial class LanternServer
             return ("auth.pair_attempts", "a count and a window above zero");
         }
 
+        if (auth.NonceLimit < 1)
+        {
+            return ("auth.nonce_limit", "at least one nonce");
+        }
+
         if (auth.Spki is { } spki && !SpkiForm.IsMatch(spki))
         {
             return ("auth.spki", "the 64 hex digits of a SHA-256 (SPEC.md § 5.3)");
@@ -236,7 +241,7 @@ public sealed partial class LanternServer
     {
         public ServerAuth Auth { get; } = auth;
 
-        public NonceCache Nonces { get; } = new(keep: 2.0 * auth.Skew);
+        public NonceCache Nonces { get; } = new(keep: 2.0 * auth.Skew, limit: auth.NonceLimit);
 
         public PairTable Table { get; } = new(auth);
     }

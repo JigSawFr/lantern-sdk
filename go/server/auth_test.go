@@ -680,3 +680,25 @@ func TestClientPairsWithServer(t *testing.T) {
 		t.Fatalf("handshake %+v %v", hello, err)
 	}
 }
+
+func TestAFullNonceCacheAnswers429AndForgetsNone(t *testing.T) {
+	f, _, clk := private(t, server.Options{})
+	token, key := paired(t, f, clk, "library")
+	path := "/api/lantern/v1/apps"
+	if r := f.signed(key, token, "GET", path, nil, 0, "nonce-first-0000000000"); r.StatusCode != 200 {
+		t.Fatalf("%d %s", r.StatusCode, r.body)
+	}
+	server.SetNonceLimit(f.s, 1) // as if the cache were full of live nonces
+	refused := f.signed(key, token, "GET", path, nil, 0, "nonce-second-000000000")
+	refused.problem(t, 429, "slow_down")
+	if refused.Header.Get("Retry-After") == "" {
+		t.Fatal("a 429 without Retry-After")
+	}
+	// a nonce already taken is still a replay, never forgotten for the new one
+	f.signed(key, token, "GET", path, nil, 0, "nonce-first-0000000000").problem(t, 401, "signature_replayed")
+	// the window passes: the live nonces expire, and the same request goes
+	clk.advance(time.Hour)
+	if r := f.signed(key, token, "GET", path, nil, 0, "nonce-second-000000000"); r.StatusCode != 200 {
+		t.Fatalf("%d %s", r.StatusCode, r.body)
+	}
+}

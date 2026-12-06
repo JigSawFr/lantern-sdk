@@ -540,6 +540,50 @@ void main() {
       expect(again.status, 410);
     });
 
+    test('a full nonce cache answers 429 and forgets none', () async {
+      await running.stop();
+      running = await start(pairs: true, tune: (a) => a.nonceLimit = 6);
+      final console = clientOf(running);
+      final token = await pairWith(console, key);
+      Future<Raw> call(int seed) async {
+        final signed = await key.signRequest(
+          method: 'GET',
+          url: '${running.url}api/lantern/v1/apps?page_size=1',
+          authorization: 'Bearer ${token.token}',
+          nonce: newNonce(List<int>.filled(16, seed)),
+          created: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        );
+        return raw(
+          running,
+          'GET',
+          '$api/apps?page_size=1',
+          headers: {
+            'Authorization': 'Bearer ${token.token}',
+            ...signed.toMap(),
+          },
+        );
+      }
+
+      expect((await call(20)).status, 200);
+      // the cache fills with live nonces; the next one is refused, with a wait
+      Raw? refused;
+      for (var seed = 21; seed < 30 && refused == null; seed++) {
+        final reply = await call(seed);
+        if (reply.status == 429) {
+          refused = reply;
+        } else {
+          expect(reply.status, 200);
+        }
+      }
+      expect(refused, isNotNull);
+      expect(refused!.json['code'], 'slow_down');
+      expect(refused.headers['retry-after'], isNotNull);
+      // none went before its time: the first nonce is still a replay
+      final replay = await call(20);
+      expect(replay.status, 401);
+      expect(replay.json['code'], 'signature_replayed');
+    });
+
     test('a signature taken twice is refused', () async {
       final token = await pairWith(console, key);
       final signed = await key.signRequest(

@@ -274,6 +274,10 @@ pub struct Auth {
     /// Failed attempts at a code one address may make: `(count, seconds)`
     /// (10 in ten minutes by default).
     pub pair_attempts: (usize, i64),
+    /// How many live nonces the server keeps (200 000 by default, at least 1):
+    /// past it a new nonce is refused with a 429 `slow_down`, never one
+    /// forgotten before its time (SPEC.md § 5.4).
+    pub nonce_limit: usize,
     /// Who signs in on the approval page; `None`, the default, leaves the page
     /// without a form (it approves nothing).
     pub approver: Option<Arc<dyn Approver>>,
@@ -317,6 +321,7 @@ impl Auth {
             pair_expires: 600,
             pair_rate: (30, 60),
             pair_attempts: (10, 600),
+            nonce_limit: 200_000,
             approver: None,
             admin: None,
             spki: None,
@@ -342,6 +347,9 @@ impl Auth {
         }
         if self.pair_rate.0 == 0 || self.pair_rate.1 < 1 || self.pair_attempts.0 == 0 {
             return Err(("auth.pair_rate", "a count and a window above zero"));
+        }
+        if self.nonce_limit == 0 {
+            return Err(("auth.nonce_limit", "at least one nonce"));
         }
         if self.pair_attempts.1 < 1 {
             return Err(("auth.pair_attempts", "a count and a window above zero"));
@@ -418,7 +426,7 @@ impl Gate {
         #[allow(clippy::cast_precision_loss)]
         let keep = 2.0 * auth.skew as f64;
         Self {
-            nonces: Mutex::new(NonceCache::new(keep, 200_000)),
+            nonces: Mutex::new(NonceCache::new(keep, auth.nonce_limit)),
             pairings: super::pairing::Pairings::new(&auth),
             auth,
         }
