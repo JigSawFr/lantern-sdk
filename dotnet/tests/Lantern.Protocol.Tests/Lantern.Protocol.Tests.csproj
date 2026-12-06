@@ -4,7 +4,12 @@
     <IsPackable>false</IsPackable>
     <RootNamespace>Lantern.Tests</RootNamespace>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- the tests are short and local: a cancellation token adds nothing to them -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
