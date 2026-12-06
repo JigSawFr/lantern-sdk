@@ -113,8 +113,14 @@ CLIENTS: dict[str, dict[str, list[str]]] = {
         "titles": ["TitleAsync", "TitlesAsync"],
         "changes": ["ChangesAsync", "TitleChangesAsync"],
         "sections": ["SectionsAsync"],
+        "homebrew": ["HomebrewPageAsync", "HomebrewEntryAsync", "HomebrewUpdatesPageAsync"],
+        "saves": ["SavesAsync", "SaveDownloadAsync", "SaveUploadAsync"],
+        "cheats": ["CheatSetsAsync", "CheatTextAsync", "CheatAddAsync"],
+        "requests": ["RequestsAsync", "RequestTitleAsync"],
         "pairing": ["PairAsync", "PollPairingAsync"],
         "signatures": ["SignRequest"],
+        "admin": ["AdminUsersAsync", "AdminDevicesAsync", "AdminPairingsAsync", "AdminInvitationsAsync", "AdminRequestsAsync"],
+        "encrypted_saves": ["SaveUploadEncryptedAsync", "SaveDownloadEncryptedAsync"],
     },
 }
 #: Where each client's calls are defined, how a definition reads, and where its tests are.

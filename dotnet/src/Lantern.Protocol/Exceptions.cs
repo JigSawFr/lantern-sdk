@@ -96,3 +96,29 @@ public sealed class IntegrityException : LanternException
     {
     }
 }
+
+/// <summary>
+/// A homebrew the client refuses to install (SPEC.md § 8.2, Annex A): the platform has no profile for it, a path
+/// lies outside the roots, or its manifest is not the one it names. Nothing of it is written.
+/// </summary>
+public sealed class RefusedHomebrewException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public RefusedHomebrewException(string message)
+        : base("refused homebrew: " + message)
+    {
+    }
+}
+
+/// <summary>
+/// An encrypted backup the client refuses to open or to make (SPEC.md § 9.4): another key, a header or a chunk
+/// that was changed, moved or cut, or no last chunk.
+/// </summary>
+public sealed class RefusedBackupException : LanternException
+{
+    /// <summary>Makes the error.</summary>
+    public RefusedBackupException(string message)
+        : base("refused backup: " + message)
+    {
+    }
+}

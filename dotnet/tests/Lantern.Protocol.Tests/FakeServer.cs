@@ -75,3 +75,51 @@ internal static class Say
         request.Headers["Signature-Input"],
         request.Headers["Signature"]);
 }
+
+/// <summary>A client on a fake server, and the answers of its routes.</summary>
+internal static class Shelf
+{
+    public const string Api = Say.Host + "/api/lantern/v1";
+
+    public static LanternClient Client(FakeTransport transport) =>
+        new(Say.Host, transport, new ClientOptions { Platform = "switch", Clock = () => 1_793_345_400, Entropy = Counting });
+
+    /// <summary>Entropy that counts up, so that two runs make the same keys.</summary>
+    public static void Counting(Span<byte> buffer)
+    {
+        for (var i = 0; i < buffer.Length; i++)
+        {
+            buffer[i] = (byte)(i + 1);
+        }
+    }
+
+    public static string Path(TransportRequest request) => new Uri(request.Url).AbsolutePath;
+
+    public static string Query(TransportRequest request) => new Uri(request.Url).Query.TrimStart('?');
+
+    public static FakeTransport Serve(Func<TransportRequest, TransportResponse> routes) =>
+        new(r => r.Url == Say.Host + "/.well-known/lantern" ? Say.Json(200, Say.Handshake()) : routes(r));
+
+    public static TransportResponse Doc(string example, Action<JsonObject>? change = null, int status = 200)
+    {
+        var o = JsonNode.Parse(Spec.ExampleText(example))!.AsObject();
+        change?.Invoke(o);
+        return Say.Json(status, o.ToJsonString());
+    }
+
+    public static TransportResponse None(int status, params (string, string)[] headers)
+    {
+        var h = new Headers();
+        foreach (var (name, value) in headers)
+        {
+            h.Set(name, value);
+        }
+
+        return TransportResponse.Bytes(status, h, Array.Empty<byte>());
+    }
+
+    public static TransportResponse Bytes(byte[] data, int status = 200) =>
+        TransportResponse.Bytes(status, new Headers().Set("Repr-Digest", Digests.FormatDigest(Digests.Sha256Hex(data))), data);
+
+    public static JsonNode Body(TransportRequest request) => JsonNode.Parse(request.Body.Span)!;
+}

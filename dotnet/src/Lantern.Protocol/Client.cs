@@ -222,6 +222,9 @@ public sealed partial class LanternClient
         internal List<(string Name, string Value)> Headers { get; } = [];
 
         internal int[] Statuses { get; set; } = [200];
+
+        /// <summary>The statuses that carry no document: what is read of them is their headers.</summary>
+        internal int[] EmptyStatuses { get; set; } = [];
     }
 
     /// <summary>An answer the client accepted.</summary>
@@ -427,6 +430,12 @@ public sealed partial class LanternClient
         var headers = response.Headers;
         Note(call.What, headers);
         var status = response.Status;
+        if (call.EmptyStatuses.Contains(status))
+        {
+            await Bodies.ReadAsync(response.Body, ErrorBody, call.What, cancellationToken).ConfigureAwait(false);
+            return new Reply(status, [], headers);
+        }
+
         if (call.Statuses.Contains(status))
         {
             if (status == 202)
