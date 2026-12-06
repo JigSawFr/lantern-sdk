@@ -59,13 +59,22 @@ Future<Running> start({
   bool backups = false,
   SaveLimits saveLimits = const SaveLimits(),
   bool encrypted = true,
+  EventOptions? events,
+  bool sync = false,
+  PeersOptions? peers,
 }) async {
   final accounts = MemoryAccounts()
     ..insert(
       AccountInfo('mila', [
         'library',
         'cheats.write',
-        if (backups) ...['saves', 'requests', 'admin'],
+        if (backups) ...[
+          'saves',
+          'requests',
+          'admin',
+          'sync.read',
+          'sync.write',
+        ],
       ]),
     );
   final tokens = MemoryTokens();
@@ -96,6 +105,9 @@ Future<Running> start({
           ? SaveOptions(MemorySaves(), limits: saveLimits, encrypted: encrypted)
           : null,
       requests: backups && pairs ? MemoryRequests() : null,
+      sync: sync && backups && pairs ? MemorySyncStore() : null,
+      events: events,
+      peers: peers,
       clock: clock,
       pageLimit: pageLimit,
       onError: onError,

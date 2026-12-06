@@ -64,6 +64,17 @@ extension _Requests on LanternServer {
     return null;
   }
 
+  /// The event `request` (SPEC.md § 18.2): to the account's devices, of the
+  /// request's platform, and to the administration.
+  void _requestEvent(StoredRequest r, {bool deleted = false}) {
+    _record('request', {
+      'id': r.id,
+      'platform': r.platform,
+      'title_id': r.titleId,
+      if (deleted) 'deleted': true else 'status': r.status,
+    }, EventAudience(user: r.user, platform: r.platform));
+  }
+
   /// Marks done the open requests of a title that has arrived in the library
   /// (SPEC.md § 11): the server sees it. Called under the requests' lock.
   Future<void> _settleRequests(RequestStore store) async {
@@ -79,7 +90,8 @@ extension _Requests on LanternServer {
     };
     for (final q in open) {
       if (have.contains((q.platform, q.titleId))) {
-        await store.setStatus(q.id, 'done', null, _now());
+        final after = await store.setStatus(q.id, 'done', null, _now());
+        _requestEvent(after ?? q);
       }
     }
   }
@@ -158,6 +170,7 @@ extension _Requests on LanternServer {
         created: _now(),
       );
       await store.add(made);
+      _requestEvent(made);
       return _jsonReply(
         request,
         201,
@@ -181,6 +194,7 @@ extension _Requests on LanternServer {
       if (removed == null) {
         throw ServerProblem.notFound('No such request of this account.');
       }
+      _requestEvent(removed, deleted: true);
       return _noContent(request);
     });
   }
@@ -278,6 +292,7 @@ extension _Requests on LanternServer {
       if (after == null) {
         throw ServerProblem.notFound('No such request.');
       }
+      _requestEvent(after);
       return _jsonReply(
         request,
         200,

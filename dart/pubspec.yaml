@@ -17,6 +17,8 @@ dependencies:
   # XChaCha20-Poly1305 follow (D2)
   cryptography: ^2.9.0
   # `package:lantern_protocol/shelf.dart`, the server as a shelf handler
+  libcompress: ^2.4.0
+  pure_zstd: ^1.1.0
   shelf: ^1.4.2
   unorm_dart: ^0.3.4
   web: ^1.1.0

@@ -173,7 +173,7 @@ Future<MemoryLibrary> demoLibrary({
   for (final (i, game) in games.indexed) {
     final (name, titleId, appId, kind, code, versionName, format, size) = game;
     final added = '2026-10-${(10 + i).toString().padLeft(2, '0')}T12:00:00Z';
-    library.addAppBytes(
+    final app = library.addAppBytes(
       _app(
         name,
         titleId,
@@ -186,6 +186,8 @@ Future<MemoryLibrary> demoLibrary({
       ),
       blob('${appId}v$code', size),
     );
+    // Their chunk indexes (SPEC.md § 22.1), for the family `deltas`
+    await library.addChunkIndex(app.id);
   }
   library.addAppBytes(
     _app(
