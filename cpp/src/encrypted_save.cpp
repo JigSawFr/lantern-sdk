@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <utility>
 
 #include <lantern/hkdf.hpp>
@@ -32,6 +33,9 @@ constexpr std::size_t wrapped_at    = 40;
 constexpr std::size_t wrap_tag_at   = 72;
 constexpr std::size_t wrap_nonce_at = 16;
 constexpr std::size_t clear_header  = 16; // the wrap's additional data: magic and key id
+// The largest archive whose backup (header, archive, a tag per chunk) fits in 64 bits
+constexpr std::uint64_t max_archive_size = std::numeric_limits<std::uint64_t>::max() - save_header_size
+    - save_tag_size * (std::numeric_limits<std::uint64_t>::max() / save_chunk_size + 1);
 
 std::span<const std::uint8_t> bytes_of(std::string_view text) noexcept
 {
@@ -140,17 +144,26 @@ Result<SaveKey> SaveKey::from_phrase(std::string_view phrase) noexcept
     std::size_t count = 0;
     for (const char c : phrase)
     {
-        if (c == ' ' || c == '-' || c == '\t')
+        if (c == ' ' || c == '-' || c == '\t' || c == '\r' || c == '\n')
             continue;
         const int value = symbol_value(c);
         if (value < 0)
+        {
+            secure_wipe(values);
             return fail(Category::refused, "a recovery phrase holds a symbol outside the pairing alphabet");
+        }
         if (count == symbols)
+        {
+            secure_wipe(values);
             return fail(Category::refused, "a recovery phrase is 56 symbols");
+        }
         values[count++] = static_cast<std::uint8_t>(value);
     }
     if (count != symbols)
+    {
+        secure_wipe(values);
         return fail(Category::refused, "a recovery phrase is 56 symbols");
+    }
     std::array<std::uint8_t, 35> bytes {};
     for (std::size_t s = 0; s < symbols; ++s)
     {
@@ -251,7 +264,8 @@ KeyQrText SaveKey::qr_text() const noexcept
 
 std::uint64_t save_chunk_count(std::uint64_t archive_size) noexcept
 {
-    return archive_size == 0 ? 1 : (archive_size + save_chunk_size - 1) / save_chunk_size;
+    return archive_size == 0 ? 1
+                             : archive_size / save_chunk_size + (archive_size % save_chunk_size != 0 ? 1 : 0);
 }
 
 std::uint64_t encrypted_save_size(std::uint64_t archive_size) noexcept
@@ -393,8 +407,9 @@ Result<EncryptingSource> EncryptingSource::create(const SaveKey& key, const Save
     auto cipher = SaveCipher::open(key, header);
     if (!cipher)
         return std::unexpected(cipher.error());
-    if (save_chunk_count(archive_size) >= max_chunks)
-        return fail(Category::limit, "an archive too large for 2^56 chunks");
+    // The backup's size (88 + n + 16 per chunk) must fit in 64 bits
+    if (archive_size > max_archive_size)
+        return fail(Category::limit, "an archive too large for an encrypted backup");
     EncryptingSource source(std::move(*cipher), archive, archive_size, allocator);
     source.plain_.resize(save_chunk_size);
     source.sealed_.resize(sealed_chunk);
@@ -431,12 +446,18 @@ Result<void> EncryptingSource::load(std::uint64_t index)
     if (length != 0)
     {
         if (auto read_ok = archive_->read(from, plain); !read_ok)
+        {
+            secure_wipe(plain);
             return read_ok;
+        }
     }
     if (auto sealed
         = cipher_.seal(index, index + 1 == chunks, plain, std::span(sealed_.data(), length + save_tag_size));
         !sealed)
+    {
+        secure_wipe(plain);
         return sealed;
+    }
     secure_wipe(plain);
     loaded_ = index;
     return {};

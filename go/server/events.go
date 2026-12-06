@@ -509,6 +509,12 @@ func (s *Server) handleLongPoll(w http.ResponseWriter, r *http.Request) *Problem
 		return p
 	}
 	h := s.events
+	// A waiting poll holds a slot like a stream does, as many as a stream's (SPEC.md § 18.4), counted apart.
+	key := "p:" + s.streamKey(r)
+	if !h.take(key) {
+		return slowDown(time.Duration(h.opts.Heartbeat)*time.Second, fmt.Sprintf("At most %d event streams at once (SPEC.md § 18.4).", h.opts.Streams))
+	}
+	defer h.release(key)
 	c := callerOf(r)
 	hide := s.hideFor(r, c)
 	deadline := time.NewTimer(time.Duration(min(seconds, h.opts.Wait)) * time.Second)

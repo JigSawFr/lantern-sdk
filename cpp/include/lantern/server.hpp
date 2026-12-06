@@ -847,6 +847,9 @@ struct ServerResponse
     std::shared_ptr<EventStream> stream;
     std::uint32_t hold_ms   = 0;
     std::uint64_t hold_mark = 0;
+    // What the server needs kept for as long as the response is: a held long poll's place among the streams
+    // (§ 18.4). The adapter keeps the response while it holds it, and drops it with the answer.
+    std::shared_ptr<const void> keep;
 
     ServerResponse()
         : ServerResponse(allocator_type {})

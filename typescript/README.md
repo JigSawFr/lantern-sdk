@@ -662,7 +662,7 @@ What `LanternApp` serves, with `accounts`:
   Server-Sent Events, never compressed, `retry` then `ready`, every event
   after `Last-Event-ID` or `?since=` (400 for an id never given, 410 for
   one too old), a heartbeat every `limits.heartbeat` seconds,
-  `limits.event_streams` per token (429 beyond), the stream of a token
+  `limits.event_streams` per token (429 beyond; as many waiting long polls, counted apart), the stream of a token
   revoked or of an account frozen or deleted ended at once; long polls
   (`changes?since=&wait=`). Each caller gets what its token may read: of
   its scopes, account, platform and rating cap. LanternApp writes

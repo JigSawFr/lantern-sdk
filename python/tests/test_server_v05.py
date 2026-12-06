@@ -223,6 +223,42 @@ def test_a_revoked_device_and_a_deleted_account_end_their_streams(app: LanternAp
     assert r.done.wait(3)
 
 
+def test_long_polls_have_a_quota_like_streams(app: LanternApp) -> None:
+    since = doc(call(app, "GET", "/api/lantern/v1/changes"))["since"]
+    url = f"/api/lantern/v1/changes?since={since}&wait=30"
+    answers: list[int] = []
+
+    def poll() -> None:
+        answers.append(call(app, "GET", url, token=DEMO_TOKEN, key=DEMO_KEY).status)
+
+    threads = [threading.Thread(target=poll) for _ in range(2)]
+    for t in threads:
+        t.start()
+    assert app.hub is not None
+    for _ in range(100):
+        if app.hub.streams == 2:
+            break
+        time.sleep(0.05)
+    assert app.hub.streams == 2
+    third = call(app, "GET", url, token=DEMO_TOKEN, key=DEMO_KEY)
+    assert problem(third, 429, "slow_down") and int(third.headers["Retry-After"]) <= 5
+    lib = app.library
+    assert hasattr(lib, "add_app_file")
+    lib.add_app_file(
+        data=b"x",
+        platform="switch",
+        title_id="0100EF5600030000",
+        app_id="0100EF5600030800",
+        type="update",
+        version_code=65536,
+        name="Quiet Tide",
+        format="nsp",
+    )
+    for t in threads:
+        t.join(10)
+    assert answers == [200, 200] and app.hub.streams == 0  # the slots are free once the polls answered
+
+
 def test_bad_tokens_and_long_polls(app: LanternApp) -> None:
     r = call(app, "GET", "/api/lantern/v1/events", token=DEMO_TOKEN, key=DEMO_KEY, Last_Event_ID="s_nope")
     problem(r, 400, "bad_request")

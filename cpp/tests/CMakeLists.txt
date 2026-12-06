@@ -42,6 +42,7 @@ if (LANTERN_BUILD_TESTS)
         unit/deflate_tests.cpp
         unit/dnssd_tests.cpp
         unit/document_tests.cpp
+        unit/encrypted_save_tests.cpp
         unit/homebrew_tests.cpp
         unit/inflate_tests.cpp
         unit/json_tests.cpp

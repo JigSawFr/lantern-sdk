@@ -161,6 +161,32 @@ public sealed class ServerEventsTests
     }
 
     [Fact]
+    public async Task AWaitingLongPollHoldsASlotLikeAStreamAndFreesItWithItsAnswer()
+    {
+        var rig = new Rig(new EventOptions { Streams = 1 });
+        var (token, _) = await rig.TokenAsync("mila", ["library", "saves"]);
+        var since = Uri.EscapeDataString((await rig.AskAsync(token, "GET", Api + "/changes")).Json!["since"]!.GetValue<string>());
+        var waiting = rig.AskAsync(token, "GET", Api + "/changes", "since=" + since + "&wait=30");
+        await Task.Delay(200);
+        Assert.False(waiting.IsCompleted);
+
+        // The poll holds the token's slot: a second poll is 429 with a Retry-After
+        var (second, json) = await rig.AskAsync(token, "GET", Api + "/changes", "since=" + since + "&wait=0");
+        Assert.Equal(429, second.Status);
+        Assert.NotNull(second.Headers["Retry-After"]);
+        Assert.Equal("slow_down", json!["code"]!.GetValue<string>());
+        // The streams are counted apart, and so is another token
+        var (stream, _) = await rig.AskAsync(token, "GET", Api + "/events");
+        Assert.Equal(200, stream.Status);
+        await ((LiveBody)stream.Body).DisposeAsync();
+
+        // The event ends the wait, and the slot is free again
+        rig.Server.Emit("save", new JsonObject { ["title_id"] = "0100AB1200010000" });
+        Assert.Single((await waiting).Json!["events"]!.AsArray());
+        Assert.Equal(200, (await rig.AskAsync(token, "GET", Api + "/changes", "since=" + since + "&wait=0")).Reply.Status);
+    }
+
+    [Fact]
     public async Task TheLongPollNeedsASinceAndAWaitThatIsANumber()
     {
         var rig = new Rig();

@@ -487,7 +487,7 @@ through the library's `titles()`.
 
 **Events** (§ 18; `options.events`, off by default, with `heartbeat` (15 s), `event_streams`
 (2), `wait_limit` (60 s), `events_kept` (10,000) and `stream_lifetime` (an hour), the
-handshake's `limits`). The server keeps its events in a bounded journal in memory (`options.event_log`: also in a log, below); an
+handshake's `limits`; a held long poll takes one of the `event_streams` slots too, counted apart from the streams'). The server keeps its events in a bounded journal in memory (`options.event_log`: also in a log, below); an
 event's id is a token of `changes`, so a stream resumes with `Last-Event-ID` or `?since=`
 (the query wins) and the long poll `GET <base>/v1/changes?since=&wait=` takes the same
 token: a token the server never gave is a `400`, one older than the journal, or past

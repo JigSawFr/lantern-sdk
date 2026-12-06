@@ -657,6 +657,39 @@ TEST_CASE("events: a token holds so many streams, an anonymous caller's address 
     CHECK(f.open("", "/events", {}, "switch", "192.0.2.51").stream != nullptr);
 }
 
+TEST_CASE("events: a held long poll holds a slot, as many as a stream's, and frees it with its answer")
+{
+    Fixture f;
+    const std::string ready = id_of(step(*f.stream(lea), 0).text, "event: ready");
+    const std::string route = "/changes?since=" + ready + "&wait=";
+
+    ServerResponse one = f.get(route + "30", lea);
+    ServerResponse two = f.get(route + "30", lea);
+    CHECK(one.hold_ms == 30'000);
+    CHECK(two.hold_ms == 30'000);
+    // The two polls hold the token's slots: a third poll and a stream are refused
+    refused(f.get(route + "30", lea), 429, "slow_down");
+    refused(f.get(route + "0", lea), 429, "slow_down");
+    // The streams are counted apart
+    CHECK(f.open(lea).stream != nullptr);
+    // Another token has its own
+    CHECK(f.get(route + "30", root).hold_ms == 30'000);
+    // Asked again, a held poll keeps its place, and the response it replaces gives the other up
+    one = f.get(route + "30", lea, "switch", 5'000);
+    CHECK(one.hold_ms == 25'000);
+    refused(f.get(route + "30", lea), 429, "slow_down");
+    // Answered (the wait is over), it frees its slot
+    one = f.get(route + "30", lea, "switch", 30'000);
+    CHECK(one.hold_ms == 0);
+    CHECK(one.status == 200);
+    const ServerResponse again = f.get(route + "30", lea);
+    CHECK(again.hold_ms == 30'000);
+    refused(f.get(route + "30", lea), 429, "slow_down");
+    // Let go by the adapter (the client left), a held poll frees its slot at once
+    two = ServerResponse();
+    CHECK(f.get(route + "30", lea).hold_ms == 30'000);
+}
+
 TEST_CASE("events: a stream ends by its heartbeat when its token is revoked or its account frozen")
 {
     Fixture f;

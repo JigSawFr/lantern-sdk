@@ -323,16 +323,17 @@ export abstract class AppBase {
     }
   }
 
-  async hEvents(request: ServerRequest, account: Account): Promise<ServerResponse> {
-    const hub = this.hub as EventHub;
-    const platform = platformOf(request);
-    const since = request.query.get("since") || request.header("Last-Event-ID")?.trim() || undefined;
-    let last = this.eventStart(since);
-    const key = request.header("Authorization")
-      ? `t:${createHash("sha256")
-          .update(request.header("Authorization") ?? "")
-          .digest("hex")}`
-      : `a:${request.remote}`;
+  /** What a caller's event slots are counted against: its token (a hash of the header) or its address. */
+  protected slotKey(request: ServerRequest): string {
+    const authorization = request.header("Authorization");
+    return authorization ? `t:${createHash("sha256").update(authorization).digest("hex")}` : `a:${request.remote}`;
+  }
+
+  /**
+   * A slot of `key`, for a stream or a waiting long poll (SPEC.md § 18.4): 429 beyond `limits.event_streams`.
+   * Returns what frees it, once whatever the number of calls.
+   */
+  protected takeSlot(key: string): () => void {
     const held = this.open.get(key) ?? 0;
     if (held >= this.streams.streams)
       throw slowDown(
@@ -340,15 +341,24 @@ export abstract class AppBase {
         `At most ${this.streams.streams} event streams at once for a token (SPEC.md § 18.4).`,
       );
     this.open.set(key, held + 1);
-    const abort = new AbortController();
     let released = false;
-    const release = (): void => {
+    return (): void => {
       if (released) return;
       released = true;
       const n = (this.open.get(key) ?? 1) - 1;
       if (n <= 0) this.open.delete(key);
       else this.open.set(key, n);
     };
+  }
+
+  async hEvents(request: ServerRequest, account: Account): Promise<ServerResponse> {
+    const hub = this.hub as EventHub;
+    const platform = platformOf(request);
+    const since = request.query.get("since") || request.header("Last-Event-ID")?.trim() || undefined;
+    let last = this.eventStart(since);
+    const key = this.slotKey(request);
+    const release = this.takeSlot(key);
+    const abort = new AbortController();
     const encoder = new TextEncoder();
     const startPosition = await this.position();
     const app = this;

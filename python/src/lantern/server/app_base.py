@@ -859,6 +859,11 @@ class AppBase:
             raise bad_request("Unknown event id: one this server never gave.")
         return found[1]
 
+    @staticmethod
+    def _stream_key(request: ServerRequest) -> str:
+        header = request.header("Authorization")
+        return "t:" + hashlib.sha256(header.encode()).hexdigest() if header else "a:" + request.remote
+
     def long_poll(self, request: ServerRequest, account: Account) -> ServerResponse:
         assert self.hub is not None
         wait, since = request.query.get("wait") or "", request.query.get("since")
@@ -867,19 +872,27 @@ class AppBase:
         platform = platform_of(request)
         start = self._event_start(since)
         deadline = time.monotonic() + min(int(wait), self.wait_limit)
-        while True:
-            examined = self.hub.seq
-            found: list[JSONValue] = []
-            for e in self.hub.after(start):
-                if e.seq > examined:
+        hub = self.hub
+        # A waiting poll holds a slot like a stream does, as many as a stream's (SPEC.md § 18.4), counted apart.
+        key = "p:" + self._stream_key(request)
+        if not hub.take_stream(key, self.event_streams):
+            raise slow_down(self.heartbeat, f"At most {self.event_streams} event streams at once (SPEC.md § 18.4).")
+        try:
+            while True:
+                examined = hub.seq
+                found: list[JSONValue] = []
+                for e in hub.after(start):
+                    if e.seq > examined:
+                        break
+                    data = self.visible(account, platform, e)
+                    if data is not None and e.event not in ("ready", "shutdown"):
+                        found.append({"id": e.id, "event": e.event, "data": data})
+                left = deadline - time.monotonic()
+                if found or left <= 0 or hub.stopping.is_set():
                     break
-                data = self.visible(account, platform, e)
-                if data is not None and e.event not in ("ready", "shutdown"):
-                    found.append({"id": e.id, "event": e.event, "data": data})
-            left = deadline - time.monotonic()
-            if found or left <= 0 or self.hub.stopping.is_set():
-                break
-            self.hub.wait(examined, min(left, 1.0))
+                hub.wait(examined, min(left, 1.0))
+        finally:
+            hub.release_stream(key)
         added, removed = self._app_changes(account, since, platform)
         doc: JSONObject = {
             "schema": SCHEMA,
@@ -899,8 +912,7 @@ class AppBase:
         since = request.query.get("since") or (request.header("Last-Event-ID") or "").strip() or None
         start = self._event_start(since)
         ready = since if since is not None else self._token_at(start)
-        header = request.header("Authorization")
-        key = "t:" + hashlib.sha256(header.encode()).hexdigest() if header else "a:" + request.remote
+        key = self._stream_key(request)
         if not hub.take_stream(key, self.event_streams):
             raise slow_down(self.heartbeat, f"At most {self.event_streams} event streams at once (SPEC.md § 18.4).")
 
