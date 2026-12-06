@@ -540,7 +540,7 @@ def main() -> None:
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}sitemap.xml\n", encoding="utf-8")
     if os.environ.get("SITE_NOINDEX") != "1":
         (out / "llms.txt").write_text(SDK.llms(
-            "Lantern SDK", "Client and server libraries for the Lantern protocol in C++, C, Python, TypeScript, Go, Rust and Dart.",
+            "Lantern SDK", "Client and server libraries for the Lantern protocol in C++, C, Python, TypeScript, Go, Rust, Dart and C#.",
             {language: catalogs[language]["description_sdk"] for language, _, _, _ in LANGUAGES},
             [("Source code", REPO, "The SDK's repository: the libraries, the examples and the conformance tests."),
              ("Lantern", LANTERN_URL, "The protocol these libraries speak."),

@@ -24,6 +24,9 @@ internal static class Spec
         return string.Empty;
     }
 
+    /// <summary>An example document of the specification, as text.</summary>
+    public static string ExampleText(string name) => File.ReadAllText(Path.Combine(Dir(), "examples", "v1", name + ".json"));
+
     /// <summary>A vectors file of the specification.</summary>
     public static JsonElement Vectors(string name)
     {
