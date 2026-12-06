@@ -7,7 +7,9 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -29,8 +31,10 @@ func newSourceClients() (mirror, peer *http.Client) {
 		IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 15 * time.Second,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 	}
+	// a peer is on the local network: no proxy, and a dial that gives up
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	p := &http.Transport{
-		MaxIdleConns: 8, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 15 * time.Second,
+		DialContext: dialer.DialContext, MaxIdleConns: 8, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 15 * time.Second,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}, //nolint:gosec // a peer's certificate is its own; the bytes are checked by their hash (SPEC.md § 19.4)
 	}
 	return &http.Client{Transport: m, CheckRedirect: refuse}, &http.Client{Transport: p, CheckRedirect: refuse}
@@ -154,6 +158,9 @@ func (c *Client) OpenPeer(ctx context.Context, peer *lantern.Peer, grant string,
 	if peer == nil || peer.URL == "" {
 		return nil, errors.New("lantern: no peer")
 	}
+	if err := checkPeerURL(peer.URL); err != nil {
+		return nil, err
+	}
 	target, err := lantern.BlobURL(peer.URL, sha)
 	if err != nil {
 		return nil, err
@@ -162,6 +169,16 @@ func (c *Client) OpenPeer(ctx context.Context, peer *lantern.Peer, grant string,
 		return nil, errors.New("lantern: a grant above its limit")
 	}
 	return c.openSource(ctx, c.peer, target, "peer", http.Header{lantern.GrantHeader: {grant}}, size, sha, offset, prefix)
+}
+
+// checkPeerURL refuses a peer address that is not an http or https URL with a host and no
+// credentials in it: a peer's address comes from the network, and only the grant goes to it.
+func checkPeerURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return fmt.Errorf("lantern: peer address %q is not an http(s) URL with a host and no credentials", lantern.Clip(raw, 80))
+	}
+	return nil
 }
 
 // Sources are where DownloadVia looks for a file before it asks the server.

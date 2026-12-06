@@ -385,6 +385,9 @@ func (m *MemoryLibrary) systemIDTaken(entry lantern.Homebrew) string {
 	return ""
 }
 
+// maxArchiveExpanded bounds what an archive may inflate to, all its entries together.
+var maxArchiveExpanded int64 = 16 << 30
+
 // MakePackage is a homebrew's package from its file's bytes, and the file to serve: an archive's manifest read
 // from it, a single file's path given by the profile (Annex A), none for a format the platform's installer
 // installs (whose manifest is empty). Only an archive carries `manifest`. Its `file` is a placeholder that
@@ -400,6 +403,7 @@ func MakePackage(data []byte, format, platform, homebrewID, fileName string, arc
 			return lantern.Package{}, File{}, err
 		}
 		manifest = []lantern.ManifestEntry{}
+		left := maxArchiveExpanded
 		for _, f := range archive.File {
 			if f.FileInfo().IsDir() {
 				continue
@@ -408,13 +412,18 @@ func MakePackage(data []byte, format, platform, homebrewID, fileName string, arc
 			if err != nil {
 				return lantern.Package{}, File{}, err
 			}
-			content, err := io.ReadAll(r)
+			// hashed as it inflates, never held: a few kilobytes can inflate to gigabytes
+			h := sha256.New()
+			n, err := io.Copy(h, io.LimitReader(r, left+1))
 			r.Close()
 			if err != nil {
 				return lantern.Package{}, File{}, err
 			}
-			sum := sha256.Sum256(content)
-			manifest = append(manifest, lantern.ManifestEntry{Path: "/" + f.Name, Size: int64(len(content)), SHA256: hex.EncodeToString(sum[:])})
+			if n > left {
+				return lantern.Package{}, File{}, fmt.Errorf("lantern: the archive inflates beyond %d bytes", maxArchiveExpanded)
+			}
+			left -= n
+			manifest = append(manifest, lantern.ManifestEntry{Path: "/" + f.Name, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))})
 		}
 		p.Manifest = manifest
 	} else if prof := lantern.ProfileOf(platform); prof != nil {

@@ -5,7 +5,6 @@ package server
 import (
 	"bytes"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -14,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
 )
 
 // sealer seals small JSON payloads with an HMAC, so that they come back unchanged or not at all.
@@ -21,10 +22,7 @@ type sealer struct{ secret []byte }
 
 func newSealer(secret []byte) *sealer {
 	if len(secret) == 0 {
-		secret = make([]byte, 32)
-		if _, err := rand.Read(secret); err != nil {
-			panic("lantern: no randomness: " + err.Error())
-		}
+		secret = rnd.Bytes(32)
 	}
 	return &sealer{secret}
 }

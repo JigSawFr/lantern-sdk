@@ -290,6 +290,9 @@ type response struct {
 	status int
 	header http.Header
 	body   []byte
+	// spki is the key of the connection that carried this answer, "" over plain HTTP: unlike
+	// LastSPKI, requests made at the same time cannot swap it.
+	spki string
 }
 
 func (c *Client) now() time.Time {
@@ -496,7 +499,11 @@ func (c *Client) do(ctx context.Context, req *http.Request, limit int64, longer 
 			return nil, &lantern.DocumentError{Where: "response", Reason: fmt.Sprintf("a body above %d bytes", limit)}
 		}
 	}
-	return &response{status: resp.StatusCode, header: resp.Header, body: body}, nil
+	out := &response{status: resp.StatusCode, header: resp.Header, body: body}
+	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
+		out.spki = spki(resp.TLS.PeerCertificates[0])
+	}
+	return out, nil
 }
 
 // checkPin remembers the key a connection showed and, for a transport of the application's own

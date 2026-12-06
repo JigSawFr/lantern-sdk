@@ -15,6 +15,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"flag"
 	"fmt"
@@ -23,7 +24,10 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
+	"time"
 
 	lantern "github.com/JigSawFr/lantern-sdk/go"
 	"github.com/JigSawFr/lantern-sdk/go/internal/demo"
@@ -148,12 +152,34 @@ func run(addr, cert, key, discovery, dnssd, mirror string, multicast bool, acc a
 			go func() { log.Println(ad.ListenAndServe(make(chan struct{}))) }()
 		}
 	}
-	srv := &http.Server{Addr: addr, Handler: mux, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
-	log.Printf("serving %s on %s", demo.Base, addr)
-	if tlsOn {
-		return srv.ListenAndServeTLS(cert, key)
+	// No WriteTimeout: a download and an event stream (SPEC.md § 18) last as long as they last.
+	srv := &http.Server{
+		Addr: addr, Handler: mux, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10,
 	}
-	return srv.ListenAndServe()
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	failed := make(chan error, 1)
+	go func() {
+		log.Printf("serving %s on %s", demo.Base, addr)
+		if tlsOn {
+			failed <- srv.ListenAndServeTLS(cert, key)
+		} else {
+			failed <- srv.ListenAndServe()
+		}
+	}()
+	select {
+	case err := <-failed:
+		return err
+	case <-stop.Done():
+	}
+	log.Println("stopping: letting the requests in flight finish")
+	done, release := context.WithTimeout(context.Background(), 10*time.Second)
+	defer release()
+	if err := srv.Shutdown(done); err != nil {
+		return srv.Close()
+	}
+	return nil
 }
 
 // spkiOf is the SHA-256 of the SubjectPublicKeyInfo of the certificate in the PEM file, in hex.
