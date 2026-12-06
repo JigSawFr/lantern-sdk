@@ -55,9 +55,10 @@ Future<Running> start({
   List<String> corsOrigins = const [demoOrigin],
   void Function(ServerAuth)? tune,
   ErrorHook? onError,
+  MemoryLibrary? library,
 }) async {
   final accounts = MemoryAccounts()
-    ..insert(const AccountInfo('mila', ['library']));
+    ..insert(const AccountInfo('mila', ['library', 'cheats.write']));
   final tokens = MemoryTokens();
   ServerAuth? auth;
   if (pairs) {
@@ -72,7 +73,7 @@ Future<Running> start({
     tune?.call(auth);
   }
   final server = LanternServer(
-    demoLibrary(clock: clock),
+    library ?? await demoLibrary(clock: clock),
     ServerOptions(
       uid: demoUid,
       name: 'Demo shelf',

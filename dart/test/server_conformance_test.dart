@@ -22,7 +22,10 @@ import 'support/served.dart';
 
 /// The conformance levels the demo server reaches (SPEC.md § 17), to a caller
 /// with a token: tools/site_data.py reads them from here for the site.
-const String levels = 'Lantern Core';
+const String levels = 'Lantern Core +titles +homebrew +cheats';
+
+/// The levels reached without a token.
+const String anonymousLevels = 'Lantern Core +titles +homebrew +cheats';
 
 /// The checks of what the server offers: each must pass, not be skipped.
 const List<String> required = [
@@ -33,7 +36,34 @@ const List<String> required = [
   'apps.list',
   'files.range',
   'cors.preflight',
+  'changes.token',
+  'changes.bad-token',
+  'titles.known',
+  'titles.unknown',
+  'titles.bulk',
+  'titles.bulk-limit',
+  'titles.images',
+  'titles.changes',
+  'titles.bad-token',
+  'homebrew.entries',
+  'homebrew.pages',
+  'homebrew.filters',
+  'homebrew.packages',
+  'homebrew.manifests',
+  'homebrew.updates',
+  'homebrew.updates-platform',
+  'homebrew.unknown',
+  'cheats.sets',
+  'cheats.text',
+  'cheats.unknown',
+  'schema.refused.homebrew',
 ];
+
+/// The checks that pass only with a token that may write cheat sets.
+const List<String> requiredWithWrite = ['cheats.write-cycle'];
+
+/// The check that passes only for a caller who may not.
+const List<String> requiredWithoutWrite = ['cheats.write'];
 
 String? get _python => Platform.environment['LANTERN_PYTHON'];
 
@@ -47,14 +77,23 @@ Future<String> _suite(List<String> arguments) async {
   return out;
 }
 
-void _check(String out, {required String reached}) {
+void _check(
+  String out, {
+  required String reached,
+  List<String> extra = const [],
+}) {
   expect(out, matches(RegExp(r'\d+ passed, 0 failed')));
-  expect(out, contains('Levels reached (SPEC.md § 17, draft 0.11): $reached'));
+  expect(
+    out,
+    contains('Levels reached (SPEC.md § 17, draft 0.11): $reached\n'),
+  );
   final lines = out.split('\n');
-  for (final id in required) {
-    final line = lines.where((l) => l.contains(' $id ')).toList();
-    if (line.isNotEmpty) {
-      expect(line.single, startsWith('PASS'), reason: id);
+  for (final id in [...required, ...extra]) {
+    final form = RegExp('^\\w+\\s+§ \\S+\\s+${RegExp.escape(id)}\\s');
+    final found = lines.where(form.hasMatch).toList();
+    // A check the suite runs more than once passes each time
+    for (final line in found) {
+      expect(line, startsWith('PASS'), reason: id);
     }
   }
 }
@@ -66,7 +105,7 @@ void main() {
       final running = await start();
       addTearDown(running.stop);
       final out = await _suite([running.url, '--origin', demoOrigin]);
-      _check(out, reached: 'Lantern Core');
+      _check(out, reached: anonymousLevels, extra: requiredWithoutWrite);
     },
     skip: _python == null ? 'LANTERN_PYTHON is not set' : null,
     timeout: const Timeout(Duration(minutes: 3)),
@@ -83,6 +122,7 @@ void main() {
       final console = clientOf(running);
       final pairing = await console.pair('Conformance console', [
         'library',
+        'cheats.write',
       ], key: key);
       await running.server.approvePairing(
         running.server.pairings().single.id,
@@ -103,7 +143,7 @@ void main() {
         '--key',
         keyFile.path,
       ]);
-      _check(out, reached: levels);
+      _check(out, reached: levels, extra: requiredWithWrite);
       expect(utf8.decode(utf8.encode(out)), isNot(contains('FAIL')));
     },
     skip: _python == null ? 'LANTERN_PYTHON is not set' : null,

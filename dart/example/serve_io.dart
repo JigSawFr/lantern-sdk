@@ -1,6 +1,3 @@
-// SPDX-FileCopyrightText: 2026 JigSawFr
-// SPDX-License-Identifier: MIT
-
 // Serves a library over Lantern with dart:io: the apps in a folder's files, to every client of the network.
 //
 //     dart run example/serve_io.dart ./games 8090

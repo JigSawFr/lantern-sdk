@@ -185,7 +185,10 @@ String? _platformOf(
 /// A request document read as SPEC.md § 3.2 and § 12 say: 413 above the limit,
 /// 400 when it is not JSON, beyond SPEC.md § 13 or without an integer
 /// `schema`, 422 `unsupported_schema` for a schema this server cannot read.
-Map<String, Object?> _document(ServerRequest request) {
+Map<String, Object?> _document(
+  ServerRequest request, [
+  int limit = _documentLimit,
+]) {
   final contentType = request.headers['Content-Type'] ?? '';
   final parts = contentType.split(';');
   final essence = parts.first.trim().toLowerCase();
@@ -203,16 +206,12 @@ Map<String, Object?> _document(ServerRequest request) {
   if (essence != 'application/json' || !charsetOk) {
     throw ServerProblem.badRequest('The body is application/json.');
   }
-  if (request.body.length > _documentLimit) {
-    throw ServerProblem(
-      413,
-      'too_large',
-      'At most $_documentLimit bytes here.',
-    );
+  if (request.body.length > limit) {
+    throw ServerProblem(413, 'too_large', 'At most $limit bytes here.');
   }
   final Object? value;
   try {
-    value = limits.loadJson(request.body, _documentLimit, 'the body');
+    value = limits.loadJson(request.body, limit, 'the body');
   } on DocumentException catch (error) {
     throw ServerProblem.badRequest(
       'The body is not a document this server can read. ${error.message}',

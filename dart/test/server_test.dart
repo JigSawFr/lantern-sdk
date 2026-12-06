@@ -434,8 +434,10 @@ void main() {
   });
 
   group('the options are checked', () {
+    late MemoryLibrary library;
+    setUp(() async => library = await demoLibrary());
     LanternServer make(ServerOptions Function() options) =>
-        LanternServer(demoLibrary(), options());
+        LanternServer(library, options());
 
     test('what SPEC.md does not allow is refused', () {
       ServerOptions o({
@@ -863,7 +865,7 @@ void main() {
   group('the shelf adapter', () {
     test('answers as the dart:io one does', () async {
       final server = LanternServer(
-        demoLibrary(),
+        await demoLibrary(),
         ServerOptions(uid: demoUid, name: 'Demo shelf', base: demoBase),
       );
       final http = await shelf_io.serve(lanternHandler(server), '127.0.0.1', 0);

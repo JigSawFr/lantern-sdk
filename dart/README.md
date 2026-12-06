@@ -145,7 +145,15 @@ there.
   servers). It answers a `ServerRequest` with a `ServerReply`, listens to
   nothing and reads no clock but the one it is given. It serves the family
   `library` (the handshake, the apps with their sealed cursors, `missing`, the
-  files with ranges and `Repr-Digest`), CORS for the origins it is told (SPEC.md
+  files with ranges and `Repr-Digest`), `titles` (one by one or many at once, the
+  images a title shows, the title changes), `changes` (the apps added and
+  removed, by a sealed token of the library's journal), `sections`, `homebrew`
+  (the pages, the entry with its manifests, the updates) and `cheats` (the sets,
+  their text and, to a token that holds `cheats.write`, writing, replacing and
+  deleting them), each leaving out what the caller's rating cap hides (§ 5.6),
+  and a `MemoryLibrary` that holds them all (`addTitle`, `addHomebrew`,
+  `addCheat`, `addSection`, `addMedia`, and the journal that `changes` reads),
+  CORS for the origins it is told (SPEC.md
   § 2.5), HSTS, gzip, and, given a `ServerAuth` (the accounts and tokens the
   application keeps, `MemoryAccounts` and `MemoryTokens` for the tests), the way
   to a token: pairing (code, poll address, the page where a person types the
@@ -158,9 +166,8 @@ there.
   application's. `example/serve_io.dart`, `example/serve_shelf.dart` and the
   demo (`example/demo_server.dart`, over a fictional library) show them, and CI
   runs the specification's conformance suite against the demo, in the tests and
-  as a program (Lantern Core). Not there yet, in slices (`plans/lantern/sdk-dart.md`
-  of the workbench): `titles`, `changes`, `sections`, `homebrew`, `cheats`,
-  `saves`, `requests`, the administration, `events`, `peers`, `sync`, `deltas`,
+  as a program (Lantern Core with titles, homebrew and cheats). Not there yet,
+  in slices (`plans/lantern/sdk-dart.md` of the workbench): `saves`, `requests`, the administration, `events`, `peers`, `sync`, `deltas`,
   zstd and brotli, announcing the server (UDP, DNS-SD), the static library's writer.
 - **The errors** are all a `LanternException` (`DocumentException`,
   `ProblemException`, `PinMismatchException`…); nothing else is thrown on

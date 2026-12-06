@@ -1,6 +1,3 @@
-// SPDX-FileCopyrightText: 2026 JigSawFr
-// SPDX-License-Identifier: MIT
-
 // Serves a library over Lantern from a shelf application: the handler answers the routes of the server and lets
 // the rest of the application answer the others.
 //
