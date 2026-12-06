@@ -21,7 +21,10 @@ namespace
 class OneShot final : public lantern::UdpSocket
 {
   public:
-    explicit OneShot(std::span<const std::byte> bytes) : bytes_(bytes) {}
+    explicit OneShot(std::span<const std::byte> bytes)
+        : bytes_(bytes)
+    {
+    }
     lantern::Result<void> send_to(std::string_view, std::uint16_t, std::span<const std::byte>) override
     {
         return {};
@@ -58,7 +61,8 @@ const lantern::DnssdResponder& responder()
 {
     static const std::array<std::string_view, 2> txt { "uid=0", "v=1" };
     static const std::array<std::string_view, 2> addresses { "192.0.2.1", "fe80::1" };
-    static const auto made = [] {
+    static const auto made = []
+    {
         lantern::DnssdAdvertisement ad;
         ad.instance  = "Fuzz";
         ad.host      = "fuzz";
@@ -81,23 +85,25 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto message = std::as_bytes(std::span(data + 1, size - 1));
     switch (data[0] % 3U)
     {
-    case 0: {
-        OneShot socket(message);
-        lantern::DnssdOptions options;
-        options.wait  = std::chrono::milliseconds(1);
-        options.peers = (data[0] & 4U) != 0;
-        Count handler;
-        (void)lantern::browse_dnssd(socket, options, handler);
-        break;
-    }
-    case 1: {
-        const std::uint16_t from_port = (data[0] & 4U) != 0 ? 5353 : 40000;
-        (void)responder().answer(message, from_port);
-        break;
-    }
-    default:
-        (void)responder().conflicts(message);
-        break;
+        case 0:
+        {
+            OneShot socket(message);
+            lantern::DnssdOptions options;
+            options.wait  = std::chrono::milliseconds(1);
+            options.peers = (data[0] & 4U) != 0;
+            Count handler;
+            (void)lantern::browse_dnssd(socket, options, handler);
+            break;
+        }
+        case 1:
+        {
+            const std::uint16_t from_port = (data[0] & 4U) != 0 ? 5353 : 40000;
+            (void)responder().answer(message, from_port);
+            break;
+        }
+        default:
+            (void)responder().conflicts(message);
+            break;
     }
     return 0;
 }

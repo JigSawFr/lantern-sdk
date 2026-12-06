@@ -60,8 +60,9 @@ TEST_CASE("url: a path the server gave carries no request-line or header injecti
 {
     const auto origin = split_url("https://example.org:8443/");
     REQUIRE(origin);
-    for (const std::string_view bad : { std::string_view("/a\r\nHost: evil.example"), std::string_view("/a b"),
-             std::string_view("/a\x01z"), std::string_view("/a\0z", 4), std::string_view("/a\x7fz") })
+    for (const std::string_view bad :
+        { std::string_view("/a\r\nHost: evil.example"), std::string_view("/a b"), std::string_view("/a\x01z"),
+            std::string_view("/a\0z", 4), std::string_view("/a\x7fz") })
     {
         CAPTURE(bad);
         CHECK_FALSE(resolve_url(*origin, bad));

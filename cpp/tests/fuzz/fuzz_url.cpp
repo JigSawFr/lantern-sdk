@@ -20,7 +20,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto parts = lantern::split_url(first);
     if (parts)
     {
-        if (parts->scheme.empty() || parts->host.empty() || parts->target.empty() || parts->target.front() != '/')
+        if (parts->scheme.empty() || parts->host.empty() || parts->target.empty()
+            || parts->target.front() != '/')
             __builtin_trap();
         for (const char c : parts->target)
             if (static_cast<unsigned char>(c) <= 0x20 || static_cast<unsigned char>(c) == 0x7F)
