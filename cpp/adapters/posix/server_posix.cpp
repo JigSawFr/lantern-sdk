@@ -217,6 +217,8 @@ struct Exchange
 constexpr std::chrono::milliseconds hold_step { 20 };
 // The connections held at once, long polls and streams together.
 constexpr std::size_t max_held = 64;
+// The connections the system queues for accept() while the listener is busy.
+constexpr int listen_backlog = 128;
 
 // Waits up to `step` for the client to say something: false once it has left. What it sends meanwhile (a
 // request pipelined behind this one) is dropped: the connection closes after the answer.
@@ -250,8 +252,38 @@ bool client_stays(int fd, std::chrono::milliseconds step) noexcept
 
 } // namespace
 
-// The threads that hold connections for a listener (long polls and streams), and whether it is closing.
-struct HoldRegistry
+namespace
+{
+
+// Waits until `fd` has something to read: false at the deadline, when the listener closes, or on an error.
+// Sliced, so that a closing listener does not wait out a stalled client.
+bool wait_readable(
+    int fd, const std::atomic<bool>& closing, std::chrono::steady_clock::time_point deadline) noexcept
+{
+    using namespace std::chrono;
+    for (;;)
+    {
+        if (closing.load())
+            return false;
+        const auto left = duration_cast<milliseconds>(deadline - steady_clock::now());
+        if (left.count() <= 0)
+            return false;
+        pollfd watched {};
+        watched.fd      = fd;
+        watched.events  = POLLIN;
+        const int ready = ::poll(&watched, 1, static_cast<int>(std::min<long long>(left.count(), 100)));
+        if (ready > 0)
+            return true;
+        if (ready < 0 && errno != EINTR)
+            return false;
+    }
+}
+
+} // namespace
+
+// What the threads of a listener share: its settings, the threads that serve a connection (each reads one
+// request and answers it, or holds it: a long poll, a stream), and whether the listener is closing.
+struct ListenerState
 {
     struct Entry
     {
@@ -259,9 +291,16 @@ struct HoldRegistry
         std::shared_ptr<std::atomic<bool>> done;
     };
 
+    const Server* server = nullptr;
+    std::chrono::milliseconds deadline { 0 };
+    std::size_t max_body        = 0;
+    std::uint64_t max_stream    = 0;
+    std::size_t max_connections = 0;
     std::mutex mutex;
     std::vector<Entry> entries;
     std::atomic<bool> closing { false };
+    // The connections held at once, long polls and streams together
+    std::atomic<std::size_t> held { 0 };
 
     // Joins the threads that are over; the number still running.
     std::size_t reap()
@@ -304,7 +343,8 @@ namespace
 {
 
 // Holds a connection the server did not answer at once: a long poll waits for an event or its time, then
-// asks the server again; a stream is stepped until it ends or the client leaves. Runs in a thread of its own.
+// asks the server again; a stream is stepped until it ends or the client leaves. Runs in the thread of
+// the connection.
 void hold_connection(
     const Server& server, const std::atomic<bool>& closing, Exchange& exchange, ServerResponse response)
 {
@@ -354,78 +394,70 @@ void hold_connection(
     }
 }
 
-// Hands a connection the server holds to a thread of its own, which the registry joins when it is over or
-// closing. False when too many are held already (the client got a 429).
-bool hold(
-    HoldRegistry& registry, const Server& server, std::unique_ptr<Exchange> exchange, ServerResponse response)
+// Holds the connection in this thread, unless too many are held already (the client gets a 429).
+bool hold(ListenerState& state, std::unique_ptr<Exchange> exchange, ServerResponse response)
 {
-    if (registry.reap() >= max_held)
+    if (state.held.fetch_add(1) >= max_held)
     {
+        state.held.fetch_sub(1);
         send_response(exchange->socket,
             problem_response(429, Code::slow_down, "Too many connections are held open; try again later."));
         return false;
     }
-    // What the thread owns: the connection with its request, and what the server said of it
-    struct Held
-    {
-        std::unique_ptr<Exchange> exchange;
-        ServerResponse response;
-    };
-    auto job  = std::make_shared<Held>(Held { std::move(exchange), std::move(response) });
-    auto done = std::make_shared<std::atomic<bool>>(false);
-    std::thread worker(
-        [&server, &registry, done, job]()
-        {
-            hold_connection(server, registry.closing, *job->exchange, std::move(job->response));
-            job->exchange.reset();
-            done->store(true);
-        });
-    const std::scoped_lock lock(registry.mutex);
-    registry.entries.push_back({ std::move(worker), done });
+    hold_connection(*state.server, state.closing, *exchange, std::move(response));
+    state.held.fetch_sub(1);
     return true;
+}
+
+bool answer(ListenerState& state, int connection);
+
+// Answers the connection past `max_connections` at once, without reading it.
+void turn_away(int connection)
+{
+    http1::TcpSocket socket(connection);
+    ServerResponse response = problem_response(
+        429, Code::slow_down, "This server is serving as many connections as it takes; try again.");
+    response.headers.set("Retry-After", "1");
+    send_response(socket, response);
 }
 
 } // namespace
 
 HttpListener::HttpListener(const Server& server, const ListenOptions& options, int fd, std::uint16_t port)
-    : server_(&server)
-    , timeout_(options.timeout)
-    , max_body_(options.max_body)
-    , max_stream_(options.max_stream)
+    : state_(std::make_shared<ListenerState>())
     , fd_(fd)
     , port_(port)
-    , holders_(std::make_shared<HoldRegistry>())
 {
+    state_->server          = &server;
+    state_->deadline        = options.deadline;
+    state_->max_body        = options.max_body;
+    state_->max_stream      = options.max_stream;
+    state_->max_connections = std::max<std::size_t>(options.max_connections, 1);
+    timeout_                = options.timeout;
 }
 
 HttpListener::HttpListener(HttpListener&& other) noexcept
-    : server_(other.server_)
+    : state_(std::move(other.state_))
     , timeout_(other.timeout_)
-    , max_body_(other.max_body_)
-    , max_stream_(other.max_stream_)
     , fd_(std::exchange(other.fd_, -1))
     , port_(other.port_)
-    , holders_(std::move(other.holders_))
 {
 }
 
 HttpListener& HttpListener::operator=(HttpListener&& other) noexcept
 {
-    std::swap(server_, other.server_);
+    std::swap(state_, other.state_);
     std::swap(timeout_, other.timeout_);
-    std::swap(max_body_, other.max_body_);
-    std::swap(max_stream_, other.max_stream_);
     std::swap(fd_, other.fd_);
     std::swap(port_, other.port_);
-    std::swap(holders_, other.holders_);
     return *this;
 }
 
 HttpListener::~HttpListener()
 {
-    // The connections held end with the listener
-    if (holders_)
-        holders_->close();
+    // The connections served end with the listener
+    if (state_)
+        state_->close();
     if (fd_ >= 0)
         ::close(fd_);
 }
@@ -450,7 +482,7 @@ Result<HttpListener> HttpListener::listen(const Server& server, const ListenOpti
             continue;
         const int one = 1;
         ::setsockopt(candidate, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        if (::bind(candidate, at->ai_addr, at->ai_addrlen) == 0 && ::listen(candidate, 16) == 0)
+        if (::bind(candidate, at->ai_addr, at->ai_addrlen) == 0 && ::listen(candidate, listen_backlog) == 0)
             fd = candidate;
         else
             ::close(candidate);
@@ -488,7 +520,22 @@ Result<bool> HttpListener::serve_one(std::chrono::milliseconds wait)
     if (connection < 0)
         return false; // the client gave up between the poll and the accept
     set_timeouts(connection, timeout_);
-    answer(connection);
+    // The connection is read and answered by a thread of its own: a client that is slow, or silent, holds
+    // nobody else back, and the listener is at the next accept at once
+    if (state_->reap() >= state_->max_connections)
+    {
+        turn_away(connection);
+        return true;
+    }
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    std::thread worker(
+        [state = state_, connection, done]()
+        {
+            std::ignore = answer(*state, connection);
+            done->store(true);
+        });
+    const std::scoped_lock lock(state_->mutex);
+    state_->entries.push_back({ std::move(worker), done });
     return true;
 }
 
@@ -501,9 +548,12 @@ void HttpListener::serve(const std::atomic<bool>& stop)
     }
 }
 
-bool HttpListener::answer(int connection) const
+namespace
 {
-    // On the heap: a request the server holds is answered later, by a thread, from views into this
+
+bool answer(ListenerState& state, int connection)
+{
+    // On the heap: a request the server holds is answered later, from views into this
     auto exchange            = std::make_unique<Exchange>(connection);
     http1::TcpSocket& socket = exchange->socket;
     const auto refuse        = [&](std::uint16_t status, Code code, std::string_view why)
@@ -512,7 +562,17 @@ bool HttpListener::answer(int connection) const
         return false;
     };
 
-    // The head: up to the empty line
+    // The head: up to the empty line. The whole request must come within the deadline, whatever the pace
+    const auto deadline = std::chrono::steady_clock::now() + state.deadline;
+    const auto receive  = [&](std::span<char> into) -> std::optional<std::size_t>
+    {
+        if (!wait_readable(connection, state.closing, deadline))
+            return std::nullopt;
+        const auto got = socket.read(into);
+        if (!got || *got == 0)
+            return std::nullopt;
+        return *got;
+    };
     std::string buffer;
     std::size_t end_of_head = std::string::npos;
     std::array<char, 8192> chunk {};
@@ -520,9 +580,9 @@ bool HttpListener::answer(int connection) const
     {
         if (buffer.size() > max_head)
             return refuse(400, Code::bad_request, "The request's head is too long.");
-        const auto got = socket.read(chunk);
-        if (!got || *got == 0)
-            return false; // the client left, or stalled
+        const auto got = receive(chunk);
+        if (!got)
+            return false; // the client left, or stalled, or took too long
         buffer.append(chunk.data(), *got);
     }
 
@@ -578,8 +638,8 @@ bool HttpListener::answer(int connection) const
     if (chunked)
         return refuse(400, Code::bad_request, "A request body of unknown length is not taken here.");
     const std::uint64_t body_size = content_length.value_or(0);
-    const bool streamed           = body_size > max_body_;
-    if (streamed && body_size > max_stream_)
+    const bool streamed           = body_size > state.max_body;
+    if (streamed && body_size > state.max_stream)
         return refuse(413, Code::too_large, "That body is larger than this server takes.");
 
     // The body: what came with the head, then the rest
@@ -589,8 +649,8 @@ bool HttpListener::answer(int connection) const
     // A streamed body stays on the connection, but for what came with the head
     while (!streamed && body.size() < body_size)
     {
-        const auto got = socket.read(chunk);
-        if (!got || *got == 0)
+        const auto got = receive(chunk);
+        if (!got)
             return false;
         body.append(chunk.data(), *got);
     }
@@ -623,13 +683,15 @@ bool HttpListener::answer(int connection) const
     request.scheme          = "http";
     request.target          = target;
     request.remote          = exchange->remote;
-    ServerResponse response = server_->handle(request);
+    ServerResponse response = state.server->handle(request);
     if (!response.stream && response.hold_ms == 0)
     {
         send_response(socket, response);
         return true;
     }
-    return hold(*holders_, *server_, std::move(exchange), std::move(response));
+    return hold(state, std::move(exchange), std::move(response));
 }
+
+} // namespace
 
 } // namespace lantern::posix

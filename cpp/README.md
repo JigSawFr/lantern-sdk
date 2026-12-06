@@ -412,7 +412,10 @@ A backup belongs to the account whose token wrote it, and no other sees it.
   chunk (409 with the server's offset, 413 above the chunk size, the chunk's
   own `Content-Digest` checked and a chunk that fails it taken back), `DELETE`;
   the last chunk checks the whole archive's SHA-256, and an upload not
-  finished by `options.save_limits.upload_hours` is gone. A chunk cut by a
+  finished by `options.save_limits.upload_hours` is gone. An account holds
+  `uploads_per_account` (8) uploads open and `upload_bytes` (4 GiB) announced
+  at once, the server `uploads_total` (256): past them, 429 with `Retry-After`
+  (413 for one upload above `upload_bytes`). A chunk cut by a
   lost connection stays as far as it came (HEAD says how far), unless it
   carried its digest. Resuming appends from the server's offset; this server
   does no delta of its own, as the Python one does none;
@@ -585,11 +588,11 @@ signature's window (`auth.skew`).
 `unit/persist_tests.cpp` plays the stores, the log and a server that restarts over them;
 `integration/blobs_tests.cpp` the folder of files.
 
-`adapters/posix/server_posix.hpp` is a blocking HTTP/1.1 listener for the demo
-and the conformance run: one connection at a time, `Connection: close`, a body
+`adapters/posix/server_posix.hpp` is an HTTP/1.1 listener for the demo
+and the conformance run: a thread for each connection (`ListenOptions::max_connections`, 64, then a
+429), a whole-request `deadline` (30 s) on top of the `timeout` of each read, `Connection: close`, a body
 of `Content-Length` bytes, plain HTTP on loopback by default; the connections the
-server holds (event streams, long polls) each go to a thread of their own, 64 at
-most. It is not for an app, and has no TLS. `lantern_demo_server [port] [--private] [--no-encrypted-saves] [--state DIR]`
+server holds (event streams, long polls) go on in their thread, 64 at most. It is not for an app, and has no TLS. `lantern_demo_server [port] [--private] [--no-encrypted-saves] [--state DIR]`
 (`examples/`) serves a small fictional library through it, keeps backups
 (`MemorySaveStore`), requests (`MemoryRequestStore`) and sync data (`MemorySyncStore`) in
 memory (`--state DIR`: the accounts, requests, sync data, journal of events and secret in

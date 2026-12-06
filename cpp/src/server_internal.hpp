@@ -40,6 +40,9 @@ struct AuthRuntime
     // address -> the seconds its recent events happened at
     std::pmr::unordered_map<String, Vector<std::int64_t>> pairing_hits;
     std::pmr::unordered_map<String, Vector<std::int64_t>> invitation_hits;
+    // When each table was last swept of the addresses whose events are over
+    std::int64_t pairing_swept    = 0;
+    std::int64_t invitation_swept = 0;
     std::mutex mutex;
 
     explicit AuthRuntime(const Allocator& memory)

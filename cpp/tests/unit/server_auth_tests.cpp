@@ -927,6 +927,29 @@ TEST_CASE("pairing: requests per address are limited, and the window moves with 
     problem_of(g.post_pairing(g.pairing_body(false), "192.0.2.3"), 429, "slow_down");
 }
 
+TEST_CASE(
+    "pairing: the table of addresses is bounded, and a full one holds new addresses back until it empties")
+{
+    MemoryAccountStore roomy(Allocator {}, 20000);
+    Fixture f;
+    f.options.accounts = &roomy;
+    f.remake();
+    const auto address
+        = [](int i) { return "10." + std::to_string(i / 250) + "." + std::to_string(i % 250) + ".1"; };
+    // 10000 addresses, one request each, are all the table keeps
+    for (int i = 0; i < 10000; ++i)
+        REQUIRE(f.post_pairing(f.pairing_body(false), address(i)).status == 200);
+    // An eleven-thousandth one is not recorded: it waits for the window to move
+    const ServerResponse held = f.post_pairing(f.pairing_body(false), "192.0.2.77");
+    problem_of(held, 429, "slow_down");
+    CHECK(header(held, "Retry-After") == "60");
+    // One already known is served as ever
+    CHECK(f.post_pairing(f.pairing_body(false), address(5)).status == 200);
+    // Once the window is over the table is swept and the new address is taken
+    f.clock.now += 61;
+    CHECK(f.post_pairing(f.pairing_body(false), "192.0.2.77").status == 200);
+}
+
 TEST_CASE("pairing: an invitation is unknown here, wrong codes are counted per address")
 {
     Fixture f;
