@@ -43,7 +43,18 @@ public static class LanternEndpoints
         {
             var request = await ReadAsync(server, context, ct).ConfigureAwait(false);
             var reply = await server.HandleAsync(request, ct).ConfigureAwait(false);
-            await WriteAsync(context, reply, ct).ConfigureAwait(false);
+            try
+            {
+                await WriteAsync(context, reply, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                // A stream holds a slot from the moment the server answers: whatever fails before it is read gives it back
+                if (reply.Body is LiveBody live)
+                {
+                    await live.DisposeAsync().ConfigureAwait(false);
+                }
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

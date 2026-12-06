@@ -181,6 +181,45 @@ void main() {
       expect(second.headers['retry-after'], isNotNull);
     });
 
+    test('a stream whose caller never reads gives its slot back', () async {
+      final running = await serving(events: const EventOptions(streams: 1));
+      addTearDown(running.stop);
+      final token = tokenOf(running, 'watcher', ['library', 'events', 'saves']);
+      // A caller that asks for the stream, then reads nothing
+      final socket = await Socket.connect('127.0.0.1', running.http.port);
+      addTearDown(socket.destroy);
+      socket.write(
+        'GET $api/events HTTP/1.1\r\nHost: 127.0.0.1\r\n'
+        'Authorization: Bearer $token\r\n\r\n',
+      );
+      await socket.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // Far more than the sockets hold: the rest piles up in the stream
+      final fat = 'x' * 60000;
+      for (var i = 0; i < 400; i++) {
+        running.server.emit('save', {
+          'title_id': '0100AB1200010000',
+          'pad': fat,
+        });
+      }
+      var freed = false;
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      for (var i = 0; i < 50 && !freed; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final request = await client.getUrl(
+          Uri.parse('${running.url}${api.substring(1)}/events'),
+        );
+        auth(token).forEach(request.headers.set);
+        final response = await request.close();
+        freed = response.statusCode == 200;
+        if (!freed) {
+          await response.drain<void>();
+        }
+      }
+      expect(freed, isTrue, reason: 'the slot of a caller that cannot keep up');
+    });
+
     test('an id that was never given is 400', () async {
       final running = await serving();
       addTearDown(running.stop);

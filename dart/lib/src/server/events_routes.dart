@@ -4,6 +4,9 @@
 part of 'server.dart';
 
 /// The scopes of which a caller must hold one to read events (SPEC.md § 18.2).
+/// The most a stream keeps for a caller that does not read it (SPEC.md § 18.4).
+const int _streamQueueMax = 1 << 20;
+
 final Set<String> _eventScopeSet = <String>{...eventScopes.values};
 
 /// Events (SPEC.md § 18): the journal the server writes, the stream
@@ -199,10 +202,24 @@ extension _EventRoutes on LanternServer {
         release();
       },
     );
+    // What was written and not yet sent: a caller that does not read lets it
+    // grow, so past the cap the stream ends and gives its slot back
+    var queued = 0;
     void write(String text) {
-      if (!controller.isClosed) {
-        controller.add(utf8.encode(text));
+      if (controller.isClosed) {
+        return;
       }
+      final bytes = utf8.encode(text);
+      if (queued + bytes.length > _streamQueueMax) {
+        if (!stop.isCompleted) {
+          stop.complete();
+        }
+        release();
+        unawaited(controller.close());
+        return;
+      }
+      queued += bytes.length;
+      controller.add(bytes);
     }
 
     Future<void> run() async {
@@ -287,7 +304,16 @@ extension _EventRoutes on LanternServer {
       ..set('Cache-Control', 'no-store')
       ..set('X-Accel-Buffering', 'no')
       ..set('Vary', 'Authorization, Lantern-Platform');
-    return ServerReply(200, headers, LiveBody(controller.stream));
+    return ServerReply(
+      200,
+      headers,
+      LiveBody(
+        controller.stream.map((chunk) {
+          queued -= chunk.length;
+          return chunk;
+        }),
+      ),
+    );
   }
 
   /// `GET <base>/v1/changes?since=&wait=` (SPEC.md § 18.3): the events after
