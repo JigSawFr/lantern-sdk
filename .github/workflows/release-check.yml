@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ python, npm, dart, source, cpp, c ]
+        part: [ python, npm, dart, dotnet, source, cpp, c ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,6 +59,11 @@ jobs:
         if: matrix.part == 'npm'
         with:
           node-version: "24"
+      # As release.yml: the SDK dotnet/global.json asks for
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        if: matrix.part == 'dotnet'
+        with:
+          global-json-file: dotnet/global.json
       # As release.yml: the Dart dart.yml pins, from dart.dev's archive
       - name: Dart
         if: matrix.part == 'dart'

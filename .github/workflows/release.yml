@@ -5,7 +5,7 @@
 # (SLSA build provenance, and the SBOMs linked to what they describe),
 # listed in SHA256SUMS and attached to the release, whose notes are laid out
 # by language; then the Python package goes to PyPI, the TypeScript one to
-# npm and the Dart one to pub.dev, each by trusted publishing (OIDC: no token kept). Nothing here runs
+# npm, the Dart one to pub.dev and the C# ones to NuGet, each by trusted publishing (OIDC: no token kept). Nothing here runs
 # before a release exists.
 name: release
 
@@ -19,7 +19,7 @@ on:
         required: true
         type: string
       publish:
-        description: "Publish to PyPI, npm and pub.dev too (a version already there is refused by them)"
+        description: "Publish to PyPI, npm, pub.dev and NuGet too (a version already there is refused by them)"
         type: boolean
         default: false
 
@@ -138,6 +138,30 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  dotnet:
+    name: dotnet (NuGet packages, SBOMs)
+    needs: meta
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      # As dotnet.yml: the SDK dotnet/global.json asks for
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: dotnet/global.json
+      - name: Build
+        env:
+          LANTERN_VERSION: ${{ needs.meta.outputs.version }}
+        run: tools/release_build.sh -o dist dotnet
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dotnet
+          path: dist/
+          if-no-files-found: error
+
   # The source archive, and the C++ library and the C API built for Linux
   # x86_64 with GCC 15 (no TLS adapter: the app's libcurl or mbedTLS)
   native:
@@ -171,7 +195,7 @@ jobs:
   # Every file attested, listed and attached; the notes laid out by language
   attest:
     name: attest and attach
-    needs: [ meta, python, npm, dart, native ]
+    needs: [ meta, python, npm, dart, dotnet, native ]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -223,6 +247,16 @@ jobs:
         with:
           subject-path: dist/lantern-dart-${{ env.VERSION }}.tar.gz
           sbom-path: dist/lantern-dart-${{ env.VERSION }}.cdx.json
+      - name: SBOM of Lantern.Protocol (NuGet)
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist/Lantern.Protocol.${{ env.VERSION }}.nupkg
+          sbom-path: dist/Lantern.Protocol.${{ env.VERSION }}.cdx.json
+      - name: SBOM of Lantern.Server.AspNetCore (NuGet)
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist/Lantern.Server.AspNetCore.${{ env.VERSION }}.nupkg
+          sbom-path: dist/Lantern.Server.AspNetCore.${{ env.VERSION }}.cdx.json
       - name: SBOM of the C++ library
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
@@ -386,3 +420,50 @@ jobs:
             printf '%s' "$PUB_CREDENTIALS" > "$HOME/.config/dart/pub-credentials.json"
           fi
           dart pub publish --force
+
+  # NuGet, by trusted publishing (OIDC): nuget.org trusts this workflow, in
+  # the nuget environment, of this repository (RELEASING.md), and NuGet/login
+  # exchanges the run's token for an API key that lasts an hour: no key kept.
+  # The packages are the files attested above, as they are. A version
+  # nuget.org already has is skipped, so that a run again publishes what is
+  # missing.
+  nuget:
+    name: publish to NuGet
+    needs: [ meta, attest ]
+    if: github.repository == 'JigSawFr/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment:
+      name: nuget
+      url: https://www.nuget.org/packages/Lantern.Protocol/${{ needs.meta.outputs.version }}
+    permissions:
+      id-token: write      # trusted publishing
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: dotnet/global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dotnet
+          path: dist
+      - name: NuGet login (OIDC, a key for an hour)
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          # The profile name on nuget.org, not an e-mail address
+          user: ${{ vars.NUGET_USER }}
+      # Lantern.Protocol first: the other one depends on it
+      - name: dotnet nuget push
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          for package in Lantern.Protocol Lantern.Server.AspNetCore; do
+            dotnet nuget push "dist/$package.$VERSION.nupkg" --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done

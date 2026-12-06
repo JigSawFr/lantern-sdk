@@ -42,7 +42,7 @@ public sealed class HttpStaticSource : IStaticSource
     /// <summary>The library at <paramref name="root"/> (an address, with or without its last <c>/</c>).</summary>
     /// <exception cref="DocumentException"><paramref name="root"/> is not an absolute http(s) URL or has a query.</exception>
     /// <exception cref="InsecureTransportException">Plain HTTP off loopback.</exception>
-    public HttpStaticSource(ITransport transport, string root, TimeSpan? timeout = null, string userAgent = "lantern-protocol/0.5.0 (dotnet)")
+    public HttpStaticSource(ITransport transport, string root, TimeSpan? timeout = null, string userAgent = Release.UserAgent)
     {
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(root);
