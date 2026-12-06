@@ -213,7 +213,7 @@ void main() {
         for (final app in apps) {
           final sink = MemorySink();
           await expectLater(
-            client.downloadApp(app, sink),
+            () async => client.downloadApp(app, sink),
             throwsA(isA<UnexpectedResponseException>()),
             reason: h.expect,
           );
