@@ -262,7 +262,7 @@ def test_a_mirror_url_with_a_control_character(hostile: HostileServer, tmp_path:
     dest = tmp_path / "frost.nsp"
     with client(hostile) as c:
         app = the_app(c)
-        assert len(app.mirrors) == 3
+        assert app.mirrors is not None and len(app.mirrors) == 3
         got = c.download_from(app, dest)
     assert hashlib.sha256(got.read_bytes()).hexdigest() == app.sha256
     assert not any(r["injected"] for r in hostile.requests)  # no header smuggled into a request
