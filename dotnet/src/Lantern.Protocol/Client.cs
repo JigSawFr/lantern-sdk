@@ -225,6 +225,9 @@ public sealed partial class LanternClient
 
         /// <summary>The statuses that carry no document: what is read of them is their headers.</summary>
         internal int[] EmptyStatuses { get; set; } = [];
+
+        /// <summary>The wait for the answer, when it is not the client's.</summary>
+        internal TimeSpan? Timeout { get; set; }
     }
 
     /// <summary>An answer the client accepted.</summary>
@@ -398,7 +401,7 @@ public sealed partial class LanternClient
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var request = Prepare(call, url);
-            using var response = await Transport.SendAsync(request, _options.Timeout, cancellationToken).ConfigureAwait(false);
+            using var response = await Transport.SendAsync(request, call.Timeout ?? _options.Timeout, cancellationToken).ConfigureAwait(false);
             lock (_gate)
             {
                 _lastSpki = response.Spki;

@@ -121,6 +121,10 @@ CLIENTS: dict[str, dict[str, list[str]]] = {
         "signatures": ["SignRequest"],
         "admin": ["AdminUsersAsync", "AdminDevicesAsync", "AdminPairingsAsync", "AdminInvitationsAsync", "AdminRequestsAsync"],
         "encrypted_saves": ["SaveUploadEncryptedAsync", "SaveDownloadEncryptedAsync"],
+        "events": ["Events", "PollEventsAsync"],
+        "peers": ["GrantAsync", "DownloadViaAsync"],
+        "sync": ["Syncer", "PullAsync", "PushAsync"],
+        "deltas": ["DownloadWithSeedsAsync"],
     },
 }
 #: Where each client's calls are defined, how a definition reads, and where its tests are.

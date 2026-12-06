@@ -7,6 +7,12 @@ namespace Lantern;
 /// </summary>
 public static class Limits
 {
+    /// <summary>Chunks in a chunk index (SPEC.md § 22.1).</summary>
+    public const int MaxChunks = 100000;
+
+    /// <summary>A chunk index, in bytes (SPEC.md § 22.1).</summary>
+    public const int MaxChunkIndex = 8 << 20;
+
     /// <summary>The most pages a client follows in one list: a server that never stops giving them is refused.</summary>
     public const int MaxPages = 10000;
 

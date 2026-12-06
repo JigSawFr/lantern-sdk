@@ -1,7 +1,7 @@
 # The C# library (dotnet/): the generated models against the specification's
 # schemas, restore from the lock files, the build with every
 # warning an error, dotnet format, the tests (the specification's vectors
-# among them) on Linux, macOS and Windows, the packages checked for known
+# among them, and the client against the malicious test server) on Linux, macOS and Windows, the packages checked for known
 # vulnerabilities, and the NuGet package built (not published: a release is
 # one version for every language, RELEASING.md).
 name: dotnet
@@ -22,6 +22,8 @@ defaults:
 env:
   DOTNET_NOLOGO: "1"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  PYTHON_VERSION: "3.15"
+  UV_VERSION: 0.13.6
 
 jobs:
   lint:
@@ -68,5 +70,14 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           global-json-file: dotnet/global.json
-      - name: dotnet test
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+      - name: Install the malicious test server's requirements
+        run: uv pip install "cryptography>=42"
+      - name: dotnet test (the client against every scenario of the malicious test server, python/tools/hostile_server.py)
+        env:
+          LANTERN_PYTHON: python
         run: dotnet test -c Release
