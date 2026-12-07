@@ -354,6 +354,13 @@ final class Client {
   }
 
   String _join(String address, String what) {
+    // A space or a control character (CR, LF, NUL, DEL) would end the request
+    // line it goes into: refused as it is, not left to Uri to escape.
+    if (address.codeUnits.any((c) => c <= 0x20 || c == 0x7f)) {
+      throw UnexpectedResponseException(
+        '$what: "${clip(address, 100)}" is not an address',
+      );
+    }
     try {
       return Uri.parse('$_root/').resolve(address).toString();
     } on FormatException {

@@ -347,6 +347,25 @@ public sealed class HostileTests : IDisposable
     }
 
     [Fact]
+    public async Task AFilePathWithAControlCharacterIsRefusedAndSmugglesNoHeader()
+    {
+        var h = await Scenario("file-url-injection");
+        var client = ClientOf(h, baseRoute: "/api/lantern");
+        var apps = await All(client.AppsAsync());
+        Assert.Equal(5, apps.Count);
+        foreach (var app in apps)
+        {
+            var sink = new MemorySink();
+            await Assert.ThrowsAsync<UnexpectedResponseException>(async () => await client.DownloadAppAsync(app, sink));
+            Assert.False(sink.Committed);
+        }
+
+        var seen = await h.WaitForAsync(2);
+        Assert.DoesNotContain(seen, r => r.Injected);
+        Assert.All(seen, r => Assert.DoesNotContain(r.Path, c => c <= ' ' || c == '\u007f'));
+    }
+
+    [Fact]
     public async Task EveryScenarioOfTheServerIsTestedOrOwnedByALaterSlice()
     {
         HostileServer.RequirePython();
@@ -366,7 +385,7 @@ public sealed class HostileTests : IDisposable
             "redirect", "bad-digest", "wrong-bytes", "extra-bytes", "truncated", "wrong-content-range", "expired-challenge",
             "replayed-challenge", "manifest-dotdot", "manifest-relative", "manifest-outside", "manifest-too-long",
             "small-order-key", "pairing-elsewhere", "oversized-event", "forged-grant", "expired-grant", "mirror-wrong-bytes",
-            "mirror-url-injection", "static-newer-schema", "public-peer",
+            "mirror-url-injection", "file-url-injection", "static-newer-schema", "public-peer",
         ];
         var missing = listed.Where(n => !tested.Contains(n) && !Later.ContainsKey(n)).ToList();
         Assert.True(missing.Count == 0, "a scenario without a test: " + string.Join(", ", missing));

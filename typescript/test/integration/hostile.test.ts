@@ -382,6 +382,24 @@ describe("the malicious test server", () => {
   );
 
   when(
+    "file-url-injection",
+    "file paths with a space or a control character: refused before anything is sent, no header smuggled",
+    async () => {
+      await scenario("file-url-injection", async (server) => {
+        const c = client(server);
+        const apps = (await c.apps()).items;
+        assert.equal(apps.length, 5);
+        for (const [i, app] of apps.entries()) {
+          await assert.rejects(c.downloadAppTo(app, join(folder, `file-url-${i}.nsp`), { mirrors: false }));
+        }
+        await c.close();
+        await new Promise((r) => setTimeout(r, 200));
+        assert.ok(requestsOf(server.log).every((r) => !r.injected && /^[\x21-\x7e]*$/.test(r.path)));
+      });
+    },
+  );
+
+  when(
     "public-peer",
     "a peer at a public address (tls=1): no grant goes to it, no connection is made; the server's file taken",
     async () => {

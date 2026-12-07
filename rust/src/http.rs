@@ -55,6 +55,13 @@ pub fn origin(url: &str) -> Result<Origin> {
     })
 }
 
+/// Whether an address a document gave holds no space and no control character (CR, LF, NUL, DEL): one
+/// would end the request line it goes into, and `url::Url::join` would drop a CR or LF without a word.
+#[must_use]
+pub fn is_plain_address(address: &str) -> bool {
+    !address.chars().any(|c| c <= ' ' || c == '\x7f')
+}
+
 /// Whether `url` is on `server`'s origin; false for anything that is not an
 /// absolute http(s) URL.
 #[must_use]

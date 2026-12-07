@@ -19,6 +19,7 @@ use crate::generated::models::{
     HomebrewPage, PairingCode, PairingToken, Save, Saves, Sections, Title, TitleChanges,
     TitleRequest, TitleRequests, Titles, Upload, UploadRequest,
 };
+use crate::http::is_plain_address;
 use crate::http::{
     JSON_TYPE, Origin, PLATFORM_HEADER, media_type, on_origin, origin, plain_http_allowed, quote,
 };
@@ -309,6 +310,12 @@ impl<T: Transport> Client<T> {
 
     /// An address a document gave, made absolute: it must be on the server's origin.
     fn on_origin_url(&self, address: &str, what: &str) -> Result<String> {
+        if !is_plain_address(address) {
+            return Err(Error::UnexpectedResponse {
+                message: format!("{what}: {:?} is not an address", clip(address, 100)),
+                status: None,
+            });
+        }
         let base = url::Url::parse(&format!("{}/", self.root))
             .map_err(|_| Error::document("the server's address"))?;
         let joined = base.join(address).map_err(|_| Error::UnexpectedResponse {
@@ -606,6 +613,12 @@ impl<T: Transport> Client<T> {
     }
 
     fn on_origin_or_absolute(&self, address: &str) -> Result<String> {
+        if !is_plain_address(address) {
+            return Err(Error::field(
+                format!("{:?} is not an address", clip(address, 100)),
+                "url",
+            ));
+        }
         let base = url::Url::parse(&format!("{}/", self.root))
             .map_err(|_| Error::document("the server's address"))?;
         base.join(address)

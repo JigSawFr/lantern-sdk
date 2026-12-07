@@ -207,6 +207,13 @@ SCENARIOS: dict[str, Scenario] = {
             "`injected` set), take the file from the server.",
         ),
         Scenario(
+            "file-url-injection",
+            "An app list whose `file` paths (the server's own, not a mirror's) carry a CR LF and a header, a "
+            "space, a NUL and a DEL (`/api/lantern/v1/files/f_frost` then `X-Injected: yes`).",
+            "Refuse each as a malformed address before anything is sent: no logged request has `injected` set, "
+            "and none has a space or a control character in its path.",
+        ),
+        Scenario(
             "public-peer",
             "A valid grant for the file, and a peer that holds it at a public address with `tls=1` "
             "(203.0.113.9, a documentation address: the client is given it, the server never sees it).",
@@ -520,6 +527,14 @@ class Handler(BaseHTTPRequestHandler):
                         {"url": f"http://{host}/mirror/f frost"},
                         {"url": f"http://{host}/mirror/f_frost\x00"},
                     ]
+                )
+            ]
+        if scenario == "file-url-injection":
+            good = f"{BASE}/v1/files/f_frost"
+            items = [
+                app(f"Frostline Tales {i}", id=f"a_{i}", file=file)
+                for i, file in enumerate(
+                    [f"{good}\r\nX-Injected: yes", f"{good} x", f"{good}\x00", f"{good}\x7f", f"{good}\n"]
                 )
             ]
         if scenario == "long-string":

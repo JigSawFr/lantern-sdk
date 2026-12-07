@@ -195,6 +195,10 @@ export abstract class ClientBase {
 
   /** An absolute URL for a path or URL a document gave (`file`, `poll`…), on the server's origin unless it names another. */
   url(path: string): string {
+    // A space or a control character (CR, LF, NUL, DEL) would end the request line it goes into, and `URL` would
+    // drop a CR or LF without a word: refused as it is.
+    if ([...path].some((ch) => ch <= " " || ch === "\u007f"))
+      throw new UnexpectedResponse(`an address the server gave is malformed: ${JSON.stringify(path.slice(0, 100))}`);
     return new URL(path, `${this.root}/`).toString();
   }
 

@@ -469,6 +469,29 @@ TEST_CASE("hostile: the scenario run_server.py serves, refused as the Python cli
         for (const Logged& entry : server_log())
             CHECK_FALSE(entry.injected);
     }
+    else if (s.name == "file-url-injection")
+    {
+        // The file paths with a space or a control character refused before anything is sent
+        Device device(s, false);
+        device.shake_with_token(s);
+        const auto page = device->apps();
+        REQUIRE(page);
+        REQUIRE(*page);
+        REQUIRE((*page)->items.size() == 5);
+        for (const App& app : (*page)->items)
+        {
+            DownloadState state;
+            Sink sink;
+            CHECK_FALSE(device->download({ app.file, app.size, app.sha256 }, state, sink));
+            CHECK(sink.bytes.empty());
+        }
+        for (const Logged& entry : server_log())
+        {
+            CHECK_FALSE(entry.injected);
+            for (const char c : entry.path)
+                CHECK((static_cast<unsigned char>(c) > 0x20 && c != 0x7f));
+        }
+    }
     else if (s.name == "public-peer")
     {
         // A peer at a public address (tls=1): the grant goes to none, not even a HEAD
