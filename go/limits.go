@@ -38,6 +38,9 @@ const (
 	MaxWords         = 16       // the words of a missing request's formats and of its satisfies (SPEC.md § 6.3)
 	MaxCheatSet      = 1 << 20  // a cheat set's text, in bytes
 	MaxDatagram      = 1200     // a discovery datagram, in bytes
+	// MaxUploadChunk is the largest chunk size a client takes from a server for a save upload: 16 MiB, the
+	// largest chunk SPEC.md § 13 allows anywhere (a chunk index's, § 22.1); the server's default is 1 MiB.
+	MaxUploadChunk = 16 << 20
 	// MaxIJSONInteger is the largest integer an I-JSON document holds (SPEC.md § 2.3).
 	MaxIJSONInteger = 1<<53 - 1
 )

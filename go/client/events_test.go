@@ -145,3 +145,27 @@ func TestEventsEndWithTheContext(t *testing.T) {
 		t.Fatalf("%v", failure)
 	}
 }
+
+// GO-5: the server's `retry:` is bounded: 0 would reconnect without a pause, and a huge one would
+// silence the stream for good.
+func TestEventsRetryIsBounded(t *testing.T) {
+	for _, c := range []struct {
+		said string
+		want time.Duration
+	}{{"0", client.MinRetry}, {"1", client.MinRetry}, {"5000", 5 * time.Second}, {"999999999", client.MaxRetry}} {
+		d, cl := newDepot(t)
+		d.handler = func(w http.ResponseWriter, r *http.Request) {
+			stream(w, "retry: "+c.said+"\n\nid: e_1\nevent: shutdown\ndata: {\"schema\":1}\n\n")
+		}
+		s := cl.Events(client.EventOptions{})
+		for _, err := range s.All(context.Background()) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+		if s.Retry() != c.want {
+			t.Errorf("retry: %s gave %v, want %v", c.said, s.Retry(), c.want)
+		}
+	}
+}

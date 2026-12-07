@@ -646,25 +646,39 @@ func sortedKeys(m map[string]any) []string {
 }
 
 // CompareDotted is -1, 0 or 1: two dotted versions compared part by part, as numbers, a missing
-// part being 0.
+// part being 0. A part is compared as its digits (leading zeros dropped), so one too large for an
+// integer still orders; a part that is not digits is 0.
 func CompareDotted(a, b string) int {
 	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < len(pa) || i < len(pb); i++ {
-		var x, y int64
+		var x, y string
 		if i < len(pa) {
-			x, _ = strconv.ParseInt(pa[i], 10, 64)
+			x = dottedPart(pa[i])
 		}
 		if i < len(pb) {
-			y, _ = strconv.ParseInt(pb[i], 10, 64)
+			y = dottedPart(pb[i])
 		}
-		if x != y {
-			if x > y {
+		if len(x) != len(y) {
+			if len(x) > len(y) {
 				return 1
 			}
 			return -1
 		}
+		if c := strings.Compare(x, y); c != 0 {
+			return c
+		}
 	}
 	return 0
+}
+
+// dottedPart is a version part's number as digits without leading zeros: "" for 0 and for what is not digits.
+func dottedPart(part string) string {
+	for _, r := range part {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return strings.TrimLeft(part, "0")
 }
 
 // Decision is whether a client offers a package (SPEC.md § 8.7).

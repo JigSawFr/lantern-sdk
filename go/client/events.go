@@ -120,7 +120,25 @@ func (s *EventStream) LastID() string {
 	return s.lastID
 }
 
-// Retry is the time to wait before connecting again, as the server last said.
+// The bounds of the wait a server sets with `retry:` (or a shutdown's `retry`): 0 would reconnect without a
+// pause, and a huge value would silence the stream for good.
+const (
+	MinRetry = time.Second
+	MaxRetry = 5 * time.Minute
+)
+
+// boundRetry is secs seconds (a server's word) within MinRetry and MaxRetry.
+func boundRetry(secs float64) time.Duration {
+	if !(secs >= MinRetry.Seconds()) { // also a NaN
+		return MinRetry
+	}
+	if secs >= MaxRetry.Seconds() {
+		return MaxRetry
+	}
+	return time.Duration(secs * float64(time.Second))
+}
+
+// Retry is the time to wait before connecting again, as the server last said (within MinRetry and MaxRetry).
 func (s *EventStream) Retry() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -231,7 +249,7 @@ func (s *EventStream) once(ctx context.Context, yield func(*lantern.ServerEvent,
 		for _, block := range blocks {
 			if block.HasRetry {
 				s.mu.Lock()
-				s.retry = time.Duration(block.Retry) * time.Millisecond
+				s.retry = boundRetry(float64(block.Retry) / 1000)
 				s.mu.Unlock()
 			}
 			ev, err := lantern.ReadEvent(block)
@@ -251,7 +269,7 @@ func (s *EventStream) once(ctx context.Context, yield func(*lantern.ServerEvent,
 				s.stopping = true
 				if secs, ok := ev.Data["retry"].(interface{ Float64() (float64, error) }); ok {
 					if f, err := secs.Float64(); err == nil && f > 0 {
-						s.retry = max(s.retry, time.Duration(f*float64(time.Second)))
+						s.retry = max(s.retry, boundRetry(f))
 					}
 				}
 				s.mu.Unlock()

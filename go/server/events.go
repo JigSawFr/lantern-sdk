@@ -368,7 +368,12 @@ func (s *Server) hideFor(r *http.Request, c *caller) func(platform, titleID stri
 
 // streamKey is what a stream's slot is counted against: the token, or an anonymous caller's address.
 func (s *Server) streamKey(r *http.Request) string {
-	if h := r.Header.Get("Authorization"); h != "" {
+	if h := strings.TrimSpace(r.Header.Get("Authorization")); h != "" {
+		// The token alone: `Bearer T`, `bearer T` and `Bearer  T` are one caller (the authentication reads
+		// them alike), so they share their slots.
+		if _, token, ok := strings.Cut(h, " "); ok {
+			h = strings.TrimSpace(token)
+		}
 		sum := sha256.Sum256([]byte(h))
 		return "t:" + hex.EncodeToString(sum[:])
 	}

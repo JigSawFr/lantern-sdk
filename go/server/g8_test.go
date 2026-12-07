@@ -6,6 +6,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -906,4 +908,32 @@ func flatten(h http.Header) []string {
 		out = append(out, k, v[0])
 	}
 	return out
+}
+
+// GO-2: a chunk sent slowly holds no lock the other routes of the saves wait for.
+func TestSlowChunkDoesNotBlockTheSaves(t *testing.T) {
+	k := newKeep(t, server.Options{SaveLimits: server.SaveLimits{Body: 1024, Size: 4096, Chunk: 100, Upload: time.Hour}})
+	data := zipOf(t, 150)
+	started := k.json("et_lea", "POST", "/saves/"+saveTitle+"/uploads", map[string]any{"schema": 1, "size": len(data), "sha256": lantern.SHA256Hex(data), "kind": "account"})
+	var up lantern.Upload
+	started.json(t, &up)
+	conn, err := net.Dial("tcp", strings.TrimPrefix(k.ts.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// the headers say 100 bytes, 10 come: the server waits for the rest
+	fmt.Fprintf(conn, "PATCH %s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer et_lea\r\nContent-Type: application/offset+octet-stream\r\nUpload-Offset: 0\r\nContent-Length: 100\r\n\r\n", up.Upload)
+	conn.Write(data[:10])
+	time.Sleep(200 * time.Millisecond)
+	done := make(chan response, 1)
+	go func() { done <- k.as("et_sam", "GET", "/saves", nil) }()
+	select {
+	case r := <-done:
+		if r.StatusCode != 200 {
+			t.Fatalf("%d %s", r.StatusCode, r.body)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the saves wait for a chunk that is still coming")
+	}
 }
