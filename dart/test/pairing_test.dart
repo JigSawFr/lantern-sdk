@@ -100,6 +100,7 @@ void main() {
         ('expires at once', {'expires': 0}),
         ('expires in a day', {'expires': 86400}),
         ('no interval', {'interval': 0}),
+        ('an interval over a minute', {'interval': 61}),
       ]) {
         expect(
           () => checkPairingCode(code(changes), url),

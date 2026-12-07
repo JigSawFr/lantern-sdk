@@ -378,8 +378,8 @@ func CheckPairingCode(doc *PairingCode, root string) error {
 			return bad("the poll address is not on the server's origin")
 		}
 	}
-	if doc.Expires < 1 || doc.Expires > 600 || doc.Interval < 1 {
-		return bad("expires is 1 to 600 seconds, interval 1 or more")
+	if doc.Expires < 1 || doc.Expires > 600 || doc.Interval < 1 || doc.Interval > 60 {
+		return bad("expires is 1 to 600 seconds, interval 1 to 60")
 	}
 	return nil
 }

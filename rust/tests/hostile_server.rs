@@ -230,6 +230,7 @@ fn case(name: &str) -> Option<fn(&str)> {
         "small-order-key" => small_order_key,
         "expired-challenge" | "replayed-challenge" => challenges,
         "pairing-elsewhere" => pairing_elsewhere,
+        "pairing-interval" => pairing_interval,
         "redirect" => redirect,
         "forged-grant" | "expired-grant" => grants,
         "oversized-event" => oversized_event,
@@ -442,6 +443,27 @@ fn pairing_elsewhere(name: &str) {
             r.authorization
         );
     }
+}
+
+fn pairing_interval(name: &str) {
+    let h = Hostile::start(name);
+    let mut c = h.client_with(None, false, false);
+    // 0, -1, 61, 86400 and 1 TiB seconds, one per request: each one refused, none polled
+    for i in 0..5 {
+        let err = c
+            .pair("Lea's console", &["library"], None, None)
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::Document { .. }),
+            "code {i}: {err:?}: {}",
+            h.expect()
+        );
+    }
+    let got = h.wait_for(6);
+    assert!(
+        got.iter().all(|r| !r.path.contains("/pairing/p_hostile")),
+        "a refused code was polled: {got:?}"
+    );
 }
 
 fn upload_chunk_size(name: &str) {

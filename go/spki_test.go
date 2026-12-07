@@ -112,12 +112,13 @@ func TestCheckPairingCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mut := range map[string]func(*lantern.PairingCode){
-		"plain http":   func(p *lantern.PairingCode) { p.Verify = "http://h/pair" },
-		"other origin": func(p *lantern.PairingCode) { p.VerifyComplete = "https://evil/pair?code=ABCD-1234" },
-		"no code":      func(p *lantern.PairingCode) { p.VerifyComplete = "https://h/pair?code=XXXX" },
-		"foreign poll": func(p *lantern.PairingCode) { p.Poll = "https://evil/p" },
-		"expires":      func(p *lantern.PairingCode) { p.Expires = 601 },
-		"interval":     func(p *lantern.PairingCode) { p.Interval = 0 },
+		"plain http":    func(p *lantern.PairingCode) { p.Verify = "http://h/pair" },
+		"other origin":  func(p *lantern.PairingCode) { p.VerifyComplete = "https://evil/pair?code=ABCD-1234" },
+		"no code":       func(p *lantern.PairingCode) { p.VerifyComplete = "https://h/pair?code=XXXX" },
+		"foreign poll":  func(p *lantern.PairingCode) { p.Poll = "https://evil/p" },
+		"expires":       func(p *lantern.PairingCode) { p.Expires = 601 },
+		"interval":      func(p *lantern.PairingCode) { p.Interval = 0 },
+		"interval-high": func(p *lantern.PairingCode) { p.Interval = 61 },
 	} {
 		p := good()
 		mut(p)

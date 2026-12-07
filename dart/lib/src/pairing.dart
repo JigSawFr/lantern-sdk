@@ -112,9 +112,12 @@ void checkPairingCode(PairingCode doc, String root) {
       where,
     );
   }
-  if (doc.expires < 1 || doc.expires > 600 || doc.interval < 1) {
+  if (doc.expires < 1 ||
+      doc.expires > 600 ||
+      doc.interval < 1 ||
+      doc.interval > 60) {
     throw const DocumentException(
-      'expires is 1 to 600 seconds, interval 1 or more',
+      'expires is 1 to 600 seconds, interval 1 to 60',
       where,
     );
   }

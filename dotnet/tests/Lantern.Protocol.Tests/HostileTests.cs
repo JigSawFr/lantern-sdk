@@ -227,6 +227,18 @@ public sealed class HostileTests : IDisposable
     }
 
     [Fact]
+    public async Task APairingIntervalOutside1To60IsRefusedAndNeverPolled()
+    {
+        var h = await Scenario("pairing-interval");
+        var client = ClientOf(h);
+        // 0, -1, 61, 86400 and 1 TiB seconds, one per request
+        for (var i = 0; i < 5; i++)
+            await Assert.ThrowsAsync<DocumentException>(() => client.PairAsync("Lea's console", Scopes));
+        var seen = await h.WaitForAsync(6);
+        Assert.DoesNotContain(seen, r => r.Path.Contains("/pairing/p_hostile"));
+    }
+
+    [Fact]
     public async Task AChunkSizeBeyondTheBoundIsRefusedWhereItIsReadAndNoChunkIsSent()
     {
         // SPEC.md § 13: 16 MiB at most; the server announces 1 TiB, in the start and in the HEAD.
@@ -396,7 +408,7 @@ public sealed class HostileTests : IDisposable
             "spki-wrong", "key-changed", "newer-schema", "oversized-document", "deep-document", "long-string", "page-too-long",
             "redirect", "bad-digest", "wrong-bytes", "extra-bytes", "truncated", "wrong-content-range", "expired-challenge",
             "replayed-challenge", "manifest-dotdot", "manifest-relative", "manifest-outside", "manifest-too-long",
-            "small-order-key", "pairing-elsewhere", "oversized-event", "forged-grant", "expired-grant", "mirror-wrong-bytes",
+            "small-order-key", "pairing-elsewhere", "pairing-interval", "oversized-event", "forged-grant", "expired-grant", "mirror-wrong-bytes",
             "mirror-url-injection", "file-url-injection", "static-newer-schema", "public-peer", "upload-chunk-size",
         ];
         var missing = listed.Where(n => !tested.Contains(n) && !Later.ContainsKey(n)).ToList();

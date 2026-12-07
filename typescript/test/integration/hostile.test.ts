@@ -261,6 +261,20 @@ describe("the malicious test server", () => {
     });
   });
 
+  covers("pairing-interval");
+  test("a pairing interval outside 1 to 60", async () => {
+    await scenario("pairing-interval", async (server) => {
+      const c = new NodeLanternClient(server.info.url, { userAgent: AGENT, platform: "switch" });
+      // 0, -1, 61, 86400 and 1 TiB seconds, one per request: each one refused, none polled
+      for (let i = 0; i < 5; i++) {
+        await assert.rejects(c.pair("Lea's console", ["library"]), DocumentError, `code ${i}`);
+      }
+      await c.close();
+      await until(() => requestsOf(server.log).length >= 6);
+      assert.ok(requestsOf(server.log).every((r) => !r.path.includes("/pairing/p_hostile")));
+    });
+  });
+
   covers("upload-chunk-size");
   test("a chunk_size of 1 TiB is refused where it is read, and no chunk is sent", async () => {
     await scenario("upload-chunk-size", async (server) => {
