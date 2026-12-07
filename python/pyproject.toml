@@ -2,7 +2,7 @@
 # Pinned, so that a release's sdist and wheel can be built again byte for byte
 # (RELEASING.md); the release builds with tools/release-requirements.txt, whose
 # hashes pin hatchling's own dependencies too. Raised by hand, with that file.
-requires = ["hatchling==1.32.4"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
