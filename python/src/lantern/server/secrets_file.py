@@ -17,10 +17,17 @@ import contextlib
 import json
 import os
 import secrets
+import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 from lantern._files import replace_file
+
+if sys.platform == "win32":  # pragma: no cover
+    import msvcrt
+else:
+    import fcntl
 
 __all__ = ["SCHEMA", "SecretsFile", "SecretsSchemaError"]
 
@@ -36,6 +43,28 @@ class SecretsFile:
     def __init__(self, path: str | os.PathLike[str]) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()
+
+    @contextlib.contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        """One process at a time between reading the file and writing it back: two workers starting together
+        would else each draw a secret, and the later write would replace the earlier one."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(self.path.with_name(self.path.name + ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            if sys.platform == "win32":  # pragma: no cover
+                msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)
+            else:
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if sys.platform == "win32":  # pragma: no cover
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
 
     def _read(self) -> dict[str, object]:
         try:
@@ -57,7 +86,7 @@ class SecretsFile:
         """The secret called `name`, `size` bytes, drawn at random the first time and kept."""
         if not name or size < 1:
             raise ValueError("a secret has a name and a size of 1 byte or more")
-        with self._lock:
+        with self._lock, self._exclusive():
             doc = self._read()
             kept = doc["secrets"]
             assert isinstance(kept, dict)

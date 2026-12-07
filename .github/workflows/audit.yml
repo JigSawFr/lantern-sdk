@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: MIT
+#
+# The advisories of what the build pulls in, looked up once a week and on demand, whatever the files changed:
+# a new advisory lands on a dependency nobody touched (the language workflows only run on a change of their
+# files, ci.yml). A failed run is the report. Dart has none: the library keeps no lock file, and pub has no
+# audit; Dependabot's alerts cover it.
+name: audit
+
+on:
+  schedule:
+    - cron: "17 4 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The pins of the language workflows (rust.yml, go.yml, python.yml)
+  CARGO_DENY_VERSION: "0.20.2"
+  GOVULNCHECK_VERSION: v1.9.0
+  PIP_AUDIT_VERSION: "2.10.1"
+  PYTHON_VERSION: "3.15"
+  UV_VERSION: 0.13.6
+  NODE_VERSION: "26"
+  RUST_VERSION: "1.97.0"
+
+jobs:
+  rust:
+    name: rust (cargo-deny advisories)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+      - name: cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        run: cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
+      - name: cargo deny check advisories
+        working-directory: rust
+        run: cargo deny check advisories
+
+  go:
+    name: go (govulncheck)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          # The latest, as go.yml: the standard library of the oldest Go carries advisories already fixed,
+          # and govulncheck itself needs a recent one
+          go-version: stable
+          cache-dependency-path: go/go.mod
+      - name: govulncheck ${{ env.GOVULNCHECK_VERSION }}
+        working-directory: go
+        run: go run golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }} ./...
+
+  dotnet:
+    name: dotnet (vulnerable packages)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: dotnet/global.json
+      - name: Restore from the lock files
+        working-directory: dotnet
+        run: dotnet restore --locked-mode
+      - name: Packages with a known vulnerability
+        working-directory: dotnet
+        run: |
+          set -euo pipefail
+          dotnet list Lantern.slnx package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
+          if grep -q "has the following vulnerable packages" vulnerable.txt; then exit 1; fi
+
+  typescript:
+    name: typescript (npm audit)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: npm audit (the whole tree, the development tools included)
+        working-directory: typescript
+        run: npm audit --audit-level=low
+
+  python:
+    name: python (pip-audit)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: The library's locked dependencies
+        working-directory: python
+        run: |
+          set -euo pipefail
+          uv export --frozen --no-hashes --no-emit-project -o "$RUNNER_TEMP/python.txt"
+          uvx "pip-audit==$PIP_AUDIT_VERSION" --no-deps --disable-pip -r "$RUNNER_TEMP/python.txt"
+      - name: The release tools' pins
+        run: uvx "pip-audit==$PIP_AUDIT_VERSION" --no-deps --disable-pip -r tools/release-requirements.txt

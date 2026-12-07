@@ -20,8 +20,11 @@ class SqliteFile:
 
     def __init__(self, path: str | os.PathLike[str], *, what: str, schema: int, tables: str, sentinel: str) -> None:
         name = os.fspath(path)
-        if name != ":memory:" and not Path(name).exists():
-            os.close(os.open(name, os.O_WRONLY | os.O_CREAT, 0o600))
+        if name != ":memory:":
+            if Path(name).is_symlink():
+                raise OSError(f"{name} is a link: it is not opened (a planted link would redirect the database)")
+            if not Path(name).exists():
+                os.close(os.open(name, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600))
         self.lock = threading.RLock()
         self.db = sqlite3.connect(name, check_same_thread=False, isolation_level=None)
         try:

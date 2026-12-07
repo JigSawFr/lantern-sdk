@@ -49,6 +49,10 @@ pub const PAGES: usize = 10_000;
 pub const SIGNATURE_HEADER: usize = 1024;
 /// Chunks in a chunk index (SPEC.md § 22.1).
 pub const CHUNKS: usize = 100_000;
+/// The largest chunk size a client takes from a server for a save upload, in bytes: 16 MiB, the
+/// largest chunk SPEC.md § 13 allows elsewhere (§ 22.1) and 16 times the server's default. The
+/// same bound as the Go client's `MaxUploadChunk`.
+pub const UPLOAD_CHUNK: u64 = 16 << 20;
 /// A chunk index, in bytes (SPEC.md § 22.1).
 pub const CHUNK_INDEX: usize = 8 << 20;
 /// The largest integer an I-JSON document holds: what an IEEE double holds exactly (SPEC.md § 2.3).

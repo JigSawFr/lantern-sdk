@@ -24,11 +24,13 @@ use std::io::Read;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::body::{Body as AxumBody, Bytes, to_bytes};
+use axum::body::{Body as AxumBody, Bytes};
 use axum::extract::{ConnectInfo, Request as AxumRequest, State};
 use axum::http::{HeaderName, HeaderValue, Response, StatusCode};
-use futures_util::stream;
+use futures_util::{StreamExt, stream};
 
+use super::problem::Problem;
+use super::respond::problem_reply;
 use super::{Body, Request, Server};
 use crate::transport::Headers;
 
@@ -48,6 +50,28 @@ pub fn router(server: Arc<Server>, secure: bool) -> Router {
     Router::new()
         .fallback(handle)
         .with_state(Shared { server, secure })
+}
+
+/// Why a request's body was not read.
+enum BodyError {
+    /// More than the limit.
+    TooLarge,
+    /// The stream failed before its end.
+    Broken,
+}
+
+/// The body, at most `limit` bytes of it; it stops reading at the first byte past.
+async fn read_body(body: AxumBody, limit: usize) -> Result<Vec<u8>, BodyError> {
+    let mut stream = body.into_data_stream();
+    let mut bytes = Vec::new();
+    while let Some(next) = stream.next().await {
+        let chunk = next.map_err(|_| BodyError::Broken)?;
+        if chunk.len() > limit.saturating_sub(bytes.len()) {
+            return Err(BodyError::TooLarge);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 /// Calls what a stream wants called when nobody reads it any more.
@@ -99,9 +123,10 @@ async fn handle(State(shared): State<Shared>, request: AxumRequest) -> Response<
     }
     // A body above the limit is given as one byte over it: the server answers 413 without reading it.
     let limit = shared.server.body_limit();
-    let body = match to_bytes(body, limit).await {
-        Ok(bytes) => bytes.to_vec(),
-        Err(_) => vec![0; limit + 1],
+    let (body, broken) = match read_body(body, limit).await {
+        Ok(bytes) => (bytes, false),
+        Err(BodyError::TooLarge) => (vec![0; limit + 1], false),
+        Err(BodyError::Broken) => (Vec::new(), true),
     };
     let remote = parts
         .extensions
@@ -117,7 +142,16 @@ async fn handle(State(shared): State<Shared>, request: AxumRequest) -> Response<
         remote,
     };
     let server = Arc::clone(&shared.server);
-    let Ok(reply) = tokio::task::spawn_blocking(move || server.handle(&request)).await else {
+    // A body that could not be read (the caller left, the connection broke) is the caller's: 400, not a
+    // body "too large", and nothing allocated for it.
+    let Ok(reply) = (if broken {
+        Ok(problem_reply(
+            &request,
+            &Problem::bad_request("The request body could not be read."),
+        ))
+    } else {
+        tokio::task::spawn_blocking(move || server.handle(&request)).await
+    }) else {
         return Response::builder()
             .status(StatusCode::INTERNAL_SERVER_ERROR)
             .body(AxumBody::empty())
@@ -140,4 +174,42 @@ async fn handle(State(shared): State<Shared>, request: AxumRequest) -> Response<
         }
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::{AxumBody, BodyError, Bytes, read_body};
+    use futures_util::stream;
+
+    fn body_of(parts: Vec<Result<&'static [u8], &'static str>>) -> AxumBody {
+        AxumBody::from_stream(stream::iter(
+            parts
+                .into_iter()
+                .map(|part| part.map(Bytes::from_static).map_err(std::io::Error::other)),
+        ))
+    }
+
+    #[tokio::test]
+    async fn a_body_within_the_limit_is_read() {
+        let body = body_of(vec![Ok(b"abc"), Ok(b"de")]);
+        assert_eq!(read_body(body, 5).await.ok().unwrap(), b"abcde");
+    }
+
+    #[tokio::test]
+    async fn a_body_above_the_limit_is_too_large() {
+        let body = body_of(vec![Ok(b"abc"), Ok(b"def")]);
+        assert!(matches!(read_body(body, 5).await, Err(BodyError::TooLarge)));
+    }
+
+    #[tokio::test]
+    async fn a_body_that_breaks_is_not_too_large() {
+        // A caller that leaves is a failed read, whatever the limit.
+        let body = body_of(vec![Ok(b"abc"), Err("connection reset")]);
+        assert!(matches!(
+            read_body(body, usize::MAX >> 1).await,
+            Err(BodyError::Broken)
+        ));
+    }
 }

@@ -16,7 +16,6 @@ opened.
 from __future__ import annotations
 
 import contextlib
-import hmac
 import json
 import os
 import secrets
@@ -41,6 +40,7 @@ from lantern.server.accounts import (
     new_device_id,
     new_token,
     ordered_scopes,
+    same_code,
     token_hash,
     typed_code,
     utc,
@@ -171,8 +171,10 @@ class SqliteAccounts:
     @staticmethod
     def _create_private(path: Path) -> None:
         """Creates the file readable by its owner alone, before SQLite does with the process's umask."""
+        if path.is_symlink():
+            raise OSError(f"{path} is a link: it is not opened (a planted link would redirect the database)")
         if not path.exists():
-            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
             os.close(descriptor)
 
     def _open(self) -> None:
@@ -481,7 +483,7 @@ class SqliteAccounts:
         with self._transaction() as db:
             for row in db.execute(f"SELECT {_INVITATION} FROM invitations").fetchall():  # noqa: S608
                 inv = _invitation(row)
-                if hmac.compare_digest(typed_code(inv.code), typed):
+                if same_code(inv.code, typed):
                     if not inv.redeemable():
                         return None
                     db.execute("UPDATE invitations SET used = used + 1 WHERE id = ?", (inv.id,))

@@ -34,6 +34,7 @@ import 'http.dart' show contentRange, originOf, plainHttpAllowed;
 import 'limits.dart'
     show cheatSet, chunkIndex, clip, jsonDocument, loadJson, pages;
 import 'missing.dart';
+import 'release.dart';
 import 'transport.dart';
 import 'vocabulary.dart' show isLowerSha256, isPlatform;
 
@@ -232,7 +233,7 @@ final class TransportSource implements StaticSource {
     Transport transport,
     String root, {
     Duration timeout = const Duration(seconds: 30),
-    String userAgent = 'lantern-protocol/0.5.0 (dart)',
+    String userAgent = defaultUserAgent,
   }) {
     originOf(root);
     final Uri url;

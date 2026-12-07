@@ -552,6 +552,10 @@ class MemoryAccountStore : public AccountStore
     // failure fails the call whose change it was, which stays made in memory.
     [[nodiscard]] virtual Result<void> changed() { return {}; }
 
+    // changed(), remembering whether it failed; flush_unsaved() writes what a failed save left, then answers.
+    [[nodiscard]] Result<void> save();
+    [[nodiscard]] Result<bool> flush_unsaved(bool answer);
+
     void purge(std::int64_t now);
     PendingPairing* find_poll(std::string_view poll);
 
@@ -562,6 +566,7 @@ class MemoryAccountStore : public AccountStore
     Vector<StoredDevice> devices_;
     Vector<PendingPairing> pairings_;
     Vector<StoredInvitation> invitations_;
+    bool unsaved_ = false; // the last save failed: memory is ahead of what is kept
 };
 
 } // namespace lantern

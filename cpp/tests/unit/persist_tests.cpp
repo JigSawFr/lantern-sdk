@@ -322,6 +322,112 @@ TEST_CASE("accounts: a save that fails fails the call, and the next save writes 
     CHECK((*again)->accounts(Allocator {})->size() == 2);
 }
 
+TEST_CASE("accounts: a revocation whose save failed is written by the next call, not forgotten")
+{
+    MemoryBlobStore blobs;
+    constexpr std::array<std::string_view, 1> scopes { "library" };
+    auto opened = DurableAccountStore::open(blobs);
+    REQUIRE(opened);
+    DurableAccountStore& store = **opened;
+    REQUIRE(store.add_account("lea", scopes, false, start));
+    REQUIRE(store.add_account("kim", scopes, false, start));
+    PairedDevice device;
+    device.id      = "d_0000000000000002";
+    device.user    = "lea";
+    device.name    = "A tablet";
+    device.scopes  = ordered_scopes(scopes, Allocator {});
+    device.created = start;
+    REQUIRE(store.add_device(device, hash_of("lea-token")));
+    StoredInvitation invitation;
+    invitation.id      = "i_two";
+    invitation.code    = "MZ7Q-4KHP-XW2N-8TRD";
+    invitation.user    = "lea";
+    invitation.scopes  = ordered_scopes(scopes, Allocator {});
+    invitation.expires = start + 86400;
+    invitation.devices = 1;
+    invitation.created = start;
+    REQUIRE(store.add_invitation(invitation));
+
+    // The save fails: the call fails, and the retry, which finds nothing left to revoke, still writes
+    blobs.set_failing(true);
+    CHECK(store.revoke_device("d_0000000000000002").error().category() == Category::storage);
+    blobs.set_failing(false);
+    CHECK(*store.revoke_device("d_0000000000000002") == false);
+    {
+        auto again = DurableAccountStore::open(blobs);
+        REQUIRE(again);
+        CHECK((*again)->devices("lea", start, Allocator {})->empty());
+    }
+
+    blobs.set_failing(true);
+    CHECK(store.revoke_invitation("i_two").error().category() == Category::storage);
+    blobs.set_failing(false);
+    CHECK(*store.revoke_invitation("i_two") == false);
+    {
+        auto again = DurableAccountStore::open(blobs);
+        REQUIRE(again);
+        CHECK((*again)->invitations(start, Allocator {})->empty());
+    }
+
+    blobs.set_failing(true);
+    CHECK(store.delete_account("kim").error().category() == Category::storage);
+    blobs.set_failing(false);
+    CHECK(*store.delete_account("kim") == false);
+    auto last = DurableAccountStore::open(blobs);
+    REQUIRE(last);
+    CHECK_FALSE((*(*last)->account("kim", Allocator {})).has_value());
+}
+
+namespace
+{
+// Blobs that keep half of an append and then fail, as a full disk does
+class TornAppends final : public BlobStore
+{
+  public:
+    MemoryBlobStore inner;
+    bool tear = false;
+
+    Result<std::optional<String>> read(
+        std::string_view name, std::size_t max_bytes, const Allocator& allocator) override
+    {
+        return inner.read(name, max_bytes, allocator);
+    }
+    Result<void> write(std::string_view name, std::string_view bytes) override
+    {
+        return inner.write(name, bytes);
+    }
+    Result<void> append(std::string_view name, std::string_view bytes) override
+    {
+        if (!tear)
+            return inner.append(name, bytes);
+        (void)inner.append(name, bytes.substr(0, bytes.size() / 2));
+        return fail(Category::storage, "disk full");
+    }
+    Result<void> remove(std::string_view name) override { return inner.remove(name); }
+};
+} // namespace
+
+TEST_CASE("event log: an append that failed after a partial write is cut off, not glued to the next line")
+{
+    TornAppends blobs;
+    DurableEventLog log(blobs, "events", 1000);
+    REQUIRE(log.reset("epoch1", 0, {}));
+    REQUIRE(log.append(R"({"q":1,"event":"a"})"));
+    blobs.tear = true;
+    CHECK_FALSE(log.append(R"({"q":2,"event":"b"})"));
+    blobs.tear = false;
+    REQUIRE(log.append(R"({"q":3,"event":"c"})"));
+    REQUIRE(log.append(R"({"q":4,"event":"d"})"));
+    DurableEventLog reader(blobs);
+    const auto contents = reader.load(Allocator {});
+    REQUIRE(contents);
+    REQUIRE(contents->has_value());
+    REQUIRE((*contents)->lines.size() == 3);
+    CHECK((*contents)->lines[0] == R"({"q":1,"event":"a"})");
+    CHECK((*contents)->lines[1] == R"({"q":3,"event":"c"})");
+    CHECK((*contents)->lines[2] == R"({"q":4,"event":"d"})");
+}
+
 TEST_CASE("requests: every request, its status and its removals come back after a restart")
 {
     MemoryBlobStore blobs;

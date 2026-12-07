@@ -43,7 +43,7 @@ internal sealed class Served : IAsyncDisposable
         Name = "Demo shelf",
         Base = DemoLibrary.Base,
         SoftwareName = "lantern-demo-dotnet",
-        SoftwareVersion = "0.5.0",
+        SoftwareVersion = Release.Version,
         Motd = "A fictional library, for tests.",
         CorsOrigins = [DemoLibrary.Origin],
     };

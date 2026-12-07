@@ -142,7 +142,7 @@ fn symbols(text: &str) -> String {
 /// the invitation's code, and the fingerprint of its key (SHA-256 hex) when
 /// no CA vouches for its certificate: a client pins that one, without asking
 /// the user.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct InvitationLink {
     /// The server's address, `scheme://host[:port]/`.
     pub url: String,
@@ -150,6 +150,17 @@ pub struct InvitationLink {
     pub code: String,
     /// The key's SHA-256, hex, when the link carries it.
     pub spki: Option<String>,
+}
+
+impl std::fmt::Debug for InvitationLink {
+    /// Without the invitation's code.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InvitationLink")
+            .field("url", &self.url)
+            .field("code", &format_args!("<redacted>"))
+            .field("spki", &self.spki)
+            .finish()
+    }
 }
 
 /// Reads an invitation's link.

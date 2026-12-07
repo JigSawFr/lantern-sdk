@@ -111,7 +111,7 @@ Result<void> MemoryAccountStore::add_account(
     account.frozen  = frozen;
     account.created = created;
     accounts_.push_back(std::move(account));
-    if (auto saved = changed(); !saved)
+    if (auto saved = save(); !saved)
         return std::unexpected(saved.error());
     return {};
 }
@@ -124,7 +124,7 @@ Result<bool> MemoryAccountStore::set_frozen(std::string_view name, bool frozen)
     if (found == accounts_.end())
         return false;
     found->frozen = frozen;
-    if (auto saved = changed(); !saved)
+    if (auto saved = save(); !saved)
         return std::unexpected(saved.error());
     return true;
 }
@@ -139,7 +139,7 @@ Result<bool> MemoryAccountStore::set_scopes(std::string_view name, std::span<con
     if (found == accounts_.end())
         return false;
     found->scopes = ordered_scopes(scopes, allocator_);
-    if (auto saved = changed(); !saved)
+    if (auto saved = save(); !saved)
         return std::unexpected(saved.error());
     return true;
 }
@@ -175,12 +175,12 @@ Result<bool> MemoryAccountStore::delete_account(std::string_view name)
     const auto found
         = std::ranges::find_if(accounts_, [&](const StoredAccount& item) { return item.name == name; });
     if (found == accounts_.end())
-        return false;
+        return flush_unsaved(false);
     accounts_.erase(found);
     std::erase_if(devices_, [&](const StoredDevice& item) { return item.device.user == name; });
     std::erase_if(pairings_, [&](const PendingPairing& item) { return item.user == name; });
     std::erase_if(invitations_, [&](const StoredInvitation& item) { return item.user == name; });
-    if (auto saved = changed(); !saved)
+    if (auto saved = save(); !saved)
         return std::unexpected(saved.error());
     return true;
 }
@@ -217,7 +217,7 @@ Result<void> MemoryAccountStore::add_device(const PairedDevice& device, const Di
     const std::scoped_lock lock(mutex_);
     StoredDevice stored { PairedDevice(device, allocator_), token_hash };
     devices_.push_back(std::move(stored));
-    if (auto saved = changed(); !saved)
+    if (auto saved = save(); !saved)
         return std::unexpected(saved.error());
     return {};
 }
@@ -242,12 +242,30 @@ Result<bool> MemoryAccountStore::revoke_device(std::string_view id)
     const std::scoped_lock lock(mutex_);
     const bool gone
         = std::erase_if(devices_, [&](const StoredDevice& item) { return item.device.id == id; }) != 0;
-    if (gone)
+    if (!gone)
+        return flush_unsaved(false);
+    if (auto saved = save(); !saved)
+        return std::unexpected(saved.error());
+    return true;
+}
+
+Result<void> MemoryAccountStore::save()
+{
+    auto saved = changed();
+    unsaved_   = !saved;
+    return saved;
+}
+
+// A change that stayed in memory because its save failed is written by the next call that finds nothing to
+// change: a revocation retried must not read "not found" while the token lives on in the saved state
+Result<bool> MemoryAccountStore::flush_unsaved(bool answer)
+{
+    if (unsaved_)
     {
-        if (auto saved = changed(); !saved)
+        if (auto saved = save(); !saved)
             return std::unexpected(saved.error());
     }
-    return gone;
+    return answer;
 }
 
 void MemoryAccountStore::purge(std::int64_t now)
@@ -399,7 +417,7 @@ Result<bool> MemoryAccountStore::create_account(const StoredAccount& account)
     if (std::ranges::any_of(accounts_, [&](const StoredAccount& item) { return item.name == account.name; }))
         return false;
     accounts_.emplace_back(account);
-    if (auto saved = changed(); !saved)
+    if (auto saved = save(); !saved)
         return std::unexpected(saved.error());
     return true;
 }
@@ -421,7 +439,7 @@ Result<bool> MemoryAccountStore::change_account(
             views.emplace_back(scope);
         found->scopes = ordered_scopes(views, allocator_);
     }
-    if (auto saved = changed(); !saved)
+    if (auto saved = save(); !saved)
         return std::unexpected(saved.error());
     return true;
 }
@@ -475,7 +493,7 @@ Result<void> MemoryAccountStore::add_invitation(const StoredInvitation& invitati
 {
     const std::scoped_lock lock(mutex_);
     invitations_.emplace_back(invitation);
-    if (auto saved = changed(); !saved)
+    if (auto saved = save(); !saved)
         return std::unexpected(saved.error());
     return {};
 }
@@ -500,12 +518,11 @@ Result<bool> MemoryAccountStore::revoke_invitation(std::string_view id)
     const std::scoped_lock lock(mutex_);
     const bool gone
         = std::erase_if(invitations_, [&](const StoredInvitation& item) { return item.id == id; }) != 0;
-    if (gone)
-    {
-        if (auto saved = changed(); !saved)
-            return std::unexpected(saved.error());
-    }
-    return gone;
+    if (!gone)
+        return flush_unsaved(false);
+    if (auto saved = save(); !saved)
+        return std::unexpected(saved.error());
+    return true;
 }
 
 Result<std::optional<StoredInvitation>> MemoryAccountStore::redeem_invitation(
@@ -524,7 +541,7 @@ Result<std::optional<StoredInvitation>> MemoryAccountStore::redeem_invitation(
     if (found == nullptr || found->used >= found->devices)
         return std::optional<StoredInvitation> {};
     ++found->used;
-    if (auto saved = changed(); !saved)
+    if (auto saved = save(); !saved)
         return std::unexpected(saved.error());
     return std::optional<StoredInvitation>(std::in_place, *found, allocator);
 }

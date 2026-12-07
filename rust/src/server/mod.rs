@@ -136,7 +136,7 @@ const HSTS_MIN: u32 = 15_552_000;
 pub type ErrorHook = Arc<dyn Fn(&Request, &str) + Send + Sync>;
 
 /// A request, as whatever listens gives it to the server.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Request {
     /// `GET`, `POST`…
     pub method: String,
@@ -154,6 +154,21 @@ pub struct Request {
     /// The address the request came from, when the listener knows it: the key of
     /// the limits on pairing (SPEC.md § 5.2). `None` puts every caller in one.
     pub remote: Option<IpAddr>,
+}
+
+impl std::fmt::Debug for Request {
+    /// Without credentials in the headers, and the body as its length.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("path", &self.path)
+            .field("query", &self.query)
+            .field("headers", &self.headers)
+            .field("body", &format_args!("<{} bytes>", self.body.len()))
+            .field("secure", &self.secure)
+            .field("remote", &self.remote)
+            .finish()
+    }
 }
 
 impl Request {

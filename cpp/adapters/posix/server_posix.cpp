@@ -104,17 +104,45 @@ bool send_head(http1::TcpSocket& socket, const ServerResponse& response)
     return static_cast<bool>(socket.write(std::span<const char>(head.data(), head.size())));
 }
 
-// Writes the answer: the head, then the body, or the file's bytes read piece by piece.
-void send_response(http1::TcpSocket& socket, const ServerResponse& response)
+// How long a body may take in all: the deadline, and the time its bytes need at the slowest pace taken.
+// A client that reads or sends a byte every `timeout` seconds keeps each read alive, not the whole.
+struct Pace
+{
+    std::chrono::milliseconds deadline { 30000 };
+    std::uint64_t min_rate = 4096; // bytes per second
+
+    [[nodiscard]] std::chrono::steady_clock::time_point until(std::uint64_t bytes) const noexcept
+    {
+        const std::uint64_t seconds = min_rate == 0 ? 0 : bytes / min_rate;
+        const auto grace            = std::chrono::seconds(static_cast<std::chrono::seconds::rep>(
+            std::min<std::uint64_t>(seconds, std::uint64_t { 7 } * 24 * 3600)));
+        return std::chrono::steady_clock::now() + deadline + grace;
+    }
+};
+
+// Writes the answer: the head, then the body, or the file's bytes read piece by piece, all within what
+// `pace` allows for its size.
+void send_response(http1::TcpSocket& socket, const ServerResponse& response, const Pace& pace = {})
 {
     if (!send_head(socket, response))
         return;
     if (!response.file)
     {
-        if (!response.body.empty())
-            std::ignore = socket.write(std::span<const char>(response.body.data(), response.body.size()));
+        // In pieces, the pace checked between them
+        const auto until = pace.until(response.body.size());
+        std::size_t sent = 0;
+        while (sent < response.body.size())
+        {
+            if (std::chrono::steady_clock::now() > until)
+                return;
+            const std::size_t take = std::min(response.body.size() - sent, file_buffer);
+            if (!socket.write(std::span<const char>(response.body.data() + sent, take)))
+                return;
+            sent += take;
+        }
         return;
     }
+    const auto until = pace.until(response.file->length);
     std::string buffer(file_buffer, '\0');
     std::uint64_t offset = response.file->offset;
     std::uint64_t left   = response.file->length;
@@ -125,6 +153,8 @@ void send_response(http1::TcpSocket& socket, const ServerResponse& response)
             = response.file->reader->read(offset, std::as_writable_bytes(std::span(buffer.data(), want)));
         // The file shrank under us: stop rather than lie about the length
         if (!got || *got == 0)
+            return;
+        if (std::chrono::steady_clock::now() > until)
             return;
         if (!socket.write(std::span<const char>(buffer.data(), *got)))
             return;
@@ -167,9 +197,11 @@ std::string peer_address(int fd)
 class SocketBody final : public BodyReader
 {
   public:
-    SocketBody(http1::TcpSocket& socket, std::string_view arrived) noexcept
+    SocketBody(http1::TcpSocket& socket, std::string_view arrived,
+        std::chrono::steady_clock::time_point until) noexcept
         : socket_(&socket)
         , arrived_(arrived)
+        , until_(until)
     {
     }
 
@@ -182,6 +214,9 @@ class SocketBody final : public BodyReader
             arrived_.remove_prefix(take);
             return take;
         }
+        // The whole body has its time, whatever the pace of each read
+        if (std::chrono::steady_clock::now() > until_)
+            return fail(Category::transport, "the body took too long");
         const auto got
             = socket_->read(std::span<char>(reinterpret_cast<char*>(buffer.data()), buffer.size()));
         if (!got)
@@ -192,6 +227,7 @@ class SocketBody final : public BodyReader
   private:
     http1::TcpSocket* socket_;
     std::string_view arrived_;
+    std::chrono::steady_clock::time_point until_;
 };
 
 // Everything a connection owns once its request is read, on the heap: a request the server holds (a long
@@ -211,6 +247,7 @@ struct Exchange
     ParsedTarget parsed;
     std::vector<QueryParam> query;
     ServerRequest request;
+    Pace pace;
 };
 
 // How often a held connection looks at its client and at the server's events.
@@ -293,6 +330,7 @@ struct ListenerState
 
     const Server* server = nullptr;
     std::chrono::milliseconds deadline { 0 };
+    std::uint64_t min_rate      = 0;
     std::size_t max_body        = 0;
     std::uint64_t max_stream    = 0;
     std::size_t max_connections = 0;
@@ -376,7 +414,7 @@ void hold_connection(
     }
     if (!response.stream)
     {
-        send_response(exchange.socket, response);
+        send_response(exchange.socket, response, exchange.pace);
         return;
     }
     if (!send_head(exchange.socket, response))
@@ -431,6 +469,7 @@ HttpListener::HttpListener(const Server& server, const ListenOptions& options, i
 {
     state_->server          = &server;
     state_->deadline        = options.deadline;
+    state_->min_rate        = options.min_rate;
     state_->max_body        = options.max_body;
     state_->max_stream      = options.max_stream;
     state_->max_connections = std::max<std::size_t>(options.max_connections, 1);
@@ -655,7 +694,8 @@ bool answer(ListenerState& state, int connection)
         body.append(chunk.data(), *got);
     }
     body.resize(static_cast<std::size_t>(std::min<std::uint64_t>(body.size(), body_size)));
-    SocketBody source(socket, body);
+    exchange->pace = Pace { state.deadline, state.min_rate };
+    SocketBody source(socket, body, exchange->pace.until(body_size));
 
     auto parsed = parse_target(target);
     if (!parsed)
@@ -686,7 +726,7 @@ bool answer(ListenerState& state, int connection)
     ServerResponse response = state.server->handle(request);
     if (!response.stream && response.hold_ms == 0)
     {
-        send_response(socket, response);
+        send_response(socket, response, exchange->pace);
         return true;
     }
     return hold(state, std::move(exchange), std::move(response));

@@ -10,7 +10,7 @@ import re
 from lantern.digest import Sha256, digest_sha256
 from lantern.errors import IntegrityError, UnexpectedResponse
 from lantern.http import Headers
-from lantern.vocabulary import SHA256
+from lantern.vocabulary import SHA256, decimal_text
 
 _CONTENT_RANGE = re.compile(r"^\s*bytes\s+(\d+)-(\d+)/(\d+)\s*$")
 
@@ -43,7 +43,7 @@ class Verifier:
             return offset
         if status == 200:
             length = headers.get("Content-Length")
-            if length is not None and length.strip().isdigit() and int(length) != self.size:
+            if length is not None and decimal_text(length.strip()) and int(length) != self.size:
                 raise IntegrityError(f"{self.what}: {length} bytes, the document says {self.size}")
             return 0
         raise UnexpectedResponse(f"{self.what}: status {status}", status)

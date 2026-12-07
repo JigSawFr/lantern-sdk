@@ -267,6 +267,31 @@ TEST_CASE("client: a bearer token the server binds to a key it does not have")
     CHECK(s.transport.requests.size() == 2); // the handshake, and this one: no retry
 }
 
+TEST_CASE("client: an untrusted mirror's 401 does not change what the server is believed to ask")
+{
+    Setup s;
+    s.shake();
+    REQUIRE(s.client->set_credentials("et_Zk81Qp-fictional", lea_key()));
+    // A mirror answers 401 with its own Accept-Signature (another device key)
+    s.transport.respond = [](const Recorded&)
+    {
+        Answer a = problem_answer(401, "signature_required");
+        a.headers.emplace_back("Accept-Signature", R"(lantern=();keyid="mirror-key";alg="rsa")");
+        return a;
+    };
+    const Digest sha = Sha256::of(std::string_view("abc"));
+    DownloadState state;
+    MemorySink sink(16);
+    CHECK_FALSE(
+        s.client->download_from_mirror("https://mirror.example.org/f/abc", { "/x", 3, sha }, state, sink));
+    // The server then refuses a signature: its detail must not echo the mirror's key or algorithm
+    s.transport.respond = [](const Recorded&) { return problem_answer(401, "signature_invalid"); };
+    const auto page     = s.client->apps();
+    REQUIRE_FALSE(page);
+    CHECK(page.error().detail().find("another device key") == std::string_view::npos);
+    CHECK(page.error().detail().find("algorithm") == std::string_view::npos);
+}
+
 TEST_CASE("client: Deprecation goes to the app's log (3.4)")
 {
     struct Log final : DeprecationLog

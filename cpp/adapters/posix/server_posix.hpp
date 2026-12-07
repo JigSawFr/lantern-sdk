@@ -38,8 +38,13 @@ struct ListenOptions
     // For each read and write on a connection: a client that stalls is dropped.
     std::chrono::milliseconds timeout = std::chrono::seconds(15);
     // For the whole request, head and buffered body, from the accept: a client that sends a byte
-    // every few seconds is dropped too. A streamed body (`max_stream`) has only `timeout` for each read.
+    // every few seconds is dropped too. A streamed body (`max_stream`) and a response have the same time
+    // and, besides, what their size needs at `min_rate`: one that is read or sent a byte at a time is
+    // dropped as well.
     std::chrono::milliseconds deadline = std::chrono::seconds(30);
+    // The slowest pace taken for a streamed body or a response, in bytes per second; 0: no allowance for
+    // the size, `deadline` alone.
+    std::uint64_t min_rate = 4096;
     // The connections served at once, held ones included; past it a new one is a 429 at once.
     std::size_t max_connections = 64;
     // The largest body taken (Content-Length); a larger one is a 413.

@@ -57,9 +57,14 @@ def to_request(
     return out
 
 
+def _forwarded(lines: list[str]) -> str | None:
+    """Every X-Forwarded-For line as one list (RFC 9110 § 5.3): a proxy may add its own line, not edit the first."""
+    return ", ".join(lines) if lines else None
+
+
 def _remote(req: flask.Request, proxies: TrustedProxies | None) -> str:
     remote = req.remote_addr or ""
-    return proxies.client(remote, req.headers.get("X-Forwarded-For")) if proxies else remote
+    return proxies.client(remote, _forwarded(req.headers.getlist("X-Forwarded-For"))) if proxies else remote
 
 
 def to_response(resp: ServerResponse) -> flask.Response:

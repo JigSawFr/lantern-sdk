@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 from lantern._base import JSONObject
 from lantern._generated.models import RatingCap
-from lantern.server.accounts import Accounts, new_code, ordered_scopes, typed_code, utc
+from lantern.server.accounts import Accounts, new_code, ordered_scopes, same_code, typed_code, utc
 from lantern.server.http import ProblemError
 
 CODE_SYMBOLS = 8  # 40 bits (SPEC.md § 5.2)
@@ -170,11 +170,7 @@ class PairingDesk:
         with self._lock:
             self._purge()
             return next(
-                (
-                    e
-                    for e in self._pending.values()
-                    if e.state == "pending" and secrets.compare_digest(typed_code(e.code), code)
-                ),
+                (e for e in self._pending.values() if e.state == "pending" and same_code(e.code, code)),
                 None,
             )
 

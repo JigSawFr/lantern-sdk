@@ -669,6 +669,37 @@ TEST_CASE("signatures: the nonces kept are bounded, and a full memory refuses ra
     CHECK(f.get_signed("/api/lantern/v1/apps", 4).status == 200);
 }
 
+TEST_CASE("signatures: one device cannot fill the nonce memory for the others")
+{
+    Fixture f;
+    f.options.nonce_limit = 8;
+    f.remake();
+    // A second bound device, of another key
+    const DeviceKey other                   = key_of("a second device key");
+    constexpr std::string_view second_bound = "et_lea-second-0123456789abcdef0123456789abcdef";
+    constexpr std::array<std::string_view, 2> lea { "library", "saves" };
+    REQUIRE(f.store.add_token(second_bound, "lea", "Lea's tablet", lea, other.public_key(), start));
+    const auto signed_get = [&](const DeviceKey& key, std::string_view token, int nonce)
+    {
+        Call call;
+        call.target = "/api/lantern/v1/apps";
+        sign(call, key, token, f.clock.now, nonce_n(nonce));
+        return send(*f.server, call);
+    };
+    // The first fills what one key may hold (three quarters of the memory)...
+    for (int n = 1; n <= 6; ++n)
+        CHECK(signed_get(f.key, Fixture::lea_bound, n).status == 200);
+    problem_of(signed_get(f.key, Fixture::lea_bound, 7), 429, "slow_down");
+    // ...and the other still has its room
+    CHECK(signed_get(other, second_bound, 1).status == 200);
+    CHECK(signed_get(other, second_bound, 2).status == 200);
+    // The memory as a whole is still bounded
+    problem_of(signed_get(other, second_bound, 3), 429, "slow_down");
+    // The count follows the memory: nonces out of their window free the room
+    f.clock.now += 601;
+    CHECK(signed_get(f.key, Fixture::lea_bound, 7).status == 200);
+}
+
 TEST_CASE("signatures: a body is signed with its Content-Digest, and a body that differs is a 422")
 {
     Fixture f;
@@ -925,6 +956,36 @@ TEST_CASE("pairing: requests per address are limited, and the window moves with 
     CHECK(g.post_pairing(g.pairing_body(false), "192.0.2.1").status == 200);
     CHECK(g.post_pairing(g.pairing_body(false), "192.0.2.2").status == 200);
     problem_of(g.post_pairing(g.pairing_body(false), "192.0.2.3"), 429, "slow_down");
+}
+
+TEST_CASE("pairing: an IPv6 address counts as its /64, and an IPv4-mapped one as its IPv4 address")
+{
+    Fixture f;
+    for (int i = 0; i < 30; ++i)
+        CHECK(f.post_pairing(f.pairing_body(false), "2001:db8:1:2::" + std::to_string(i + 1)).status == 200);
+    // Another host of the same /64 is the same address for the limit, however it is written
+    problem_of(f.post_pairing(f.pairing_body(false), "2001:db8:1:2:abcd:ef01:2345:6789"), 429, "slow_down");
+    problem_of(f.post_pairing(f.pairing_body(false), "2001:DB8:1:2:0:0:0:99"), 429, "slow_down");
+    problem_of(f.post_pairing(f.pairing_body(false), "2001:db8:1:2::"), 429, "slow_down");
+    // Another /64 has its own count
+    CHECK(f.post_pairing(f.pairing_body(false), "2001:db8:1:3::1").status == 200);
+    // An address that is not an address is itself
+    CHECK(f.post_pairing(f.pairing_body(false), "not an address").status == 200);
+
+    // ::ffff:192.0.2.10 is 192.0.2.10
+    Fixture g;
+    for (int i = 0; i < 30; ++i)
+        CHECK(g.post_pairing(g.pairing_body(false), "192.0.2.10").status == 200);
+    problem_of(g.post_pairing(g.pairing_body(false), "::ffff:192.0.2.10"), 429, "slow_down");
+    problem_of(g.post_pairing(g.pairing_body(false), "::ffff:c000:20a"), 429, "slow_down");
+
+    // The wrong invitations are counted the same way
+    Fixture h;
+    const std::string body
+        = R"({"schema":1,"device":"Lea's Switch","scopes":["library"],"invitation":"ABCD-EFGH-JKLM-NPQR"})";
+    for (int i = 0; i < 10; ++i)
+        problem_of(h.post_pairing(body, "2001:db8:9:9::" + std::to_string(i + 1)), 410, "gone");
+    problem_of(h.post_pairing(body, "2001:db8:9:9::ffff"), 429, "slow_down");
 }
 
 TEST_CASE(

@@ -12,7 +12,7 @@
  * is cut, loops, or says more than it can hold is left out, never an error.
  */
 
-import { fromUtf8, utf8 } from "./bytes.ts";
+import { fromUtf8, sameBytes, utf8 } from "./bytes.ts";
 import type { Found } from "./discovery.ts";
 import { urlHost } from "./http.ts";
 import { NAME, printable } from "./limits.ts";
@@ -658,7 +658,7 @@ export function conflictsWith(ad: Advertised, message: Uint8Array): boolean {
         theirs.size === mine.size &&
         [...mine].every(([k, v]) => {
           const got = theirs.get(k);
-          return got !== undefined && fromUtf8(got) === v;
+          return got !== undefined && sameBytes(got, utf8(v)); // bytes: a value that is not UTF-8 is a conflict, not an error
         });
       if (!same) return true;
     }
