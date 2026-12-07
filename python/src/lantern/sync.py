@@ -152,9 +152,8 @@ class SyncConsent:
     revs: dict[str, int] = field(default_factory=dict)
 
     def allows(self, collection: str, *, write: bool) -> bool:
-        if collection == "installed" and write:
-            return self.installed
-        return self.wishes or self.installed
+        # One consent per collection, as in the other languages: agreeing to one does not cover the other.
+        return self.installed if collection == "installed" else self.wishes
 
 
 def consent_for(consent: SyncConsent | None, server_uid: str, collection: str | None, *, write: bool) -> SyncConsent:
