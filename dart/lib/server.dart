@@ -11,6 +11,7 @@
 /// (a `shelf` handler).
 library;
 
+export 'src/release.dart' show lanternVersion;
 export 'src/server/auth.dart';
 export 'src/server/body.dart' show readLimited, readRequestBody;
 export 'src/server/events.dart'
@@ -22,6 +23,7 @@ export 'src/server/requests.dart';
 export 'src/server/saves.dart';
 export 'src/server/server.dart'
     show
+        AccountAdministration,
         Caller,
         CallerState,
         ErrorHook,

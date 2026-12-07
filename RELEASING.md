@@ -16,7 +16,7 @@ released: see `go/README.md`). It is the
 SDK's own: it does not follow the specification's drafts, which each
 library states on its own (`lantern::spec_draft`, `LANTERN_SPEC_DRAFT`,
 `lantern.SPEC_DRAFT`, its README), and which the release notes list. The
-first release is **0.5.0**, when every library follows draft 0.5; until
+first release is **0.5.0**; until
 1.0.0, a change that breaks an API raises the minor version (0.5.0 to
 0.6.0), anything else the patch version.
 
@@ -29,7 +29,9 @@ Where it is written, all by release-please (`release-please-config.json`,
 | C | `c/include/lantern/lantern.h`, `LANTERN_VERSION_STRING` (between the markers), which `lantern_version_string()` returns and `c/CMakeLists.txt` reads for the package `LanternC` |
 | Python | `python/src/lantern/_version.py`, `__version__`, which hatchling reads for the package's version |
 | TypeScript | `typescript/package.json`, and `VERSION` in `typescript/src/client/client_common.ts` (the User-Agent) |
-| Dart | `dart/pubspec.yaml`, `version`, which pub.dev publishes |
+| Rust | `rust/Cargo.toml`, `package.version`, and its copy in `rust/Cargo.lock` |
+| Go | `go/version.go`, `Version` |
+| Dart | `dart/pubspec.yaml`, `version`, which pub.dev publishes; `lanternVersion` in `dart/lib/src/release.dart` (the User-Agent and the demo server's version, read by the code that states one) |
 | C# | `dotnet/Directory.Build.props`, `Version`, which gives both NuGet packages theirs, and `Release.Version` in `dotnet/src/Lantern.Protocol/Release.cs` (the User-Agent); a test checks that they agree |
 
 Each of these lines carries an `x-release-please-version` marker (or sits

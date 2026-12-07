@@ -31,6 +31,9 @@ GitHub through Sigstore: SLSA build provenance for each file, and each
 package's SBOM (CycloneDX) linked to it. [RELEASING.md](RELEASING.md) says
 how a release is made.
 
+The commands below name version 0.5.0, the first release: put the version
+you are checking in its place.
+
 The files of the GitHub release, with the [GitHub CLI](https://cli.github.com/):
 
 ```sh

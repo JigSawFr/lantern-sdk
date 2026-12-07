@@ -69,7 +69,7 @@ Future<void> main(List<String> arguments) async {
       name: 'Demo shelf',
       base: demoBase,
       softwareName: 'lantern-demo-dart',
-      softwareVersion: '0.5.0',
+      softwareVersion: lanternVersion,
       motd: 'A fictional library, for tests.',
       corsOrigins: const [demoOrigin],
       auth: auth,

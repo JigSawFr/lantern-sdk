@@ -27,6 +27,7 @@ import 'limits.dart';
 import 'pairing.dart';
 import 'peers.dart';
 import 'problem.dart';
+import 'release.dart';
 import 'signatures.dart';
 import 'sync.dart';
 import 'transport.dart';
@@ -125,7 +126,7 @@ final class ClientOptions {
     this.platform,
     this.acceptLanguage,
     this.timeout = const Duration(seconds: 30),
-    this.userAgent = 'lantern-protocol/0.5.0 (dart)',
+    this.userAgent = defaultUserAgent,
     this.clock = systemTime,
     this.entropy = secureEntropy,
     this.base,

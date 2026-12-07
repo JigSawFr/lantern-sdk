@@ -22,6 +22,7 @@ export 'src/digest.dart';
 export 'src/discovery.dart';
 export 'src/documents.dart';
 export 'src/download.dart';
+export 'src/release.dart';
 export 'src/e2e.dart';
 export 'src/error.dart';
 export 'src/events.dart';
