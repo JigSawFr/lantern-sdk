@@ -45,6 +45,12 @@ internal static class SafeFiles
     internal static void Commit(string part, string dest)
     {
         RefuseLink(part);
+        if (!File.Exists(part))
+        {
+            // an empty file never had a chunk to append: its part is made here
+            AppendPart(part, useAsync: false).Dispose();
+        }
+
         using (var file = new FileStream(part, FileMode.Open, FileAccess.Write, FileShare.Read))
         {
             file.Flush(flushToDisk: true);

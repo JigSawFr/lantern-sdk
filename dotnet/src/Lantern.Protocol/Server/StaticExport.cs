@@ -493,7 +493,7 @@ public static partial class StaticExport
         return await new StaticWriter(folder, pageSize, language).WriteAsync(input, cancellationToken).ConfigureAwait(false);
     }
 
-    [GeneratedRegex("/files/([^/?#]+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("/files/([^/?#]+)\\z", RegexOptions.CultureInvariant)]
     private static partial Regex FileIdPattern();
 
     // A library's file copied to dest, its SHA-256 checked.

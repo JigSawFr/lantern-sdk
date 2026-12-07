@@ -342,6 +342,9 @@ public sealed partial class LanternServer
         }
     }
 
+    /// <summary>The uploads an account may hold open at once (the Rust server's limit).</summary>
+    private const int UploadsOpen = 16;
+
     /// <summary><c>POST &lt;base&gt;/v1/saves/{title_id}/uploads</c> (SPEC.md § 9.3).</summary>
     private async Task<ServerReply> UploadOpenAsync(ServerRequest request, Caller caller, string titleId, CancellationToken ct)
     {
@@ -376,6 +379,11 @@ public sealed partial class LanternServer
         await _savesLock.RunAsync(async () =>
         {
             await PurgeUploadsAsync(ct).ConfigureAwait(false);
+            if ((await saves.Store.UploadsAsync(ct).ConfigureAwait(false)).Count(u => u.User == session.User) >= UploadsOpen)
+            {
+                throw ServerProblemException.SlowDown(3600, Text.Format($"At most {UploadsOpen} uploads open at once: finish or abandon one."));
+            }
+
             await saves.Store.OpenUploadAsync(session, ct).ConfigureAwait(false);
             return 0;
         }).ConfigureAwait(false);

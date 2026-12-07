@@ -62,6 +62,12 @@ public static class LanternEndpoints
         }
     }
 
+    /// <summary>
+    /// What to reserve for a body before any of it arrived: what the client announces is not a promise, so a held
+    /// connection that announces the limit and sends nothing costs one page, not the limit.
+    /// </summary>
+    internal static int InitialCapacity(long? announced, int limit) => (int)Math.Min(announced ?? 0, Math.Min(limit + 1L, 1 << 16));
+
     private static async Task<ServerRequest> ReadAsync(LanternServer server, HttpContext context, CancellationToken ct)
     {
         var http = context.Request;
@@ -71,7 +77,8 @@ public static class LanternEndpoints
         var scheme = target.IndexOf("://", StringComparison.Ordinal);
         if (scheme > 0 && !target.StartsWith('/'))
         {
-            target = target[(target.IndexOf('/', scheme + 3))..];
+            var slash = target.IndexOf('/', scheme + 3);
+            target = slash < 0 ? "/" : target[slash..]; // an absolute-form target with no path is the root
         }
 
         var cut = target.IndexOf('?', StringComparison.Ordinal);
@@ -92,7 +99,7 @@ public static class LanternEndpoints
         byte[] body = [];
         if (http.ContentLength is null or > 0)
         {
-            using var memory = new MemoryStream(http.ContentLength is { } announced ? (int)Math.Min(announced, limit + 1L) : 0);
+            using var memory = new MemoryStream(InitialCapacity(http.ContentLength, limit));
             var buffer = new byte[1 << 14];
             while (memory.Length <= limit)
             {

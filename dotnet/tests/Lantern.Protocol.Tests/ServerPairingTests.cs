@@ -723,6 +723,25 @@ public sealed partial class ServerPairingTests
         Assert.False(Signatures.AcceptableDeviceKey(all));
     }
 
+    // N7: the invitation was used up and a token stored before the table of waiting pairings said it was full.
+    [Fact]
+    public async Task AFullTableOfPairingsDoesNotUseUpAnInvitation()
+    {
+        await using var rig = await Rig.StartAsync(
+            tune: auth => new ServerAuth(auth.Accounts, auth.Tokens) { Admin = auth.Admin, PairRate = (100000, 60) },
+            admin: (accounts, auth) => new ServerAuth(accounts, auth.Tokens) { Admin = accounts });
+        await rig.Accounts.CreateInvitationAsync(new AccountInvitation { Id = "i_one", Code = "ABCDEFGHJKLMNPQR", User = "mila", Scopes = ["library"], Expires = rig.Now + 100, Devices = 1, Created = rig.Now });
+        for (var i = 0; i < 1000; i++)
+        {
+            Assert.Equal(200, (await Raw(rig.Server, "POST", Api + "/pairing", json: Start1())).Status);
+        }
+
+        var full = await Raw(rig.Server, "POST", Api + "/pairing", json: Start1(new JsonObject { ["invitation"] = "ABCDEFGHJKLMNPQR" }));
+        Assert.Equal(429, full.Status);
+        Assert.Equal(0, (await rig.Accounts.InvitationsAsync()).Single().Used);
+        Assert.Empty(await rig.Tokens.ListAsync());
+    }
+
     [Fact]
     public async Task ThePendingPairingsAreKeptWithinALimit()
     {
@@ -754,10 +773,23 @@ public sealed partial class ServerPairingTests
         Assert.Single(server.PendingPairings());
     }
 
-    private sealed class FailingTokens : ITokens
+    // N8: a cancelled approval left the pairing approved, with no token ever stored.
+    [Fact]
+    public async Task ACancelledApprovalLeavesThePairingWaiting()
+    {
+        var accounts = new MemoryAccounts();
+        accounts.Insert(new AccountInfo("mila", ["library"]));
+        var server = new LanternServer(DemoLibrary.Create(), Served.Options() with { Auth = new ServerAuth(accounts, new FailingTokens(new OperationCanceledException())) });
+        await Raw(server, "POST", Api + "/pairing", json: Start1());
+        var id = server.PendingPairings().Single().Id;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => server.ApprovePairingAsync(id, "mila"));
+        Assert.Single(server.PendingPairings());
+    }
+
+    private sealed class FailingTokens(Exception? error = null) : ITokens
     {
         public ValueTask InsertAsync(string hash, TokenRecord record, CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("the store is down");
+            throw error ?? new InvalidOperationException("the store is down");
 
         public ValueTask<TokenRecord?> FindAsync(string hash, CancellationToken cancellationToken = default) => ValueTask.FromResult<TokenRecord?>(null);
 

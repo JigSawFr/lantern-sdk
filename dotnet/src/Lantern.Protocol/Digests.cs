@@ -100,10 +100,10 @@ public static partial class Digests
     private static bool IsCanonicalBase64(string text) =>
         text.Length % 4 == 0 && Convert.ToBase64String(Convert.FromBase64String(text)) == text;
 
-    [GeneratedRegex("^[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[0-9a-fA-F]{64}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex HexSha();
 
-    [GeneratedRegex("^[a-z*][a-z0-9_\\-.*]*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[a-z*][a-z0-9_\\-.*]*\\z", RegexOptions.CultureInvariant)]
     private static partial Regex DigestKey();
 }
 

@@ -163,14 +163,20 @@ public sealed partial class LanternServer
             await gate.Auth.Tokens.InsertAsync(TokenStore.Hash(token), record, cancellationToken).ConfigureAwait(false);
             stored.SetResult();
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (Exception error)
         {
+            // Whatever stopped the store, no token was kept: the device must not be left approved.
             lock (gate.Table)
             {
                 entry.Phase = Waiting.Instance;
             }
 
             stored.SetException(error);
+            if (error is OperationCanceledException)
+            {
+                throw;
+            }
+
             throw Failed(new ServerRequest(string.Empty, string.Empty), error);
         }
 
@@ -256,8 +262,11 @@ public sealed partial class LanternServer
         return raw is { Length: 32 } && Signatures.AcceptableDeviceKey(raw) ? raw : null;
     }
 
-    /// <summary>The address as the limits on pairing know it: an IPv4 address that came as an IPv6 one is the IPv4 address.</summary>
-    private static string? Unmap(string? address)
+    /// <summary>
+    /// The address as the limits on pairing know it: an IPv4 address that came as an IPv6 one is the IPv4 address, and
+    /// an IPv6 address is its /64 (a host owns a whole /64, so the limits count it once, as the Rust server does).
+    /// </summary>
+    internal static string? Unmap(string? address)
     {
         if (address is null)
         {
@@ -265,7 +274,27 @@ public sealed partial class LanternServer
         }
 
         var lower = address.ToLowerInvariant();
-        return lower.StartsWith("::ffff:", StringComparison.Ordinal) && Ipv4Form.IsMatch(lower[7..]) ? lower[7..] : address;
+        if (lower.StartsWith("::ffff:", StringComparison.Ordinal) && Ipv4Form.IsMatch(lower[7..]))
+        {
+            return lower[7..];
+        }
+
+        var scope = address.IndexOf('%', StringComparison.Ordinal);
+        if (System.Net.IPAddress.TryParse(scope < 0 ? address : address[..scope], out var ip)
+            && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+        {
+            if (ip.IsIPv4MappedToIPv6)
+            {
+                return ip.MapToIPv4().ToString();
+            }
+
+            Span<byte> bytes = stackalloc byte[16];
+            ip.TryWriteBytes(bytes, out _);
+            bytes[8..].Clear();
+            return new System.Net.IPAddress(bytes).ToString() + "/64";
+        }
+
+        return address;
     }
 
     private static string HtmlEscape(string text) => text
@@ -347,6 +376,15 @@ public sealed partial class LanternServer
             if (attempt > 0)
             {
                 throw ServerProblemException.SlowDown(attempt, "Too many attempts at invitations from this address.");
+            }
+
+            // A full table is known before the invitation is used up and a token stored for nobody to take.
+            lock (table)
+            {
+                if (table.Entries.Count >= PendingLimit)
+                {
+                    throw ServerProblemException.SlowDown(table.Interval, "Too many pairings are waiting; try again later.");
+                }
             }
 
             invited = gate.Auth.Admin is { } admin
@@ -769,7 +807,7 @@ public sealed partial class LanternServer
             : null;
     }
 
-    [GeneratedRegex(@"^\d+\.\d+\.\d+\.\d+$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant)]
     private static partial Regex Ipv4Pattern();
 
     [GeneratedRegex(@"[/?#@ \t]", RegexOptions.CultureInvariant)]

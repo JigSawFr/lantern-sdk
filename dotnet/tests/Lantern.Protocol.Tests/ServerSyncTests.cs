@@ -113,6 +113,33 @@ public sealed class ServerSyncTests
         Assert.Equal(204, (await rig.AskAsync(token, "DELETE", Api + "/sync")).Reply.Status);
     }
 
+    // X8 (L-20.5-2): deletions are kept 30 days; a `since` older than what is kept is a 410, read the collection whole.
+    [Fact]
+    public async Task ASinceOlderThanTheKeptDeletionsIsGone()
+    {
+        var millis = 1_790_000_000_000L;
+        var rig = new ServerEventsTests.Rig(clock: () => millis / 1000, sync: new MemorySyncStore(clock: () => millis));
+        var (token, _) = await rig.TokenAsync("mila", ["library", "sync.read", "sync.write"]);
+        var generation = await GenerationAsync(rig, token);
+        await rig.AskAsync(token, "PATCH", Api + "/sync/wishes", body: Write(generation, Wish("2026-12-01T10:00:00.000Z")));
+        var (_, first) = await rig.AskAsync(token, "GET", Api + "/sync/wishes");
+        var early = first!["rev"]!.ToString();
+        var gone = new JsonObject { ["key"] = "switch/" + Title, ["updated"] = "2026-12-02T10:00:00.000Z", ["deleted"] = true };
+        await rig.AskAsync(token, "PATCH", Api + "/sync/wishes", body: Write(generation, gone));
+
+        // within the 30 days the deletion is still told
+        var (young, told) = await rig.AskAsync(token, "GET", Api + "/sync/wishes", "since=" + early);
+        Assert.Equal(200, young.Status);
+        Assert.True(told!["items"]![0]!["deleted"]!.GetValue<bool>());
+
+        // 31 days later it is gone: the old revision can no longer be caught up from
+        millis += 31 * 86_400_000L;
+        var (old, _) = await rig.AskAsync(token, "GET", Api + "/sync/wishes", "since=" + early);
+        Assert.Equal(410, old.Status);
+        var (whole, _) = await rig.AskAsync(token, "GET", Api + "/sync/wishes");
+        Assert.Equal(200, whole.Status);
+    }
+
     [Fact]
     public async Task ASyncIsKeptPerAccount()
     {

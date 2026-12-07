@@ -28,7 +28,7 @@ public sealed partial class LanternServer
 
     private static readonly Regex WaitForm = WaitPattern();
 
-    [GeneratedRegex(@"^\d{1,9}\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[0-9]{1,9}\z", RegexOptions.CultureInvariant)]
     private static partial Regex WaitPattern();
 
     private int JournalPosition() => _library.Journal?.Position ?? 0;

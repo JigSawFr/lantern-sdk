@@ -69,6 +69,7 @@ public static class StaticLayout
         ArgumentNullException.ThrowIfNull(path);
         if (path.Length == 0 || path[0] == '/' || path.Contains('\\', StringComparison.Ordinal)
             || path.Contains('?', StringComparison.Ordinal) || path.Contains('#', StringComparison.Ordinal)
+            || path.AsSpan().IndexOfAnyInRange('\0', '\u001f') >= 0 || path.Contains('\u007f', StringComparison.Ordinal)
             || path.EnumerateRunes().Count() > PathMax)
         {
             return false;

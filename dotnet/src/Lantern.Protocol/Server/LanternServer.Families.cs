@@ -28,7 +28,7 @@ public sealed partial class LanternServer
     [GeneratedRegex(@"^\s*(?:(?:\[[^\]]{0,255}\]|\{[^}]{0,255}\}|[0-9A-Fa-f]{8}(?:\s+[0-9A-Fa-f]{8})*)\s*)?\z", RegexOptions.CultureInvariant)]
     private static partial Regex CheatLinePattern();
 
-    [GeneratedRegex(@"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?\z", RegexOptions.CultureInvariant)]
     private static partial Regex ReleasePattern();
 
     /// <summary>The scope a family is read or written with.</summary>
