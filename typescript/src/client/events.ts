@@ -42,6 +42,14 @@ function sleep(ms: number, abort: AbortSignal): Promise<void> {
   });
 }
 
+/** The bounds of the wait a server sets (`retry`, or a shutdown's): none would reconnect without a pause, a huge one would silence the stream for good. */
+export const MIN_RETRY = 1000;
+export const MAX_RETRY = 300_000;
+
+function boundRetry(ms: number): number {
+  return Number.isFinite(ms) ? Math.min(MAX_RETRY, Math.max(MIN_RETRY, ms)) : MIN_RETRY;
+}
+
 /** Whether an error ends the stream for a while only. */
 function transient(e: unknown): boolean {
   return e instanceof TransportError || e instanceof SlowDown || e instanceof ServerError;
@@ -109,14 +117,15 @@ export class EventStream implements AsyncIterable<ServerEvent> {
               refused = e;
             }
             for (const block of blocks) {
-              if (block.retry !== undefined) this.retry = block.retry;
+              if (block.retry !== undefined) this.retry = boundRetry(block.retry);
               const event = readEvent(block);
               if (parser.lastEventId) this.lastId = parser.lastEventId;
               if (event === undefined) continue;
               if (event.event === "shutdown") {
                 this.serverStopping = true;
                 const seconds = Number(event.data["retry"]);
-                if (Number.isFinite(seconds) && seconds > 0) this.retry = Math.max(this.retry, seconds * 1000);
+                if (Number.isFinite(seconds) && seconds > 0)
+                  this.retry = Math.max(this.retry, boundRetry(seconds * 1000));
               }
               yield event;
               if (this.closed) return;

@@ -316,9 +316,9 @@ public static class Pairings
             throw Bad("the poll address is not an address");
         }
 
-        if (code.Expires is < 1 or > 600 || code.Interval < 1)
+        if (code.Expires is < 1 or > 600 || code.Interval is < 1 or > 60)
         {
-            throw Bad("expires is 1 to 600 seconds, interval 1 or more");
+            throw Bad("expires is 1 to 600 seconds, interval 1 to 60");
         }
     }
 

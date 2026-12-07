@@ -274,7 +274,7 @@ public sealed class EventSubscription : IDisposable
         {
             if (_parser.Retry is { } ms)
             {
-                _retry = ms;
+                _retry = EventRules.BoundRetry(ms);
             }
 
             if (_parser.LastId is { } id)
@@ -295,7 +295,7 @@ public sealed class EventSubscription : IDisposable
             if (item.Event == "shutdown")
             {
                 var after = item.Data.TryGetProperty("retry", out var seconds) && seconds.ValueKind == JsonValueKind.Number
-                    && seconds.TryGetInt64(out var n) && n > 0 ? n : 0.0;
+                    && seconds.TryGetInt64(out var n) && n > 0 ? Math.Min(n, EventRules.MaxRetry / 1000.0) : 0.0;
                 _wait = Math.Max(_retry / 1000.0, after);
                 leave = true;
             }
@@ -305,7 +305,7 @@ public sealed class EventSubscription : IDisposable
 
         if (_parser.Retry is { } last)
         {
-            _retry = last;
+            _retry = EventRules.BoundRetry(last);
         }
 
         return (events, leave, _parser.Failed ? _parser.TakeError() : null);

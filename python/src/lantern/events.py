@@ -38,6 +38,15 @@ LINE_LIMIT = DATA_LIMIT + 64
 DEFAULT_RETRY = 5000
 #: The longest wait between two attempts to connect (Annex B.2).
 BACKOFF_LIMIT = 300.0
+#: The bounds of the wait a server sets with `retry` (or a shutdown's), in milliseconds: none would reconnect
+#: without a pause, and a huge one would silence the stream for good.
+MIN_RETRY = 1000
+MAX_RETRY = 300_000
+
+
+def bound_retry(ms: int) -> int:
+    """`ms` (a server's word) within MIN_RETRY and MAX_RETRY."""
+    return min(MAX_RETRY, max(MIN_RETRY, ms))
 
 
 @dataclass(frozen=True)
@@ -205,10 +214,13 @@ __all__ = [
     "DEFAULT_RETRY",
     "KNOWN_EVENTS",
     "LINE_LIMIT",
+    "MAX_RETRY",
+    "MIN_RETRY",
     "Backoff",
     "RawEvent",
     "SSEParser",
     "ServerEvent",
+    "bound_retry",
     "event_of",
     "read_event",
     "read_timeout",

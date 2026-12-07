@@ -106,8 +106,8 @@ export function checkPairingCode(doc: PairingCode, root: string): void {
       throw new DocumentError("the poll address is not on the server's origin", where);
     }
   }
-  if (!(doc.expires >= 1 && doc.expires <= 600) || doc.interval < 1) {
-    throw new DocumentError("expires is 1 to 600 seconds, interval 1 or more", where);
+  if (!(doc.expires >= 1 && doc.expires <= 600) || !(doc.interval >= 1 && doc.interval <= 60)) {
+    throw new DocumentError("expires is 1 to 600 seconds, interval 1 to 60", where);
   }
 }
 

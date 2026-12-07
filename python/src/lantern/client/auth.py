@@ -122,8 +122,8 @@ def check_pairing_code(doc: PairingCode, root: str) -> None:
             on_origin = False
         if not on_origin:
             raise DocumentError("the poll address is not on the server's origin", where)
-    if not 1 <= doc.expires <= 600 or doc.interval < 1:
-        raise DocumentError("expires is 1 to 600 seconds, interval 1 or more", where)
+    if not 1 <= doc.expires <= 600 or not 1 <= doc.interval <= 60:
+        raise DocumentError("expires is 1 to 600 seconds, interval 1 to 60", where)
 
 
 @dataclass(frozen=True)
