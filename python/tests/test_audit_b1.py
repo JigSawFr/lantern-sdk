@@ -62,9 +62,9 @@ def _draw(path: str, queue: multiprocessing.Queue) -> None:  # type: ignore[type
     queue.put(SecretsFile(path).get("cursor").hex())
 
 
-@pytest.mark.skipif(os.name == "nt", reason="fork-based")
+@pytest.mark.skipif(os.name == "nt", reason="posix locks")
 def test_two_workers_draw_one_secret(tmp_path: Path) -> None:
-    ctx = multiprocessing.get_context("fork")
+    ctx = multiprocessing.get_context("spawn")
     for round_ in range(5):
         path = str(tmp_path / f"secrets{round_}.json")
         queue = ctx.Queue()
