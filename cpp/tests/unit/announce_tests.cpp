@@ -996,3 +996,24 @@ TEST_CASE("dnssd browse: two sockets, one for each family")
     }
     CHECK_FALSE(std::get<0>(run(DnssdIpVersion::v6, false)));
 }
+
+TEST_CASE("dnssd responder: serve_once answers a bounded number of questions a second")
+{
+    auto made = DnssdResponder::for_server(shelf(), addresses, "shelf");
+    REQUIRE(made);
+    DnssdResponder& responder = *made;
+    Wire wire;
+    const Raw ask = question("_lantern._tcp.local", 12);
+    for (int i = 0; i < 1000; ++i)
+        wire.inbox.emplace_back(ask, 5353);
+    std::size_t answered = 0;
+    for (int i = 0; i < 1000; ++i)
+    {
+        const auto served = responder.serve_once(wire, std::chrono::milliseconds(1));
+        REQUIRE(served);
+        if (*served)
+            ++answered;
+    }
+    CHECK(answered >= 1);
+    CHECK(answered <= 100);
+}

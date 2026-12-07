@@ -512,11 +512,13 @@ public sealed record AcceptSignature(IReadOnlyList<string> Components, string? K
 /// <summary>
 /// The nonces a server took, per key, kept for twice the skew (SPEC.md § 5.4): a request is taken once, within its
 /// window, whatever the network replays. Bounded: the expired go first, and past the limit of live ones a new nonce is
-/// refused (<see cref="NonceCacheFullException"/>), never one evicted before its time.
+/// refused (<see cref="NonceCacheFullException"/>), never one evicted before its time. One key holds three quarters of
+/// the limit at most, so that a device that signs without end cannot leave the others a 429.
 /// </summary>
 public sealed class NonceCache
 {
     private readonly Dictionary<string, double> _seen = [];
+    private readonly Dictionary<string, int> _held = [];
 
     // Oldest first: every nonce is kept as long as another, so the order of insertion is the order of expiry
     // and the expired are at the front.
@@ -524,12 +526,14 @@ public sealed class NonceCache
     private readonly Lock _lock = new();
     private readonly double _keep;
     private readonly int _limit;
+    private readonly int _perKey;
 
     /// <summary>A cache keeping nonces for <paramref name="keep"/> seconds, at most <paramref name="limit"/> of them.</summary>
     public NonceCache(double keep = 2.0 * Signatures.DefaultSkew, int limit = 200000)
     {
         _keep = keep;
         _limit = Math.Max(limit, 1);
+        _perKey = (int)(((long)_limit * 3 + 3) / 4);
     }
 
     /// <summary>
@@ -544,6 +548,15 @@ public sealed class NonceCache
             {
                 _order.Dequeue();
                 _seen.Remove(oldest.Entry);
+                var owner = oldest.Entry[..oldest.Entry.IndexOf(' ', StringComparison.Ordinal)];
+                if (_held[owner] <= 1)
+                {
+                    _held.Remove(owner);
+                }
+                else
+                {
+                    _held[owner]--;
+                }
             }
 
             var entry = keyId + " " + nonce;
@@ -552,11 +565,12 @@ public sealed class NonceCache
                 return false;
             }
 
-            if (_seen.Count >= _limit)
+            if (_seen.Count >= _limit || (_held.TryGetValue(keyId, out var mine) && mine >= _perKey))
             {
                 throw new NonceCacheFullException();
             }
 
+            _held[keyId] = _held.GetValueOrDefault(keyId) + 1;
             var until = now + _keep;
             _seen[entry] = until;
             _order.Enqueue((until, entry));

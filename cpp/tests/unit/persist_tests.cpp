@@ -1031,3 +1031,107 @@ TEST_CASE("settle: by itself after a change the library tells of, or by hand whe
     REQUIRE(settled);
     CHECK(*settled == 1);
 }
+
+namespace
+{
+// Blobs that refuse every write once told to, as a full disk does
+class RefusingBlobs final : public BlobStore
+{
+  public:
+    MemoryBlobStore inner;
+    bool refuse = false;
+
+    Result<std::optional<String>> read(
+        std::string_view name, std::size_t max_bytes, const Allocator& allocator) override
+    {
+        return inner.read(name, max_bytes, allocator);
+    }
+    Result<void> write(std::string_view name, std::string_view bytes) override
+    {
+        if (refuse)
+            return fail(Category::storage, "disk full");
+        return inner.write(name, bytes);
+    }
+    Result<void> append(std::string_view name, std::string_view bytes) override
+    {
+        if (refuse)
+            return fail(Category::storage, "disk full");
+        return inner.append(name, bytes);
+    }
+    Result<void> remove(std::string_view name) override { return inner.remove(name); }
+};
+} // namespace
+
+TEST_CASE("requests: a change that could not be saved is not kept in memory either")
+{
+    RefusingBlobs blobs;
+    auto opened = DurableRequestStore::open(blobs);
+    REQUIRE(opened);
+    DurableRequestStore& store = **opened;
+    const auto request_of      = [](std::string_view id, std::string_view user)
+    {
+        StoredRequest request;
+        request.id       = id;
+        request.user     = user;
+        request.platform = "switch";
+        request.title_id = "0100000000010000";
+        request.name     = "A game";
+        request.status   = "open";
+        return request;
+    };
+    const auto count = [&] { return store.requests({}, Allocator {})->size(); };
+    REQUIRE(store.add(request_of("r_1", "lea")));
+    REQUIRE(store.add(request_of("r_2", "kim")));
+
+    blobs.refuse = true;
+    CHECK_FALSE(store.add(request_of("r_3", "lea")));
+    CHECK(count() == 2);
+    CHECK_FALSE(store.set_status("r_1", "declined", "No", 5));
+    CHECK((*store.request("r_1", Allocator {}))->status == "open");
+    CHECK((*store.request("r_1", Allocator {}))->reason.empty());
+    CHECK_FALSE(store.remove("lea", "r_1", Allocator {}));
+    CHECK(count() == 2);
+    CHECK_FALSE(store.forget("kim"));
+    CHECK(count() == 2);
+    CHECK(store.remove("lea", "nobody", Allocator {})->has_value() == false);
+
+    // What was kept on the disk is what comes back, and the changes made again are saved
+    blobs.refuse = false;
+    REQUIRE(store.add(request_of("r_3", "lea")));
+    CHECK(count() == 3);
+    auto reopened = DurableRequestStore::open(blobs.inner);
+    REQUIRE(reopened);
+    CHECK((*reopened)->requests({}, Allocator {})->size() == 3);
+}
+
+TEST_CASE("sync: an account that would not be read back is not written")
+{
+    MemoryBlobStore blobs;
+    SeededRandom random("big");
+    auto opened = DurableSyncStore::open(blobs, random);
+    REQUIRE(opened);
+    DurableSyncStore& store = **opened;
+    const std::string big(std::size_t { 1 } << 20, 'x');
+    SyncItem item;
+    item.value          = big;
+    item.updated        = "2026-12-04T10:00:00Z";
+    std::size_t refused = 0;
+    std::uint64_t rev   = 0;
+    for (int i = 0; i < 70 && refused == 0; ++i)
+    {
+        item.key = "k" + std::to_string(i);
+        item.rev = ++rev;
+        const std::array<SyncItem, 1> items { item };
+        const auto saved = store.write("lea", "wishes", items, rev, 1000);
+        if (!saved)
+        {
+            ++refused;
+            CHECK(saved.error().category() == Category::limit);
+        }
+    }
+    CHECK(refused == 1);
+    // What is on the disk is read again
+    auto reopened = DurableSyncStore::open(blobs, random);
+    REQUIRE(reopened);
+    CHECK((*reopened)->overview("lea", 1000, Allocator {}).has_value());
+}

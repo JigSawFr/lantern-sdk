@@ -137,7 +137,7 @@ class MemoryRequestStore : public RequestStore
     friend class DurableRequestStore;
 
     // Called with the lock held after a change: a durable store saves the requests here; a failure fails
-    // the call whose change it was, which stays made in memory.
+    // the call whose change it was, and the change is undone in memory.
     [[nodiscard]] virtual Result<void> changed() { return {}; }
 
     Allocator allocator_;

@@ -45,6 +45,30 @@ public sealed partial class LanternClient
     // not the same to the second.
     private const int GrantSlack = 60;
 
+    // The most peers asked of one file (L-19.5-2).
+    private const int MaxPeers = 2;
+
+    // The peers that take this server's grants and are on the LAN (§ 19.5): the grant goes to no public address an
+    // advertisement names. At most MaxPeers, in order.
+    private static List<Peer> PeersToAsk(string? uid, IReadOnlyList<Peer> peers)
+    {
+        var chosen = new List<Peer>();
+        foreach (var peer in peers)
+        {
+            if (chosen.Count >= MaxPeers)
+            {
+                break;
+            }
+
+            if (uid is not null && peer.Servers.Contains(uid) && PeerRules.PlainHttpToPeer(peer.Address))
+            {
+                chosen.Add(peer);
+            }
+        }
+
+        return chosen;
+    }
+
     private static UnexpectedResponseException SourceFailure(string what, int status, Headers headers, byte[] body) =>
         new(
             status is >= 300 and < 400
@@ -151,9 +175,20 @@ public sealed partial class LanternClient
         if (sources.PeerTransport is { } peerTransport && sources.Peers.Count > 0)
         {
             Grant? grant = null;
+            List<Peer> chosen = [];
             try
             {
-                grant = await GrantAsync(expected.Sha256, cancellationToken).ConfigureAwait(false);
+                if (Hello is null)
+                {
+                    await HandshakeAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                // A grant is asked only when a peer takes this server's grants (§ 19.5): none goes to the others.
+                chosen = PeersToAsk(Hello?.Uid, sources.Peers);
+                if (chosen.Count > 0)
+                {
+                    grant = await GrantAsync(expected.Sha256, cancellationToken).ConfigureAwait(false);
+                }
             }
             catch (Exception error) when (error is not (PinMismatchException or OperationCanceledException))
 #pragma warning disable CA1031 // no grant: the peers are passed by
@@ -163,7 +198,7 @@ public sealed partial class LanternClient
 
             if (grant is not null && grant.Size == expected.Size)
             {
-                foreach (var peer in sources.Peers)
+                foreach (var peer in chosen)
                 {
                     string target;
                     try

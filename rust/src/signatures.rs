@@ -17,7 +17,7 @@
 //! The library draws no random bytes and reads no clock: the caller gives the
 //! seed, the nonce's bytes, the time.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -408,15 +408,20 @@ pub enum Take {
 /// The nonces taken, per key, kept `keep` seconds (twice `auth.skew` at
 /// least, SPEC.md § 5.4): a nonce is never taken twice within them. Bounded:
 /// the expired go first, and past `limit` live ones a new nonce is refused
-/// ([`Take::Full`]), never one evicted before its time.
+/// ([`Take::Full`]), never one evicted before its time. One key holds three
+/// quarters of `limit` at most.
 #[derive(Debug)]
 pub struct NonceCache {
     keep: f64,
     limit: usize,
+    /// Live nonces one key may hold: three quarters of `limit`, so that a
+    /// device that signs without end cannot leave the others a 429.
+    per_key: usize,
+    held: HashMap<String, usize>,
     seen: HashSet<String>,
     /// Oldest first: every nonce is kept as long as another, so the order of
     /// insertion is the order of expiry and the expired are at the front.
-    order: VecDeque<(f64, String)>,
+    order: VecDeque<(f64, String, String)>,
 }
 
 impl Default for NonceCache {
@@ -433,6 +438,8 @@ impl NonceCache {
         Self {
             keep,
             limit: limit.max(1),
+            per_key: (limit.max(1) * 3).div_ceil(4),
+            held: HashMap::new(),
             seen: HashSet::new(),
             order: VecDeque::new(),
         }
@@ -440,23 +447,33 @@ impl NonceCache {
 
     /// Takes a nonce. `now` is the server's clock, in seconds.
     pub fn take(&mut self, key_id: &str, nonce: &str, now: f64) -> Take {
-        while let Some((until, _)) = self.order.front() {
+        while let Some((until, _, _)) = self.order.front() {
             if *until > now {
                 break;
             }
-            if let Some((_, entry)) = self.order.pop_front() {
+            if let Some((_, owner, entry)) = self.order.pop_front() {
                 self.seen.remove(&entry);
+                if let Some(count) = self.held.get_mut(&owner) {
+                    *count -= 1;
+                    if *count == 0 {
+                        self.held.remove(&owner);
+                    }
+                }
             }
         }
         let entry = format!("{key_id} {nonce}");
         if self.seen.contains(&entry) {
             return Take::Replayed;
         }
-        if self.seen.len() >= self.limit {
+        if self.seen.len() >= self.limit
+            || self.held.get(key_id).copied().unwrap_or(0) >= self.per_key
+        {
             return Take::Full;
         }
+        *self.held.entry(key_id.to_owned()).or_insert(0) += 1;
         self.seen.insert(entry.clone());
-        self.order.push_back((now + self.keep, entry));
+        self.order
+            .push_back((now + self.keep, key_id.to_owned(), entry));
         Take::Taken
     }
 

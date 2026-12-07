@@ -22,6 +22,8 @@ use common::demo;
 use lantern_protocol::client::{AppsOptions, Client, ClientOptions, Entropy};
 use lantern_protocol::error::Result;
 use lantern_protocol::generated::models::{Handshake, PairingCode, PairingToken};
+#[cfg(target_os = "linux")]
+use lantern_protocol::server::Discovery;
 use lantern_protocol::server::mdns::{Destination, Responder};
 use lantern_protocol::server::{
     AccountInfo, Auth, MemoryAccounts, MemoryTokens, Options, Reply, Request, Server, Tokens,
@@ -1320,6 +1322,134 @@ fn dns_sd_serves_a_socket_over_ipv6_loopback() {
             .iter()
             .any(|r| r.kind == 28 && r.address == Some(loopback))
     );
+}
+
+// A connected socket is how a failed read is provoked; it is Linux that answers `send_to` on one
+// (macOS refuses it, Windows reports the reset differently).
+/// Runs `serve` on a socket connected to a client that then goes away, so its next read fails
+/// (a refused connection), and checks that a fresh query is still answered afterwards (B17).
+#[cfg(target_os = "linux")]
+fn serves_through_a_failed_read(
+    serve: impl FnOnce(std::net::UdpSocket) + Send + 'static,
+    query: &[u8],
+) -> bool {
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let target = socket.local_addr().unwrap();
+    let gone = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let client_at = gone.local_addr().unwrap();
+    socket.connect(client_at).unwrap();
+    let poke = socket.try_clone().unwrap();
+    std::thread::spawn(move || serve(socket));
+    std::thread::sleep(Duration::from_millis(300)); // it is blocked in its read
+    drop(gone);
+    poke.send(b"x").unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let Ok(client) = std::net::UdpSocket::bind(client_at) else {
+        return true; // the port was taken meanwhile: nothing to check
+    };
+    client
+        .set_read_timeout(Some(Duration::from_millis(1500)))
+        .unwrap();
+    client.send_to(query, target).unwrap();
+    let mut buffer = [0u8; 9000];
+    client.recv_from(&mut buffer).is_ok()
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn dns_sd_keeps_answering_after_a_failed_read() {
+    let r = rig();
+    let responder = Responder::for_server(&r.server, 443);
+    let loopback: IpAddr = "127.0.0.1".parse().unwrap();
+    assert!(serves_through_a_failed_read(
+        move |socket| {
+            let _ = responder.serve(&socket, Some(&[loopback]));
+        },
+        &dns_query(9, "_lantern._tcp.local", 12, false),
+    ));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn discovery_keeps_answering_after_a_failed_read() {
+    let r = rig();
+    let discovery = Discovery::new(Arc::new(r.server), 443);
+    assert!(serves_through_a_failed_read(
+        move |socket| {
+            let _ = discovery.serve(&socket);
+        },
+        br#"{"schema":1,"lantern":"discover"}"#,
+    ));
+}
+
+#[test]
+fn dns_sd_limits_the_answers_to_one_address() {
+    let r = rig();
+    let responder = Responder::for_server(&r.server, 443);
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let target = socket.local_addr().unwrap();
+    let loopback: IpAddr = "127.0.0.1".parse().unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    std::thread::spawn(move || {
+        let _ = responder.serve(&socket, Some(&[loopback]));
+    });
+    let client = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_millis(600)))
+        .unwrap();
+    for id in 0..60 {
+        client
+            .send_to(&dns_query(id, "_lantern._tcp.local", 12, false), target)
+            .unwrap();
+    }
+    let mut buffer = [0u8; 9000];
+    let mut answered = 0;
+    while client.recv_from(&mut buffer).is_ok() {
+        answered += 1;
+    }
+    assert!(answered >= 1, "the first questions are answered");
+    assert!(
+        answered <= 20,
+        "{answered} answers to 60 questions in a burst"
+    );
+}
+
+#[test]
+fn dns_sd_names_the_instance_within_the_limit_of_a_label() {
+    let r = rig();
+    // 40 two-byte letters: 80 bytes, past the 63 a label holds.
+    let name = "é".repeat(40);
+    let responder = Responder::new("_lantern._tcp", &name, 443, &[], "lantern-1");
+    let from = SocketAddr::from((Ipv4Addr::new(192, 168, 1, 7), 40_000));
+    let me = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
+    let listed = responder
+        .reply(
+            &dns_query(1, "_lantern._tcp.local", 12, false),
+            from,
+            &[me],
+            true,
+        )
+        .unwrap();
+    let ptr = dns_records(&listed.message)
+        .into_iter()
+        .find(|r| r.kind == 12)
+        .unwrap();
+    let target = ptr.target.unwrap();
+    let label = target.split("._lantern").next().unwrap();
+    assert!(label.len() <= 63, "{} bytes", label.len());
+    assert!(
+        !label.contains('\u{fffd}'),
+        "a letter cut in two: {label:?}"
+    );
+    // The name it lists is the name it answers to.
+    let asked = format!("{label}._lantern._tcp.local");
+    let srv = responder
+        .reply(&dns_query(2, &asked, 33, false), from, &[me], true)
+        .expect("the listed instance is answered");
+    assert!(dns_records(&srv.message).iter().any(|r| r.kind == 33));
+    drop(r);
 }
 
 fn dns_query(id: u16, name: &str, kind: u16, unicast: bool) -> Vec<u8> {
