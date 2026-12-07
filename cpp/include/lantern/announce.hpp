@@ -210,7 +210,7 @@ class DnssdResponder
     String group6_;
     std::uint16_t mdns_port_ = 5353;
     // The answers sent in the current second, for the bound of serve_once
-    std::chrono::steady_clock::time_point window_start_ {};
+    std::chrono::steady_clock::time_point window_start_;
     std::uint32_t window_answers_ = 0;
 };
 
