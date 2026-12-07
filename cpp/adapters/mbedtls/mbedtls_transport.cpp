@@ -83,21 +83,18 @@ struct Bio
     http1::TcpSocket* socket = nullptr;
 };
 
-bool would_block(int error) noexcept
-{
-#if EAGAIN == EWOULDBLOCK
-    return error == EAGAIN;
-#else
-    return error == EAGAIN || error == EWOULDBLOCK;
-#endif
-}
-
 int bio_send(void* context, const unsigned char* data, std::size_t size)
 {
     auto& bio       = *static_cast<Bio*>(context);
     const auto sent = ::send(bio.socket->fd(), data, size, MSG_NOSIGNAL);
     if (sent < 0)
-        return would_block(errno) ? MBEDTLS_ERR_SSL_WANT_WRITE : -1;
+    {
+        // SO_SNDTIMEO ends a send with EAGAIN: that is the timeout, not "try again" (waiting on it
+        // would never end against a peer that stopped reading); only a signal is retried
+        if (errno == EINTR)
+            return MBEDTLS_ERR_SSL_WANT_WRITE;
+        return -1;
+    }
     return static_cast<int>(sent);
 }
 
@@ -112,10 +109,10 @@ int bio_receive(void* context, unsigned char* data, std::size_t size, std::uint3
     if (ready == 0)
         return MBEDTLS_ERR_SSL_TIMEOUT;
     if (ready < 0)
-        return -1;
+        return errno == EINTR ? MBEDTLS_ERR_SSL_WANT_READ : -1;
     const auto got = ::recv(bio.socket->fd(), data, size, 0);
     if (got < 0)
-        return -1;
+        return errno == EINTR ? MBEDTLS_ERR_SSL_WANT_READ : -1;
     return static_cast<int>(got);
 }
 

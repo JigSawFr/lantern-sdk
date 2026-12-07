@@ -135,7 +135,7 @@ lantern::Result<void> lantern_credential_store::store(
     }
     const lantern_status status = callbacks().store(callbacks().user, str(key), &out);
     // The seed was copied here: wipe it
-    std::memset(out.key_seed, 0, sizeof(out.key_seed));
+    lantern::secure_wipe(std::span<std::uint8_t>(out.key_seed, sizeof out.key_seed));
     if (status != LANTERN_OK)
         return std::unexpected(from_callback(
             status, nullptr, lantern::Category::storage, "the app's credential store failed to store"));

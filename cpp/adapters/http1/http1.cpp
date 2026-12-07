@@ -137,6 +137,7 @@ Result<void> exchange(Stream& stream, const UrlParts& url, const Request& reques
         return {};
 
     bool chunked = false;
+    std::string codings;
     std::optional<std::uint64_t> content_length;
     std::size_t at = line_end == std::string_view::npos ? head_text.size() : line_end + 2;
     while (at < head_text.size())
@@ -149,8 +150,14 @@ Result<void> exchange(Stream& stream, const UrlParts& url, const Request& reques
             return transport_error("a malformed header line");
         const std::string_view name  = line.substr(0, colon);
         const std::string_view value = trim(line.substr(colon + 1));
-        if (equal_ignoring_case(name, "Transfer-Encoding") && equal_ignoring_case(value, "chunked"))
-            chunked = true;
+        if (equal_ignoring_case(name, "Transfer-Encoding"))
+        {
+            // RFC 9112 6.1: the codings are listed in the order applied, so the last must be
+            // `chunked`; any other coding is one this reader cannot undo
+            if (!codings.empty())
+                codings += ',';
+            codings.append(value);
+        }
         if (equal_ignoring_case(name, "Content-Length"))
         {
             std::uint64_t length = 0;
@@ -161,6 +168,15 @@ Result<void> exchange(Stream& stream, const UrlParts& url, const Request& reques
         }
         if (!handler.on_header(name, value))
             return {};
+    }
+    if (!codings.empty())
+    {
+        const std::size_t comma = codings.rfind(',');
+        const std::string_view last
+            = trim(std::string_view(codings).substr(comma == std::string::npos ? 0 : comma + 1));
+        if (!equal_ignoring_case(last, "chunked"))
+            return transport_error("a transfer coding other than chunked");
+        chunked = true;
     }
     buffer.erase(0, end_of_head + 4);
 
