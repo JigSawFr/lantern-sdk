@@ -161,6 +161,7 @@ jobs:
       - name: Tests
         run: cargo +"$MSRV" test --locked --all-features
         env:
+          LANTERN_PYTHON_OPTIONAL: "1"
           # A newer compiler's lints are not the older one's business
           RUSTFLAGS: ""
 
