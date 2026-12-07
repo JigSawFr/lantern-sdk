@@ -110,7 +110,10 @@ there.
   `saveUploadEncryptedResumable`, `saveDownloadEncrypted` (XChaCha20-Poly1305,
   nothing sent for a key that does not match), and for a large backup
   `saveUploadEncryptedResumableFrom` (the archive read by range, sealed one
-  chunk at a time) and `saveDownloadEncryptedTo` (a `FileSink` for the encrypted
+  chunk at a time; [read] is called more than once for a chunk, for the digest
+  and the sending, and must give the same bytes each time (L-9.4-10): a
+  `SealedSource` keeps each chunk's tag and throws a `RefusedBackupException` when
+  a chunk seals to another, L-9.4-11) and `saveDownloadEncryptedTo` (a `FileSink` for the encrypted
   bytes, the archive given to a callback a chunk at a time); `downloadWithSeeds`,
   `downloadAppWithSeeds` and `downloadPackageWithSeeds` read only the chunks
   a file lacks, by `Range`, and fall back to the whole file when the index or

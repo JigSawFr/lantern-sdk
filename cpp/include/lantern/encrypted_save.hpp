@@ -146,7 +146,10 @@ class SaveCipher
     SaveHeader header_ {};
 };
 
-// An archive's encrypted bytes, for an upload (Client::upload_resumable).
+// An archive's encrypted bytes, for an upload (Client::upload_resumable). The archive read through its
+// UploadSource must stay the same, byte for byte, from the first read (the digest's pass) to the end of the
+// upload (L-9.4-10): a snapshot, or a file nothing writes. The source keeps each chunk's tag from the first
+// pass and refuses a chunk that seals to another (L-9.4-11).
 class EncryptingSource final : public UploadSource
 {
   public:
@@ -181,6 +184,11 @@ class EncryptingSource final : public UploadSource
     Vector<std::byte> plain_;
     Vector<std::byte> sealed_;
     std::optional<std::uint64_t> loaded_;
+    // Each chunk's tag from the first time it was sealed (16 bytes a chunk): a chunk's nonce is its index
+    // alone, so the archive must not change between two passes (§ 9.4, L-9.4-10 and L-9.4-11). A chunk sealed
+    // again from other bytes fails with Category::integrity; stop the upload and start another backup.
+    Vector<std::byte> tags_;
+    Vector<std::uint8_t> tagged_;
 };
 
 // Opens a backup as its bytes come.

@@ -184,6 +184,8 @@ class AsyncLanternClient:
         #: What the last download_delta() did: a differential update, or why the whole file was read.
         self.last_delta: DeltaReport | None = None
         self.last_header: bytes | None = None
+        #: The tags of that upload's chunks, kept to refuse an archive that changes (L-9.4-10, L-9.4-11).
+        self.last_tags: dict[int, bytes] | None = None
         #: What the user agreed to sync with this server (SPEC.md § 20.1): no call of /v1/sync without it.
         self.sync_consent: syncing.SyncConsent | None = None
 
@@ -724,8 +726,9 @@ class AsyncLanternClient:
         elif header is None:
             raise ValueError("resuming an encrypted upload needs the header it began with (self.last_header)")
         size = e2e.encrypted_size((await asyncio.to_thread(source.stat)).st_size)
+        tags: dict[int, bytes] = {} if resume is None or self.last_tags is None else self.last_tags
         if resume is None:
-            digest = await asyncio.to_thread(_encrypted_digest, key, source, header)
+            digest = await asyncio.to_thread(_encrypted_digest, key, source, header, tags)
             request = upload_request(
                 size,
                 digest,
@@ -741,12 +744,12 @@ class AsyncLanternClient:
         else:
             address = resume
             offset, chunk_size = resumed_upload(await self._send(self.core.upload_state(resume)))
-        self.last_upload, self.last_header = address, header
+        self.last_upload, self.last_header, self.last_tags = address, header, tags
         while True:
-            chunk = await asyncio.to_thread(_encrypted_at, key, source, header, offset, chunk_size)
+            chunk = await asyncio.to_thread(_encrypted_at, key, source, header, offset, chunk_size, tags=tags)
             result = await self._send(self.core.upload_chunk(address, offset, chunk))
             if isinstance(result, Save):
-                self.last_upload = self.last_header = None
+                self.last_upload = self.last_header = self.last_tags = None
                 if progress is not None:
                     progress(size, size)
                 return result
@@ -1320,16 +1323,18 @@ async def _error_body(response: AsyncResponse) -> bytes:
         return b""
 
 
-def _encrypted_digest(key: e2e.SaveKey, source: Path, header: bytes) -> str:
+def _encrypted_digest(key: e2e.SaveKey, source: Path, header: bytes, tags: dict[int, bytes]) -> str:
     hasher = Sha256()
-    for piece in e2e.iter_encrypted(key, source, header):
+    for piece in e2e.iter_encrypted(key, source, header, tags=tags):
         hasher.update(piece)
     return hasher.hexdigest()
 
 
-def _encrypted_at(key: e2e.SaveKey, source: Path, header: bytes, offset: int, size: int) -> bytes:
+def _encrypted_at(
+    key: e2e.SaveKey, source: Path, header: bytes, offset: int, size: int, *, tags: dict[int, bytes]
+) -> bytes:
     chunk = bytearray()
-    for piece in e2e.iter_encrypted(key, source, header, offset):
+    for piece in e2e.iter_encrypted(key, source, header, offset, tags):
         chunk += piece
         if len(chunk) >= size:
             break

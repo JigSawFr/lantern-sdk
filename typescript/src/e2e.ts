@@ -275,6 +275,8 @@ export class EncryptedBackup {
   readonly size: number;
   readonly #fileKey: Uint8Array;
   readonly #archive: (offset: number, length: number) => Promise<Uint8Array>;
+  /** Each chunk's tag from the first time it was sealed: the archive must not change (L-9.4-10, L-9.4-11). */
+  readonly #tags = new Map<number, Uint8Array>();
   #wiped = false;
 
   private constructor(
@@ -315,7 +317,14 @@ export class EncryptedBackup {
     const plain = length > 0 ? await this.#archive(start, length) : new Uint8Array();
     if (plain.length !== length)
       throw new LanternError(`the archive gave ${plain.length} bytes at ${start}, not ${length}`);
-    return xchacha20poly1305Seal(this.#fileKey, chunkNonce(i, i === count - 1), plain, this.header);
+    const sealed = xchacha20poly1305Seal(this.#fileKey, chunkNonce(i, i === count - 1), plain, this.header);
+    // The nonce is the index alone: a chunk sealed again from other bytes would give two plaintexts under one key
+    // and one nonce. The tag, 16 bytes a chunk, tells it (L-9.4-10, L-9.4-11).
+    const tag = sealed.subarray(sealed.length - TAG);
+    const seen = this.#tags.get(i);
+    if (seen === undefined) this.#tags.set(i, tag.slice());
+    else if (!equalBytes(seen, tag)) throw new LanternError(`the archive changed since chunk ${i} was first sealed`);
+    return sealed;
   }
 
   /** `length` bytes of the encrypted backup from `offset`: an UploadSource's read(). */

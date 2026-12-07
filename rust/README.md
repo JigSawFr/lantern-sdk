@@ -77,7 +77,11 @@ README says what is there.
   (a seekable source, sealed one chunk at a time) and `save_download_encrypted_to`
   (a `FileSink` for the encrypted bytes, the archive written to a `Write` a chunk
   at a time) hold neither the archive nor the backup whole; the one-request
-  upload keeps its body in memory. Checked byte for byte against
+  upload keeps its body in memory. The seekable source is read for the digest, then
+  to send: its content must stay the same, byte for byte (L-9.4-10), as a chunk's
+  nonce is its index alone; `SealedSource` keeps each chunk's tag from its first
+  sealing and `read_at` fails with `Error::Integrity` when a chunk seals to another
+  (L-9.4-11). Checked byte for byte against
   `vectors/encrypted-saves.json`.
 
 - **Administration** (SPEC.md § 5.7, scope `admin`): accounts (list, make,

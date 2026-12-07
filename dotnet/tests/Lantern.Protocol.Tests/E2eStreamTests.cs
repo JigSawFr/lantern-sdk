@@ -80,6 +80,21 @@ public sealed class E2eStreamTests
     }
 
     [Fact]
+    public void AnArchiveThatChangesBetweenTwoPassesIsRefused()
+    {
+        var archive = Archive(E2e.ChunkSize + 600);
+        var header = E2e.NewHeader(Key, b => b.Fill(5));
+        var source = new E2e.SealedSource(Key, header, new MemoryStream(archive));
+        var digest = source.Sha256Hex(); // the digest's pass
+        Assert.Equal(source.Size, source.ReadAt(0, (int)source.Size).Length); // the sending's pass, the same bytes
+        Assert.Equal(digest, Digests.Sha256Hex(source.ReadAt(0, (int)source.Size)));
+        archive[E2e.ChunkSize + 5] ^= 0xFF; // the last chunk changes
+        Assert.Equal(E2e.HeaderSize + E2e.ChunkSize + 16, source.ReadAt(0, E2e.HeaderSize + E2e.ChunkSize + 16).Length);
+        var refused = Assert.Throws<RefusedBackupException>(() => source.ReadAt(0, (int)source.Size));
+        Assert.Contains("chunk 1", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ABigEncryptedBackupGoesUpAChunkAtATime()
     {
         var held = new List<byte>();

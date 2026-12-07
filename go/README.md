@@ -73,6 +73,8 @@ src, _ := static.FromServer(ctx, library) // a server.Library; or static.Source{
 _, err = static.Export("out/", src, static.ExportOptions{UID: uid, Name: "Living room shelf"})
 ```
 
+An encrypted backup sent in resumable chunks (`UploadEncryptedSaveResumable`) reads its archive (an `io.ReaderAt`) more than once, for the digest, the sending and each resumption, and the archive must stay the same, byte for byte (SPEC.md § 9.4, L-9.4-10: a snapshot, or a file nothing writes), as a chunk's nonce is its index alone. A `SaveBackup` keeps each chunk's 16-byte tag from its first sealing, and `EncryptedReaderAt` fails with `lantern.ErrArchiveChanged` when a chunk seals to another (L-9.4-11): stop the upload and start another backup, with a new file key.
+
 The token and the key are secrets: `lantern.FileServerStore` keeps them in a file only its owner reads; an application with a keychain implements `lantern.ServerStore` on it. Plain HTTP is spoken to a loopback address only, and the client never follows a redirect.
 
 ```go

@@ -385,7 +385,9 @@ public static class E2e
     /// <summary>
     /// A backup sealed on demand from a seekable archive: its size, its SHA-256 and any range of its bytes, one chunk
     /// sealed at a time. The same header always gives the same bytes (the nonces come from the chunk index), so a
-    /// resumed upload sends what the first try would have.
+    /// resumed upload sends what the first try would have. The archive must stay the same, byte for byte, from the
+    /// first read (the digest's pass) to the end of the upload (L-9.4-10): the source keeps each chunk's tag the first
+    /// time it seals it and refuses one that seals to another (L-9.4-11).
     /// </summary>
     public sealed class SealedSource
     {
@@ -394,6 +396,7 @@ public static class E2e
         private readonly Stream _archive;
         private readonly long _plain;
         private readonly long _start;
+        private readonly Dictionary<long, byte[]> _tags = [];
 
         /// <summary>The source of <paramref name="archive"/> sealed under <paramref name="header"/>.</summary>
         /// <exception cref="RefusedBackupException">The header is not <paramref name="key"/>'s.</exception>
@@ -440,6 +443,8 @@ public static class E2e
         }
 
         /// <summary>Up to <paramref name="max"/> bytes of the backup from <paramref name="offset"/>; empty at its end.</summary>
+        /// <exception cref="RefusedBackupException">The archive changed since a chunk was first sealed: stop the upload and
+        /// start another backup, with a new file key.</exception>
         public byte[] ReadAt(long offset, int max)
         {
             var total = Size;
@@ -462,12 +467,24 @@ public static class E2e
                 var piece = new byte[ChunkSize];
                 var have = Fill(_archive, piece);
                 var sealedChunk = Seal(_fileKey, ChunkNonce(index, index + 1 == chunks), piece[..have], _head);
+                CheckTag(index, sealedChunk);
                 var take = (int)Math.Min(sealedChunk.Length - skip, max - output.Length);
                 output.Write(sealedChunk, skip, take);
                 at += take;
             }
 
             return output.ToArray();
+        }
+
+        // A chunk's nonce is its index alone: a chunk sealed again from other bytes would put two plaintexts under
+        // one key and one nonce. Its tag, 16 bytes a chunk, tells it.
+        private void CheckTag(long index, byte[] sealedChunk)
+        {
+            var tag = sealedChunk[^TagSize..];
+            if (!_tags.TryAdd(index, tag) && !tag.AsSpan().SequenceEqual(_tags[index]))
+            {
+                throw new RefusedBackupException($"the archive changed since chunk {index} was first sealed");
+            }
         }
     }
 

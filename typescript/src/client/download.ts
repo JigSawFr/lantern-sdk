@@ -140,7 +140,11 @@ export class MemorySink implements DownloadSink {
   }
 }
 
-/** What an upload reads its save from: its size, and its bytes by range. */
+/**
+ * What an upload reads its save from: its size, and its bytes by range. It is read more than once (the digest, the
+ * sending, each resumption), and an encrypted backup needs the same bytes each time (L-9.4-10): a snapshot, or a file
+ * nothing writes. `EncryptedBackup` refuses a chunk that changed.
+ */
 export interface UploadSource {
   readonly size: number;
   read(offset: number, length: number): Promise<Uint8Array>;
