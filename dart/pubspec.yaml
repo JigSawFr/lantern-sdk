@@ -18,8 +18,6 @@ dependencies:
   cryptography: ^2.9.0
   # Brotli and Zstandard encoders, for the server's compressed answers
   libcompress: ^2.4.0
-  # Zstandard decoding, in pure Dart
-  pure_zstd: ^1.1.0
   # `package:lantern_protocol/shelf.dart`, the server as a shelf handler
   shelf: ^1.4.2
   # Unicode normalization, for the folding of search text

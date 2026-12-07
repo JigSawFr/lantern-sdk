@@ -220,6 +220,26 @@ public sealed class SignatureTests
     }
 
     [Fact]
+    public void OneKeyCannotFillTheNonceCacheForTheOthers()
+    {
+        var cache = new NonceCache(keep: 10, limit: 8); // a key holds 6 at most
+        for (var i = 0; i < 6; i++)
+        {
+            Assert.True(cache.Take("noisy", "n" + i, 0));
+        }
+
+        Assert.Throws<NonceCacheFullException>(() => cache.Take("noisy", "n6", 0));
+
+        // The others still get in, and the noisy one's own are still replays
+        Assert.True(cache.Take("quiet", "n6", 0));
+        Assert.False(cache.Take("noisy", "n0", 1));
+
+        // Its share is given back with the window
+        Assert.True(cache.Take("noisy", "n7", 11));
+        Assert.Equal(1, cache.Count);
+    }
+
+    [Fact]
     public void TheHeadersOfARequestAreCapped()
     {
         var key = SigningKey.FromSeed(Enumerable.Repeat((byte)1, 32).ToArray());
