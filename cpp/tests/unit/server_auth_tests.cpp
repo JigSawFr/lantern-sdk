@@ -675,7 +675,7 @@ TEST_CASE("signatures: one device cannot fill the nonce memory for the others")
     f.options.nonce_limit = 8;
     f.remake();
     // A second bound device, of another key
-    const DeviceKey other                = key_of("a second device key");
+    const DeviceKey other                   = key_of("a second device key");
     constexpr std::string_view second_bound = "et_lea-second-0123456789abcdef0123456789abcdef";
     constexpr std::array<std::string_view, 2> lea { "library", "saves" };
     REQUIRE(f.store.add_token(second_bound, "lea", "Lea's tablet", lea, other.public_key(), start));
