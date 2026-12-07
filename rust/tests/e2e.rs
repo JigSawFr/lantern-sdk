@@ -728,3 +728,48 @@ fn a_big_encrypted_save_comes_down_a_chunk_at_a_time() {
     assert!(none.1.is_empty());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// An archive another hand can change while a source reads it.
+struct Shared(std::rc::Rc<std::cell::RefCell<Vec<u8>>>, u64);
+
+impl std::io::Read for Shared {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let data = self.0.borrow();
+        let from = usize::try_from(self.1).unwrap().min(data.len());
+        let n = buf.len().min(data.len() - from);
+        buf[..n].copy_from_slice(&data[from..from + n]);
+        self.1 += n as u64;
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for Shared {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        let len = self.0.borrow().len() as u64;
+        self.1 = match to {
+            std::io::SeekFrom::Start(n) => n,
+            std::io::SeekFrom::End(n) => len.saturating_add_signed(n),
+            std::io::SeekFrom::Current(n) => self.1.saturating_add_signed(n),
+        };
+        Ok(self.1)
+    }
+}
+
+#[test]
+fn a_sealed_source_refuses_an_archive_that_changed_between_passes() {
+    let key = SaveKey::from_bytes(&[3; 32]).unwrap();
+    let header = new_header(&key, &Fixed).unwrap();
+    let archive = std::rc::Rc::new(std::cell::RefCell::new(vec![7_u8; CHUNK + 600]));
+    let mut source =
+        lantern_protocol::e2e::SealedSource::new(&key, &header, Shared(archive.clone(), 0))
+            .unwrap();
+    let digest = source.sha256_hex().unwrap(); // the digest's pass
+    let size = usize::try_from(source.size()).unwrap();
+    let first = source.read_at(0, size).unwrap(); // the sending's pass, the same bytes
+    assert_eq!(sha256_hex(&first), digest);
+    archive.borrow_mut()[CHUNK + 5] = 8; // the last chunk changes
+    // The first chunk is as it was; the second is refused, not sealed again.
+    assert!(source.read_at(0, 100).is_ok());
+    let error = source.read_at(0, size).unwrap_err();
+    assert!(error.to_string().contains("archive changed"), "{error}");
+}

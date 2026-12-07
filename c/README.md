@@ -597,7 +597,9 @@ Each family maps onto the C++ client's, with the rules above:
   (`lantern_make_save_header()`, kept to resume), then
   `lantern_encrypting_source_create()` as the upload source of
   `lantern_client_upload_resumable()` (`_describe()` fills the request's
-  size, SHA-256 and `encryption`), and `lantern_decrypting_sink_create()` as
+  size, SHA-256 and `encryption`; the archive your read callback gives is read
+  more than once and must be the same, byte for byte, each time, L-9.4-10: a
+  chunk that seals to another tag fails with the category `integrity`, L-9.4-11), and `lantern_decrypting_sink_create()` as
   the download sink of `lantern_client_download_save()`: nothing is the
   archive until `lantern_decrypting_sink_finish()` succeeds.
 - **Static libraries (§ 21).** `lantern_static_library_open()` over

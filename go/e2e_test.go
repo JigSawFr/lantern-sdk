@@ -207,3 +207,35 @@ func TestEncryptedBackupsVectors(t *testing.T) {
 		}
 	}
 }
+
+// An archive that changes between two passes is refused, not sealed again under the same nonce
+// (L-9.4-10, L-9.4-11).
+func TestEncryptedBackupRefusesAChangedArchive(t *testing.T) {
+	key, _ := lantern.NewSaveKey(bytes.Repeat([]byte{9}, 32))
+	backup, err := lantern.NewSaveBackup(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backup.Wipe()
+	archive := bytes.Repeat([]byte{7}, 70000)
+	total := lantern.EncryptedSize(int64(len(archive)))
+	pass := func() ([]byte, error) {
+		return io.ReadAll(io.NewSectionReader(backup.EncryptedReaderAt(bytes.NewReader(archive), int64(len(archive))), 0, total))
+	}
+	first, err := pass() // the digest's pass
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := pass(); err != nil || !bytes.Equal(again, first) { // the sending's, or a resumption's
+		t.Fatalf("the same archive gave other bytes: %v", err)
+	}
+	archive[65600] = 8 // the last chunk changes
+	if _, err := pass(); !errors.Is(err, lantern.ErrArchiveChanged) {
+		t.Fatalf("a changed archive was sealed again: %v", err)
+	}
+	// The first chunk, unchanged, still seals.
+	head := make([]byte, lantern.SaveHeader+lantern.SaveChunk+lantern.SaveTag)
+	if _, err := backup.EncryptedReaderAt(bytes.NewReader(archive), int64(len(archive))).ReadAt(head, 0); err != nil {
+		t.Fatalf("an unchanged chunk was refused: %v", err)
+	}
+}

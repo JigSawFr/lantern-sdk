@@ -120,6 +120,36 @@ void main() {
     }
   });
 
+  test('an archive that changes between two passes is refused', () async {
+    final key = await SaveKey.fromBytes(Uint8List.fromList(List.filled(32, 4)));
+    final header = await newHeader(key, fill);
+    final archive = archiveOf(e2eChunk + 600);
+    final source = await SealedSource.open(
+      key,
+      header,
+      archive.length,
+      (start, end) async => Uint8List.fromList(archive.sublist(start, end)),
+    );
+    final digest = await source.sha256Hex(); // the digest's pass
+    final again = await source.readAt(0, source.size); // the sending's pass
+    expect(sha256Hex(again), digest);
+    archive[e2eChunk + 5] ^= 0xFF; // the last chunk changes
+    expect(
+      (await source.readAt(0, e2eHeader + e2eChunk + e2eTag)).length,
+      e2eHeader + e2eChunk + e2eTag,
+    ); // the first chunk is as it was
+    await expectLater(
+      source.readAt(0, source.size),
+      throwsA(
+        isA<RefusedBackupException>().having(
+          (e) => e.toString(),
+          'message',
+          contains('chunk 1'),
+        ),
+      ),
+    );
+  });
+
   test('a big encrypted backup goes up a chunk at a time', () async {
     final fake = Fake();
     final client = Client(

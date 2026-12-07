@@ -398,6 +398,8 @@ EncryptingSource::EncryptingSource(
     , archive_size_(archive_size)
     , plain_(allocator)
     , sealed_(allocator)
+    , tags_(allocator)
+    , tagged_(allocator)
 {
 }
 
@@ -413,6 +415,9 @@ Result<EncryptingSource> EncryptingSource::create(const SaveKey& key, const Save
     EncryptingSource source(std::move(*cipher), archive, archive_size, allocator);
     source.plain_.resize(save_chunk_size);
     source.sealed_.resize(sealed_chunk);
+    const std::uint64_t chunks = save_chunk_count(archive_size);
+    source.tags_.resize(static_cast<std::size_t>(chunks) * save_tag_size);
+    source.tagged_.resize(static_cast<std::size_t>(chunks));
     return source;
 }
 
@@ -423,6 +428,8 @@ EncryptingSource::EncryptingSource(EncryptingSource&& other) noexcept
     , plain_(std::move(other.plain_))
     , sealed_(std::move(other.sealed_))
     , loaded_(other.loaded_)
+    , tags_(std::move(other.tags_))
+    , tagged_(std::move(other.tagged_))
 {
     other.loaded_.reset();
 }
@@ -459,6 +466,19 @@ Result<void> EncryptingSource::load(std::uint64_t index)
         return sealed;
     }
     secure_wipe(plain);
+    const std::span<const std::byte> tag(sealed_.data() + length, save_tag_size);
+    const std::span<std::byte> kept(
+        tags_.data() + static_cast<std::size_t>(index) * save_tag_size, save_tag_size);
+    if (tagged_[static_cast<std::size_t>(index)] == 0)
+    {
+        std::ranges::copy(tag, kept.begin());
+        tagged_[static_cast<std::size_t>(index)] = 1;
+    }
+    else if (!std::ranges::equal(tag, kept))
+    {
+        secure_wipe(std::span(sealed_));
+        return fail(Category::integrity, "the archive changed since a chunk was first sealed");
+    }
     loaded_ = index;
     return {};
 }

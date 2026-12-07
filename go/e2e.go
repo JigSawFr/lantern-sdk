@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -240,7 +241,18 @@ type SaveBackup struct {
 	header  []byte
 	fileKey [32]byte
 	enc     *Encryption
+
+	// tags holds each chunk's tag from the first time it was sealed. The nonce of a chunk is its
+	// index alone: a chunk sealed again from other bytes would give two plaintexts under one key and
+	// one nonce, so seal refuses it (SPEC.md § 9.4, L-9.4-10 and L-9.4-11). 16 bytes a chunk.
+	mu   sync.Mutex
+	tags map[int64][SaveTag]byte
 }
+
+// ErrArchiveChanged is what sealing a chunk gives when the archive is not the one the chunk was
+// first sealed from (SPEC.md § 9.4, L-9.4-10): stop the upload and start another backup, with a new
+// file key.
+var ErrArchiveChanged = errors.New("lantern: the archive changed since its chunk was first sealed")
 
 // NewSaveBackup makes a backup with a new file key and wrap nonce from the secure random source.
 func NewSaveBackup(key *SaveKey) (*SaveBackup, error) {
@@ -293,7 +305,19 @@ func (b *SaveBackup) seal(i int64, last bool, plain []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return aead.Seal(nil, chunkNonce(i, last), plain, b.header), nil
+	sealed := aead.Seal(nil, chunkNonce(i, last), plain, b.header)
+	var tag [SaveTag]byte
+	copy(tag[:], sealed[len(sealed)-SaveTag:])
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if seen, ok := b.tags[i]; ok && seen != tag {
+		return nil, fmt.Errorf("%w (chunk %d)", ErrArchiveChanged, i)
+	}
+	if b.tags == nil {
+		b.tags = map[int64][SaveTag]byte{}
+	}
+	b.tags[i] = tag
+	return sealed, nil
 }
 
 // Encrypt reads the archive and gives the encrypted backup: the header, then the chunks. The same

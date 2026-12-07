@@ -323,6 +323,21 @@ describe("encrypted-saves.json (SPEC.md § 9.4)", async () => {
     });
   }
 
+  test("an archive that changes between two passes is refused, not sealed again (L-9.4-10, L-9.4-11)", async () => {
+    const key = e2e.SaveKey.generate();
+    const archive = new Uint8Array(70_000).fill(7);
+    const backup = await e2e.EncryptedBackup.create(key, {
+      size: archive.length,
+      read: async (o, l) => archive.slice(o, o + l),
+    });
+    const first = await backup.read(0, backup.size); // the digest's pass
+    assert.deepEqual(await backup.read(0, backup.size), first); // the sending's pass, the same bytes
+    archive[65_600] = 8; // the archive's last chunk changes
+    assert.deepEqual(await backup.read(0, 65_536 + 88), first.subarray(0, 65_536 + 88)); // the first chunk is as it was
+    await assert.rejects(backup.read(0, backup.size), /archive changed since chunk 1/);
+    backup.wipe();
+  });
+
   test("a new file key and wrap nonce for each backup (L-9.4-3)", async () => {
     const key = e2e.SaveKey.generate();
     const archive = utf8("Frostline Tales, chapter 3");

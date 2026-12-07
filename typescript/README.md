@@ -257,6 +257,14 @@ const archive = await e2e.decryptBytes(SaveKey.fromPhrase(typed), await client.f
   library carries ChaCha20, HChaCha20 and Poly1305 in TypeScript (RFC 8439,
   draft-irtf-cfrg-xchacha-03), tested against those texts' vectors and
   against `node:crypto`.
+- The archive an `UploadSource` gives (`bytesSource`, `fileSource`) is read
+  more than once, for the digest, the sending and each resumption, and it must
+  be the same, byte for byte, each time: a chunk's nonce is its index alone, so
+  a changed archive would put two plaintexts under one key and one nonce
+  (L-9.4-10). Read a snapshot, or a file nothing writes. `EncryptedBackup`
+  keeps each chunk's 16-byte tag from its first sealing and throws a
+  `LanternError` when a chunk seals to another (L-9.4-11): stop the upload and
+  start another backup, with a new file key.
 - `e2e.encrypt()` and `e2e.decrypt()` stream; a backup that does not open,
   is cut, extended or reordered throws `DecryptionError`, and the last
   chunk is known only at the end: restore only once the iteration ended

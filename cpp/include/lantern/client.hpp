@@ -150,7 +150,11 @@ struct SaveInfo
     std::string_view encryption_key_id;
 };
 
-// Where a resumable upload reads the archive from (§ 9.3).
+// Where a resumable upload reads the archive from (§ 9.3). It is read more than
+// once (the digest, the sending, each resumption): of an encrypted backup the
+// bytes must stay the same, byte for byte, through all of them (§ 9.4,
+// L-9.4-10), as a chunk's nonce is its index alone. Give a snapshot, or a
+// file nothing writes; EncryptingSource refuses a chunk that changed.
 class UploadSource
 {
   public:

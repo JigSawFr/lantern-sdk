@@ -67,6 +67,11 @@ class RefusedBackup(LanternError):
     open, a last chunk not marked last, or bytes after it. Restore nothing of it."""
 
 
+class ArchiveChanged(LanternError):
+    """The archive of a backup is not what it was when a chunk was first sealed (L-9.4-10): sealing it again
+    would put two plaintexts under one key and one nonce. Stop the upload and start another backup."""
+
+
 class BadPhrase(ValueError):
     """A recovery phrase or a QR code that is not a save key's: symbols outside the alphabet, too few or too
     many, or a check that does not match (L-9.4-7). Say so before anything else."""
@@ -364,9 +369,15 @@ def encrypt_file(key: SaveKey, archive: str | Path, dest: str | Path, *, header:
         return encrypt_stream(key, src, out.write, header=header)
 
 
-def iter_encrypted(key: SaveKey, archive: str | Path, header: bytes, start: int = 0) -> Iterator[bytes]:
+def iter_encrypted(
+    key: SaveKey, archive: str | Path, header: bytes, start: int = 0, tags: dict[int, bytes] | None = None
+) -> Iterator[bytes]:
     """The encrypted backup of the file `archive` from byte `start`, made again from the archive and its
-    header without keeping the encrypted file: where an upload resumes (SPEC.md § 9.4, L-9.4-3)."""
+    header without keeping the encrypted file: where an upload resumes (SPEC.md § 9.4, L-9.4-3).
+
+    A chunk's nonce is its index alone, so the archive must not change between two passes (L-9.4-10). Give the
+    same `tags` dict to every pass of one backup: it keeps each chunk's 16-byte tag the first time it is sealed
+    and raises ArchiveChanged when a chunk sealed again gives another (L-9.4-11)."""
     path = Path(archive)
     size = path.stat().st_size
     total = encrypted_size(size)
@@ -383,6 +394,8 @@ def iter_encrypted(key: SaveKey, archive: str | Path, header: bytes, start: int 
         while index < chunks:
             piece = _read_full(f, CHUNK)
             sealed = aead.seal(chunk_nonce(index, index == chunks - 1), piece, header)
+            if tags is not None and tags.setdefault(index, sealed[-TAG:]) != sealed[-TAG:]:
+                raise ArchiveChanged(f"the archive changed since chunk {index} was first sealed")
             yield sealed[skip:]
             skip, index = 0, index + 1
 

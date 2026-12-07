@@ -94,8 +94,12 @@ for peers and the sync: see
   `lantern-save-e2e-1`, XChaCha20-Poly1305 from Monocypher (the IETF
   construction, which the vectors check byte for byte), HKDF-SHA-256 over
   our HMAC-SHA-256, 64 KiB chunks streamed both ways with one chunk in
-  memory, an upload that resumes by encrypting again to the same bytes,
-  the recovery phrase and the QR text, and every secret wiped.
+  memory, an upload that resumes by encrypting again to the same bytes (the
+  archive an `UploadSource` gives must stay the same, byte for byte, from the
+  digest's pass to the end of the upload, L-9.4-10: a snapshot, or a file nothing
+  writes; `EncryptingSource` keeps each chunk's 16-byte tag from its first
+  sealing and `read` fails with `Category::integrity` when a chunk seals to
+  another, L-9.4-11), the recovery phrase and the QR text, and every secret wiped.
 - **Static libraries** (§ 21, `static_library.hpp`): a library read as
   files, over HTTP(S) or through the app's own file I/O, its pages
   chained, its files checked, and what a server would answer computed on
