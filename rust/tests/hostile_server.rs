@@ -607,6 +607,10 @@ struct Listed {
 #[test]
 fn every_scenario_of_the_hostile_server_is_tested() {
     let Some(python) = python() else {
+        assert!(
+            std::env::var("CI").as_deref() != Ok("true"),
+            "LANTERN_PYTHON is not set under CI: no hostile server to start"
+        );
         eprintln!("LANTERN_PYTHON is not set: no hostile server to start");
         return;
     };

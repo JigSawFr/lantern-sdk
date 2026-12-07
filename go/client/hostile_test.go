@@ -73,11 +73,7 @@ func (h *hostile) waitFor(t *testing.T, n int) []seen {
 
 func hostilePython(t *testing.T) string {
 	t.Helper()
-	python := os.Getenv("LANTERN_PYTHON")
-	if python == "" {
-		t.Skip("LANTERN_PYTHON is not set: no hostile server to start")
-	}
-	return python
+	return testutil.Python(t, "hostile server")
 }
 
 func hostileTool(t *testing.T) string {

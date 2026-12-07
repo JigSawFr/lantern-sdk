@@ -7,7 +7,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -29,10 +28,7 @@ const staticLevel = "Lantern Static"
 // `jsonschema` and `referencing` (spec/tools/requirements.txt): LANTERN_PYTHON names it, and the test is
 // skipped without it.
 func TestConformanceStatic(t *testing.T) {
-	python := os.Getenv("LANTERN_PYTHON")
-	if python == "" {
-		t.Skip("LANTERN_PYTHON is not set: no conformance suite to run")
-	}
+	python := testutil.Python(t, "conformance suite")
 	suite := filepath.Join(testutil.SpecDir(t), "conformance", "run.py")
 	src, err := demo.StaticSource(context.Background())
 	if err != nil {

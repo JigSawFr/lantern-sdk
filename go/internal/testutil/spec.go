@@ -23,6 +23,23 @@ func SpecDir(t testing.TB) string {
 	return dir
 }
 
+// Python is the interpreter LANTERN_PYTHON names, for the tests that start a Python harness (the reference
+// server, the hostile server, the conformance suite). Without it the test is skipped on a developer's machine,
+// but it fails when CI=true (GitHub Actions sets it): a run that lost its Python must not pass by checking
+// nothing. what says what the test could not start.
+func Python(t testing.TB, what string) string {
+	t.Helper()
+	python := os.Getenv("LANTERN_PYTHON")
+	if python != "" {
+		return python
+	}
+	if os.Getenv("CI") == "true" {
+		t.Fatalf("LANTERN_PYTHON is not set under CI: no %s to run", what)
+	}
+	t.Skipf("LANTERN_PYTHON is not set: no %s to run", what)
+	return ""
+}
+
 // Read is the bytes of a file under the specification's folder.
 func Read(t testing.TB, elem ...string) []byte {
 	t.Helper()

@@ -102,10 +102,7 @@ func TestConformancePublicPairing(t *testing.T) {
 // to the suite), and runs the suite against it.
 func runSuite(t *testing.T, opts server.Options, withAccounts bool, levels string, expected []string, extra []string) {
 	t.Helper()
-	python := os.Getenv("LANTERN_PYTHON")
-	if python == "" {
-		t.Skip("LANTERN_PYTHON is not set: no conformance suite to run")
-	}
+	python := testutil.Python(t, "conformance suite")
 	suite := filepath.Join(testutil.SpecDir(t), "conformance", "run.py")
 	// a mirror (SPEC.md § 19.2): another server of the same bytes, whose address the Android app names
 	mirror, err := demo.NewMirror()
