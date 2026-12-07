@@ -175,10 +175,13 @@ def test_requests_survive_a_restart(tmp_path: Path) -> None:
 
 @pytest.fixture(params=["memory", "sqlite"])
 def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[SyncStore]:
+    # The tests merge on a fixed day while the store reads the real clock: a long retention keeps
+    # their deletions from ageing out as the real days go by.
+    retention = timedelta(days=36500)
     if request.param == "memory":
-        yield MemorySync(limit=3)
+        yield MemorySync(limit=3, retention=retention)
     else:
-        with SqliteSync(tmp_path / "sync.db", limit=3) as s:
+        with SqliteSync(tmp_path / "sync.db", limit=3, retention=retention) as s:
             yield s
 
 
