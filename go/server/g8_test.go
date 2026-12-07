@@ -54,7 +54,10 @@ func newKeep(t *testing.T, opts server.Options) *keep {
 	}
 	k := &keep{accounts: accounts, saves: server.NewMemorySaves(), requests: server.NewMemoryRequests()}
 	opts.Accounts, opts.Now = accounts, clk.now
-	opts.Saves, opts.Requests = k.saves, k.requests
+	if opts.Saves == nil {
+		opts.Saves = k.saves
+	}
+	opts.Requests = k.requests
 	k.fixture = newFixture(t, opts)
 	k.clk = clk
 	return k
