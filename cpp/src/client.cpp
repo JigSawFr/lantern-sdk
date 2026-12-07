@@ -624,11 +624,17 @@ Result<void> Client::send_once(const Call& call, ResponseHandler& handler)
     struct Wipe
     {
         String& text;
+        Wipe(String& target) : text(target) {}
+        Wipe(const Wipe&) = delete;
+        Wipe& operator=(const Wipe&) = delete;
+        Wipe(Wipe&&) = delete;
+        Wipe& operator=(Wipe&&) = delete;
         ~Wipe()
         {
             secure_wipe(std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(text.data()), text.size()));
         }
-    } wipe_authorization { authorization };
+    };
+    const Wipe wipe_authorization { authorization };
     if (with_token)
     {
         authorization.append("Bearer ");
