@@ -749,7 +749,7 @@
         "c": "c/include/lantern/lantern.h",
         "python": "python/src/lantern/_generated/models.py",
         "typescript": "typescript/src/client/client.ts",
-        "dart": "dart/lib/server_io.dart",
+        "dart": "dart/lib/src/client.dart",
         "dotnet": "dotnet/src/Lantern.Protocol/Client.cs"
       }
     },

@@ -37,7 +37,7 @@ Future<io.HttpServer> serve(
   http.autoCompress = false;
   http.serverHeader = null;
   http.defaultResponseHeaders.clear();
-  // A failed accept (a handshake that breaks, a file limit reached) is not the
+  // A failed accept (a TLS negotiation that breaks, a file limit reached) is not the
   // end of the listener: `serve` returns it open
   http.listen(
     (request) => _handle(server, request, context != null),
