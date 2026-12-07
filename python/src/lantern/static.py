@@ -60,7 +60,9 @@ import argparse
 import contextlib
 import json
 import re
+import os
 import shutil
+import tempfile
 import sys
 import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
@@ -677,24 +679,34 @@ def export(
     known = set(Handshake.KEYS)
     if previous is not None:  # a rewritten file keeps the keys it does not know
         hello = {**{k: v for k, v in previous.items() if k not in known}, **hello}
-    # Written: v1/ whole, then lantern.json last, so that a reader never sees a handshake without its pages.
-    tree = root / "v1"
-    if tree.exists():
-        shutil.rmtree(tree)
-    for rel, data in docs.items():
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        _files.replace_file(target, data, mode=0o644)
-    for sha, index in indexes.items():
-        target = root / layout_path("chunks", ident=sha)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        # its bytes as kept: those whose size and SHA-256 `chunks` gives (SPEC.md § 22.1)
-        _files.replace_file(target, index, mode=0o644)
-    for sha, ref in blobs.items():
-        _copy(ref, root / layout_path("blob", ident=sha))
-    for cid, ref in texts.items():
-        _copy(ref, root / layout_path("cheat", ident=cid))
+    # Written: v1/ whole (staged beside it, then swapped in), then lantern.json last, so that a reader never
+    # sees a handshake without its pages and a failed export leaves the earlier one as it was.
     root.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".v1-", dir=root))
+
+    def at(rel: str) -> Path:  # a layout path ("v1/...") below the staging folder
+        return stage.joinpath(*rel.split("/")[1:])
+
+    try:
+        for rel, data in docs.items():
+            _files.replace_file(at(rel), data, mode=0o644)
+        for sha, index in indexes.items():
+            # its bytes as kept: those whose size and SHA-256 `chunks` gives (SPEC.md § 22.1)
+            _files.replace_file(at(layout_path("chunks", ident=sha)), index, mode=0o644)
+        for sha, ref in blobs.items():
+            _copy(ref, at(layout_path("blob", ident=sha)))
+        for cid, ref in texts.items():
+            _copy(ref, at(layout_path("cheat", ident=cid)))
+        os.chmod(stage, 0o755)
+        tree = root / "v1"
+        if tree.is_symlink():
+            tree.unlink()  # a link goes, not its target
+        elif tree.exists():
+            shutil.rmtree(tree)
+        os.rename(stage, tree)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
     _files.replace_file(root / HANDSHAKE, _dump(hello), mode=0o644)
     return {
         "documents": len(docs) + 1,
@@ -705,20 +717,28 @@ def export(
 
 
 def _copy(ref: object, target: Path) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    data = getattr(ref, "data", None)
-    target.unlink(missing_ok=True)  # a link goes, not its target
-    if data is not None:
-        _files.replace_file(target, data, mode=0o644)
-    else:
-        shutil.copyfile(str(getattr(ref, "path", "")), target)
-    # A file copied wrong is never served: checked again, as a reader will.
+    """`ref`'s file at `target`, through a temporary file of the same folder, checked again (as a reader will)
+    before it is renamed in: a file copied wrong, or half, is never there."""
     from lantern.digest import sha256_file
 
-    h = sha256_file(target)
-    if h.hexdigest() != getattr(ref, "sha256", None) or h.size != getattr(ref, "size", None):
-        target.unlink()
-        raise IntegrityError(f"{target}: not the file of its SHA-256 once copied")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = getattr(ref, "data", None)
+    fd, tmp = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    try:
+        os.close(fd)
+        if data is not None:
+            Path(tmp).write_bytes(data)
+        else:
+            shutil.copyfile(str(getattr(ref, "path", "")), tmp)
+        h = sha256_file(Path(tmp))
+        if h.hexdigest() != getattr(ref, "sha256", None) or h.size != getattr(ref, "size", None):
+            raise IntegrityError(f"{target}: not the file of its SHA-256 once copied")
+        if os.name != "nt":
+            os.chmod(tmp, 0o644)
+        os.replace(tmp, target)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 # The command line, over a folder and a metadata file.

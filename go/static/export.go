@@ -190,10 +190,19 @@ func Export(out string, src Source, opts ExportOptions) (*Summary, error) {
 		}
 	}
 	tree := filepath.Join(out, "v1")
-	if err := os.RemoveAll(tree); err != nil {
-		return nil, err
+	// The earlier tree is set aside, not erased first: if the new one cannot take its place, it is put back.
+	aside := ""
+	if _, err := os.Lstat(tree); err == nil {
+		aside = tmp + ".old"
+		if err := os.Rename(tree, aside); err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(aside)
 	}
 	if err := os.Rename(tmp, tree); err != nil {
+		if aside != "" {
+			_ = os.Rename(aside, tree)
+		}
 		return nil, err
 	}
 	if err := os.Chmod(tree, 0o755); err != nil {
