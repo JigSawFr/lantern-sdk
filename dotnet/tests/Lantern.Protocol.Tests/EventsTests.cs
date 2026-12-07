@@ -210,6 +210,28 @@ public sealed class EventsTests
         Assert.Equal([TimeSpan.FromMilliseconds(1500)], waits);
     }
 
+    [Theory]
+    [InlineData("retry: 999999999\nid: e_1\nevent: ready\ndata: {\"schema\":1}\n\n", 300000)] // a huge retry is held at five minutes
+    [InlineData("retry: 0\nid: e_1\nevent: ready\ndata: {\"schema\":1}\n\n", 1000)] // none is held at one second
+    [InlineData("id: e_1\nevent: shutdown\ndata: {\"schema\":1,\"retry\":999999}\n\n", 300000)] // a shutdown's too
+    public async Task TheWaitTheServerDictatesIsHeldWithinOneSecondAndFiveMinutes(string first, int expected)
+    {
+        var transport = Server((_, attempt) => attempt == 0
+            ? ChunkedBody.Events([first, "id: e_2\nevent: wea"])
+            : ChunkedBody.Events(["id: e_4\nevent: save\ndata: {\"schema\":1}\n\n"], hang: true));
+        var waits = new List<TimeSpan>();
+        var stream = Shelf.Client(transport).Events(Recording(waits));
+        await foreach (var item in stream.ReadAsync())
+        {
+            if (item.Event == "save")
+            {
+                break;
+            }
+        }
+
+        Assert.Equal([TimeSpan.FromMilliseconds(expected)], waits);
+    }
+
     [Fact]
     public async Task TheStreamDoesNotConnectBeforeItIsReadAndEndsWhenClosed()
     {

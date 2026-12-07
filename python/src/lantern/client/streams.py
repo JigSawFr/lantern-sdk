@@ -30,7 +30,16 @@ from lantern._base import LanternError
 from lantern.client.core import ERROR_BODY, retry_signature
 from lantern.client.transport import AsyncResponse, Request, Response
 from lantern.errors import Gone, ProblemError, SlowDown, TransportError, UnexpectedResponse
-from lantern.events import DEFAULT_RETRY, Backoff, ServerEvent, SSEParser, read_event, read_timeout
+from lantern.events import (
+    DEFAULT_RETRY,
+    MAX_RETRY,
+    Backoff,
+    ServerEvent,
+    SSEParser,
+    bound_retry,
+    read_event,
+    read_timeout,
+)
 from lantern.http import media_type
 
 if TYPE_CHECKING:
@@ -64,7 +73,7 @@ class _State:
         leave = False
         for raw in self.parser.feed(chunk):
             if self.parser.retry is not None:
-                self.retry = self.parser.retry
+                self.retry = bound_retry(self.parser.retry)
             self.last_id = self.parser.last_id or self.last_id
             event = read_event(raw)
             if event is None:
@@ -74,11 +83,11 @@ class _State:
             if event.event == "shutdown":
                 after = event.data.get("retry")
                 seconds = after if isinstance(after, int) and not isinstance(after, bool) and after > 0 else 0
-                self.wait = max(self.retry / 1000.0, float(seconds))
+                self.wait = max(self.retry / 1000.0, min(float(seconds), MAX_RETRY / 1000.0))
                 leave = True
             self.pending.append(event)
         if self.parser.retry is not None:
-            self.retry = self.parser.retry
+            self.retry = bound_retry(self.parser.retry)
         self.error = self.parser.error
         return leave
 
