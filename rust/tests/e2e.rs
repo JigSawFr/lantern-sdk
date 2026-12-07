@@ -301,6 +301,13 @@ fn reply(status: u16, content_type: &str, body: &[u8]) -> Result<Response> {
     })
 }
 
+/// The `204` of a chunk taken: SPEC.md § 9.3 gives the new `Upload-Offset`.
+fn taken(offset: usize) -> Result<Response> {
+    let mut answer = reply(204, "text/plain", b"")?;
+    answer.headers.set("Upload-Offset", offset.to_string());
+    Ok(answer)
+}
+
 fn example(name: &str) -> Value {
     let path = format!(
         "{}/../spec/examples/v1/{name}.json",
@@ -393,7 +400,7 @@ fn an_encrypted_save_resumes_on_the_encrypted_bytes() {
                     example("save").to_string().as_bytes(),
                 );
             }
-            return reply(204, "text/plain", b"");
+            return taken(r2.lock().unwrap().len());
         }
         serve(r)
     });
@@ -645,7 +652,7 @@ fn a_big_encrypted_save_goes_up_a_chunk_at_a_time() {
                     example("save").to_string().as_bytes(),
                 );
             }
-            return reply(204, "text/plain", b"");
+            return taken(sent.1.len());
         }
         serve(r)
     });

@@ -722,6 +722,154 @@ fn a_save_goes_in_one_request_with_its_digest() {
     );
 }
 
+/// A server for an upload of 2500 bytes in chunks of `chunk`: `patch` answers each PATCH.
+fn upload_server(chunk: u64, patch: fn(&Request, u64) -> Result<Response>) -> Fake {
+    Fake::new(move |r, _| {
+        let upload = format!("{URL}/api/lantern/v1/uploads/u_1");
+        match r.method.as_str() {
+            "POST" if r.url.contains("/uploads") && !r.url.contains("/uploads/") => {
+                let mut doc = example("upload");
+                doc["upload"] = json!(upload);
+                doc["chunk_size"] = json!(chunk);
+                doc["offset"] = json!(0);
+                json_reply(201, &doc)
+            }
+            "PATCH" => {
+                let offset: u64 = r.headers.get("Upload-Offset").unwrap().parse().unwrap();
+                patch(r, offset)
+            }
+            "HEAD" => reply(
+                204,
+                "text/plain",
+                b"",
+                &[
+                    ("Upload-Offset", "0"),
+                    ("Upload-Length", "2500"),
+                    ("Lantern-Chunk-Size", &chunk.to_string()),
+                ],
+            ),
+            _ => serve(r).unwrap(),
+        }
+    })
+}
+
+fn patches(fake: &Fake) -> usize {
+    fake.requests()
+        .iter()
+        .filter(|r| r.method == "PATCH")
+        .count()
+}
+
+fn resume_against(fake: &Fake) -> Result<lantern_protocol::generated::models::Save> {
+    let archive = vec![7u8; 2500];
+    let mut client = Client::new(URL, fake.clone(), options(0.0)).unwrap();
+    client.set_token(Some("et_example"), None).unwrap();
+    client.save_upload_resumable("0100ABCD00010000", &archive, &save_meta(), None, 3)
+}
+
+#[test]
+fn a_204_for_the_last_chunk_ends_the_upload_with_an_error() {
+    // The server takes every chunk and never answers 201: the client must stop, not send empty chunks.
+    let fake = upload_server(1000, |r, offset| {
+        let now = offset + r.body.len() as u64;
+        reply(
+            204,
+            "text/plain",
+            b"",
+            &[("Upload-Offset", &now.to_string())],
+        )
+    });
+    assert!(resume_against(&fake).is_err());
+    assert!(patches(&fake) <= 3, "{} PATCH", patches(&fake));
+}
+
+#[test]
+fn an_offset_that_does_not_move_ends_the_upload_with_an_error() {
+    let fake = upload_server(1000, |_, offset| {
+        reply(
+            204,
+            "text/plain",
+            b"",
+            &[("Upload-Offset", &offset.to_string())],
+        )
+    });
+    assert!(resume_against(&fake).is_err());
+    assert!(patches(&fake) <= 1, "{} PATCH", patches(&fake));
+}
+
+#[test]
+fn an_offset_past_the_size_or_missing_ends_the_upload_with_an_error() {
+    let past = upload_server(1000, |_, _| {
+        reply(204, "text/plain", b"", &[("Upload-Offset", "9999")])
+    });
+    assert!(resume_against(&past).is_err());
+    assert!(patches(&past) <= 1);
+    let missing = upload_server(1000, |_, _| reply(204, "text/plain", b"", &[]));
+    assert!(resume_against(&missing).is_err());
+    assert!(patches(&missing) <= 1);
+}
+
+#[test]
+fn a_chunk_size_above_16_mib_is_refused() {
+    for huge in [(16u64 << 20) + 1, 1 << 40, u64::MAX >> 1] {
+        let fake = upload_server(huge, |r, offset| {
+            let now = offset + r.body.len() as u64;
+            reply(
+                204,
+                "text/plain",
+                b"",
+                &[("Upload-Offset", &now.to_string())],
+            )
+        });
+        assert!(resume_against(&fake).is_err(), "{huge}");
+        assert_eq!(patches(&fake), 0, "{huge}");
+    }
+    // The state of an upload is held to the same bound.
+    let fake = upload_server(1 << 40, |_, _| unreachable!());
+    let mut client = Client::new(URL, fake, options(0.0)).unwrap();
+    client.set_token(Some("et_example"), None).unwrap();
+    assert!(
+        client
+            .upload_state(&format!("{URL}/api/lantern/v1/uploads/u_1"))
+            .is_err()
+    );
+    // 16 MiB itself is fine.
+    let fake = upload_server(16 << 20, |_, _| reply(201, "application/json", b"", &[]));
+    let mut client = Client::new(URL, fake, options(0.0)).unwrap();
+    client.set_token(Some("et_example"), None).unwrap();
+    assert_eq!(
+        client
+            .upload_state(&format!("{URL}/api/lantern/v1/uploads/u_1"))
+            .unwrap()
+            .chunk_size,
+        16 << 20
+    );
+}
+
+#[test]
+fn every_chunk_carries_its_content_digest() {
+    let fake = upload_server(1000, |r, offset| {
+        let now = offset + r.body.len() as u64;
+        if now == 2500 {
+            return json_reply(201, &example("save"));
+        }
+        reply(
+            204,
+            "text/plain",
+            b"",
+            &[("Upload-Offset", &now.to_string())],
+        )
+    });
+    // Bearer only: no device key signs these requests.
+    resume_against(&fake).unwrap();
+    for r in fake.requests().iter().filter(|r| r.method == "PATCH") {
+        assert_eq!(
+            r.headers.get("Content-Digest"),
+            Some(lantern_protocol::digest::content_digest(&r.body).as_str())
+        );
+    }
+}
+
 #[test]
 fn a_cut_upload_is_resumed_where_the_server_stands() {
     use std::sync::atomic::{AtomicU64, Ordering};

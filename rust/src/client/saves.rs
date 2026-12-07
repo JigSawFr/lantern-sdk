@@ -61,6 +61,12 @@ impl SaveMeta {
     }
 }
 
+/// What a chunk's answer says.
+enum Patched {
+    Saved(Box<Save>),
+    Next(u64),
+}
+
 /// Where a resumable upload stands (SPEC.md § 9.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UploadState {
@@ -274,6 +280,15 @@ impl<T: Transport> Client<T> {
         call.json_body = true;
         let reply = self.send(&call)?;
         let upload: Upload = document(&reply.body, "upload start")?;
+        // A chunk size or an offset that makes no sense is refused before anything is sent.
+        let sane = u64::try_from(upload.chunk_size)
+            .is_ok_and(|n| (1..=crate::limits::UPLOAD_CHUNK).contains(&n))
+            && u64::try_from(upload.offset).is_ok_and(|n| n <= size);
+        if !sane {
+            return Err(Error::document(
+                "upload start: a chunk size or an offset that makes no sense",
+            ));
+        }
         // The upload's address is on the server's origin, or it is refused.
         self.on_origin_url(&upload.upload, "upload start")?;
         Ok(upload)
@@ -302,27 +317,45 @@ impl<T: Transport> Client<T> {
                     status: Some(reply.status),
                 })
         };
-        Ok(UploadState {
+        let state = UploadState {
             offset: number("Upload-Offset")?,
             length: number("Upload-Length")?,
             chunk_size: number("Lantern-Chunk-Size")?,
-        })
+        };
+        if !(1..=crate::limits::UPLOAD_CHUNK).contains(&state.chunk_size)
+            || state.offset > state.length
+        {
+            return Err(Error::UnexpectedResponse {
+                message: "upload state: an offset or a chunk size that makes no sense".to_owned(),
+                status: Some(reply.status),
+            });
+        }
+        Ok(state)
     }
 
     /// Sends one chunk at `offset`: `Ok(None)` while the upload goes on (the
-    /// server's new offset is `offset` plus the chunk), the save once the last
-    /// chunk is in. A `409` is an offset other than the server's: ask
-    /// [`upload_state`](Self::upload_state).
+    /// server's new offset is past `offset`), the save once the last chunk is
+    /// in. A `409` is an offset other than the server's: ask
+    /// [`upload_state`](Self::upload_state). The chunk carries its
+    /// `Content-Digest`.
     ///
     /// # Errors
     ///
-    /// Any error of the exchange.
+    /// Any error of the exchange, or a `204` whose `Upload-Offset` is missing
+    /// or not past `offset`.
     pub fn upload_chunk(
         &mut self,
         upload: &str,
         offset: u64,
         chunk: &[u8],
     ) -> Result<Option<Save>> {
+        match self.patch_chunk(upload, offset, chunk)? {
+            Patched::Saved(save) => Ok(Some(*save)),
+            Patched::Next(_) => Ok(None),
+        }
+    }
+
+    fn patch_chunk(&mut self, upload: &str, offset: u64, chunk: &[u8]) -> Result<Patched> {
         let mut call = Call::get("upload chunk", "");
         call.method = "PATCH";
         call.url = Some(self.on_origin_url(upload, "upload chunk")?);
@@ -332,11 +365,24 @@ impl<T: Transport> Client<T> {
         call.headers.push(("Upload-Offset", offset.to_string()));
         call.headers
             .push(("Content-Type", "application/offset+octet-stream".to_owned()));
+        call.headers
+            .push(("Content-Digest", crate::digest::content_digest(chunk)));
         let reply = self.send(&call)?;
         if reply.status == 201 {
-            return document(&reply.body, "upload chunk").map(Some);
+            return document(&reply.body, "upload chunk")
+                .map(|save| Patched::Saved(Box::new(save)));
         }
-        Ok(None)
+        // A server that does not say how far it is would have the client send the same bytes again.
+        let next = reply
+            .headers
+            .get("Upload-Offset")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|next| *next > offset)
+            .ok_or_else(|| Error::UnexpectedResponse {
+                message: format!("upload chunk: an Upload-Offset that is not past {offset}"),
+                status: Some(reply.status),
+            })?;
+        Ok(Patched::Next(next))
     }
 
     /// Abandons an upload (`204`).
@@ -404,11 +450,41 @@ impl<T: Transport> Client<T> {
         let mut offset = u64::try_from(started.offset).unwrap_or(0);
         let mut failures = 0;
         loop {
-            let chunk = body(offset, chunk_size)?;
-            let end = offset + chunk.len() as u64;
-            match self.upload_chunk(&started.upload, offset, &chunk) {
-                Ok(Some(save)) => return Ok(save),
-                Ok(None) => offset = end,
+            // What is left, at most one chunk: never a chunk the archive cannot fill, never an empty one.
+            let want = usize::try_from(size.saturating_sub(offset))
+                .map_or(chunk_size, |n| n.min(chunk_size));
+            if want == 0 {
+                return Err(Error::UnexpectedResponse {
+                    message: "upload chunk: the server did not end the upload with the last chunk"
+                        .to_owned(),
+                    status: None,
+                });
+            }
+            let chunk = body(offset, want)?;
+            if chunk.len() != want {
+                return Err(Error::document(
+                    "upload: the data is shorter than the upload",
+                ));
+            }
+            let end = offset + want as u64;
+            match self.patch_chunk(&started.upload, offset, &chunk) {
+                Ok(Patched::Saved(save)) => {
+                    if end != size {
+                        return Err(Error::UnexpectedResponse {
+                            message: "upload chunk: the server ended the upload before its size"
+                                .to_owned(),
+                            status: Some(201),
+                        });
+                    }
+                    return Ok(*save);
+                }
+                Ok(Patched::Next(next)) if next <= size => offset = next,
+                Ok(Patched::Next(_)) => {
+                    return Err(Error::UnexpectedResponse {
+                        message: "upload chunk: an Upload-Offset past the upload's size".to_owned(),
+                        status: Some(204),
+                    });
+                }
                 Err(e @ (Error::Transport(_) | Error::Problem(_))) => {
                     let retry = match &e {
                         Error::Problem(p) => p.kind == ProblemKind::Conflict,
@@ -418,7 +494,7 @@ impl<T: Transport> Client<T> {
                     if !retry || failures > retries {
                         return Err(e);
                     }
-                    offset = self.upload_state(&started.upload)?.offset;
+                    offset = self.upload_state(&started.upload)?.offset.min(size);
                 }
                 Err(e) => return Err(e),
             }

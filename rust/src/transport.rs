@@ -15,8 +15,39 @@ use crate::error::{Error, Result};
 
 /// The headers of a request or an answer: names compared without regard to
 /// case, in the order they were set.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Headers(Vec<(String, String)>);
+
+/// Whether a header carries a credential: tokens, grants, signatures, cookies.
+fn is_secret(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        "authorization",
+        "grant",
+        "signature",
+        "cookie",
+        "token",
+        "secret",
+        "key",
+    ]
+    .iter()
+    .any(|part| name.contains(part))
+}
+
+impl std::fmt::Debug for Headers {
+    /// The names and the values, but a credential's value is `<redacted>`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut map = f.debug_map();
+        for (name, value) in &self.0 {
+            if is_secret(name) {
+                map.entry(name, &format_args!("<redacted>"));
+            } else {
+                map.entry(name, value);
+            }
+        }
+        map.finish()
+    }
+}
 
 impl Headers {
     /// No header.
@@ -63,7 +94,7 @@ impl Headers {
 }
 
 /// A request, as a transport sends it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Request {
     /// `GET`, `POST`…
     pub method: String,
@@ -73,6 +104,18 @@ pub struct Request {
     pub headers: Headers,
     /// The body; empty when there is none.
     pub body: Vec<u8>,
+}
+
+impl std::fmt::Debug for Request {
+    /// Without credentials in the headers, and the body as its length.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &self.headers)
+            .field("body", &format_args!("<{} bytes>", self.body.len()))
+            .finish()
+    }
 }
 
 /// An answer: its status and headers, and its body, read once.
