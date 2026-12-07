@@ -11,10 +11,11 @@
  */
 
 import { createReadStream } from "node:fs";
-import { copyFile, mkdir, open, readFile, realpath, rm, stat } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DocumentError, SCHEMA } from "../base.ts";
 import type { LanternClient } from "../client/client.ts";
+import { NewerSchema } from "../errors.ts";
 import type { App, CheatSet, ChunksRef, Homebrew, Image, Package, Title } from "../generated/models.ts";
 import type { Library } from "../server/library.ts";
 import { sha256Hex } from "../sha256.ts";
@@ -153,6 +154,7 @@ export class StaticWriter {
   #files = 0;
   #written = new Set<string>();
   #indexes = new Set<string>();
+  #stage = "";
 
   constructor(out: string, options: { pageSize?: number; language?: string } = {}) {
     const size = options.pageSize ?? 100;
@@ -162,8 +164,13 @@ export class StaticWriter {
     this.language = options.language ?? "en";
   }
 
+  /** Where `rel` (a layout path, "v1/...") is written: in the staging folder, moved to `v1/` once all is there. */
+  #at(rel: string): string {
+    return join(this.#stage, ...rel.split("/").slice(1));
+  }
+
   async #put(rel: string, doc: unknown): Promise<void> {
-    const target = join(this.out, ...rel.split("/"));
+    const target = this.#at(rel);
     await mkdir(dirname(target), { recursive: true });
     await writeFileAtomic(target, JSON.stringify(doc), 0o644);
     this.#documents++;
@@ -172,7 +179,7 @@ export class StaticWriter {
   async #blob(doc: { file: string; sha256: string; size: number }, input: StaticInput): Promise<string> {
     const rel = layoutPath("blob", { id: doc.sha256 });
     if (!this.#written.has(rel)) {
-      const target = join(this.out, ...rel.split("/"));
+      const target = this.#at(rel);
       await mkdir(dirname(target), { recursive: true });
       await input.copy(doc, target);
       this.#written.add(rel);
@@ -202,7 +209,7 @@ export class StaticWriter {
         return out;
       }
       const rel = layoutPath("chunks", { id: doc.sha256 });
-      const target = join(this.out, ...rel.split("/"));
+      const target = this.#at(rel);
       await mkdir(dirname(target), { recursive: true });
       await writeFileAtomic(target, raw, 0o644);
       this.#indexes.add(doc.sha256);
@@ -212,8 +219,56 @@ export class StaticWriter {
   }
 
   async write(input: StaticInput): Promise<{ documents: number; files: number; indexes: number; platforms: string[] }> {
+    const previous = await this.#earlier();
     await mkdir(this.out, { recursive: true });
-    await rm(join(this.out, "v1"), { recursive: true, force: true }); // the earlier export's: replaced whole
+    // Staged beside `v1/`, then swapped in: a failed export leaves the earlier one whole.
+    this.#stage = await mkdtemp(join(this.out, ".v1-"));
+    try {
+      return await this.#build(input, previous);
+    } finally {
+      await rm(this.#stage, { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * The lantern.json an earlier export left (null when there is none, or it is not a static library's);
+   * NewerSchema when it is of a newer schema, and DocumentError when the folder holds a `v1/` that is not an
+   * earlier export's: left as it is.
+   */
+  async #earlier(): Promise<Record<string, unknown> | null> {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(await readFile(join(this.out, HANDSHAKE), "utf8"));
+    } catch {
+      raw = undefined;
+    }
+    const obj =
+      raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined;
+    const schema = obj?.["schema"];
+    if (typeof schema === "number" && Number.isInteger(schema) && schema > SCHEMA) {
+      throw new NewerSchema(join(this.out, HANDSHAKE), schema);
+    }
+    const statik = obj?.["static"];
+    const previous =
+      obj !== undefined && statik !== null && typeof statik === "object" && !Array.isArray(statik) ? obj : null;
+    if (
+      previous === null &&
+      (await lstat(join(this.out, "v1")).then(
+        () => true,
+        () => false,
+      ))
+    ) {
+      throw new DocumentError(
+        `${join(this.out, "v1")} is not an earlier export's (no static lantern.json beside it): left as it is`,
+      );
+    }
+    return previous;
+  }
+
+  async #build(
+    input: StaticInput,
+    previous: Record<string, unknown> | null,
+  ): Promise<{ documents: number; files: number; indexes: number; platforms: string[] }> {
     const platforms = [...new Set(input.platforms)].sort();
     const total = (n: number) => n;
     for (const p of platforms) {
@@ -294,7 +349,7 @@ export class StaticWriter {
       const key = `${c.platform}/${c.title_id}`;
       byTitle.set(key, [...(byTitle.get(key) ?? []), c]);
       const rel = layoutPath("cheat", { id: c.id });
-      const target = join(this.out, ...rel.split("/"));
+      const target = this.#at(rel);
       await mkdir(dirname(target), { recursive: true });
       await input.cheatText(c, target);
       this.#files++;
@@ -325,7 +380,14 @@ export class StaticWriter {
       limits: { page_size: this.pageSize },
       static: { generated, page_size: this.pageSize },
     });
-    // The handshake last, through a temporary file: a reader never sees one before its pages.
+    if (previous !== null) {
+      const known = new Set([...Object.keys(hello), "software"]); // software: left out when not given
+      for (const [k, v] of Object.entries(previous)) if (!known.has(k)) hello[k] = v; // keys this writer does not know
+    }
+    // The earlier `v1/` goes only once the new one is whole; the handshake last: a reader never sees one before its pages.
+    await rm(join(this.out, "v1"), { recursive: true, force: true });
+    await rename(this.#stage, join(this.out, "v1"));
+    await chmod(join(this.out, "v1"), 0o755);
     await writeFileAtomic(join(this.out, HANDSHAKE), JSON.stringify(hello), 0o644);
     this.#documents++;
     return { documents: this.#documents, files: this.#files, indexes: this.#indexes.size, platforms };

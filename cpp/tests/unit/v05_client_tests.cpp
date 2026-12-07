@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <span>
@@ -890,4 +891,15 @@ TEST_CASE("static libraries: lantern.json, pages chained by their cursors, files
     // A server's handshake is not a static library's, nor one with families it cannot offer
     files.files["lantern.json"] = std::string(handshake_json);
     CHECK_FALSE(StaticLibrary::open(files));
+}
+
+TEST_CASE("events: a jitter that is not a number does not change the delay")
+{
+    EventStreamState state;
+    state.failures   = 3;
+    const auto plain = state.reconnect_delay(0.0);
+    CHECK(state.reconnect_delay(std::numeric_limits<double>::quiet_NaN()) == plain);
+    CHECK(state.reconnect_delay(-std::numeric_limits<double>::quiet_NaN()) == plain);
+    CHECK(state.reconnect_delay(std::numeric_limits<double>::infinity()) == state.reconnect_delay(1.0));
+    CHECK(state.reconnect_delay(-1.0) == plain);
 }

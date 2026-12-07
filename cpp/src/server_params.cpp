@@ -5,6 +5,7 @@
 #include <array>
 #include <charconv>
 #include <system_error>
+#include <vector>
 
 #include <lantern/client.hpp>
 #include <lantern/profiles.hpp>
@@ -72,17 +73,18 @@ bool is_i_json(const json::Value& value)
         case json::Kind::object:
         {
             const auto members = value.members();
-            for (std::size_t i = 0; i < members.size(); ++i)
+            // A name twice is found by sorting the names: the time stays n log n for a body of 100 000
+            if (members.size() > 1)
             {
-                for (std::size_t j = 0; j < i; ++j)
-                {
-                    if (members[i].key == members[j].key)
-                        return false;
-                }
-                if (!is_i_json(members[i].value))
+                std::vector<std::string_view> names;
+                names.reserve(members.size());
+                for (const auto& member : members)
+                    names.push_back(member.key);
+                std::ranges::sort(names);
+                if (std::ranges::adjacent_find(names) != names.end())
                     return false;
             }
-            return true;
+            return std::ranges::all_of(members, [](const auto& member) { return is_i_json(member.value); });
         }
         default:
             return true;

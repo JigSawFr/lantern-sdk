@@ -215,7 +215,8 @@ std::chrono::milliseconds EventStreamState::reconnect_delay(double jitter) const
         const std::uint64_t base  = std::max<std::uint64_t>(retry_ms, 1000);
         const std::uint32_t steps = std::min<std::uint32_t>(failures, 16);
         delay                     = std::min(cap, base << steps);
-        const double spread       = std::clamp(jitter, 0.0, 1.0);
+        // A jitter that is not a number (or is negative) is none: casting a NaN to an integer is undefined
+        const double spread = jitter >= 0.0 ? std::min(jitter, 1.0) : 0.0;
         delay = std::min(cap, delay + static_cast<std::uint64_t>(static_cast<double>(delay) * spread / 2));
     }
     return std::chrono::milliseconds(
