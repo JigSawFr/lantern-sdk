@@ -356,6 +356,59 @@ void main() {
       expect(list(whole.json['items']), isEmpty);
     });
 
+    test('a deletion is kept 30 days, then a read from before it is 410 '
+        '(L-20.5-2, X8)', () async {
+      var now = 1800000000;
+      final running = await start(
+        pairs: true,
+        backups: true,
+        sync: true,
+        clock: () => now,
+      );
+      addTearDown(running.stop);
+      final token = tokenOf(running, 'phone', ['sync.read', 'sync.write']);
+      final gen = await generation(running, token);
+      final stamp = DateTime.fromMillisecondsSinceEpoch(
+        now * 1000,
+        isUtc: true,
+      ).toIso8601String();
+      await put(running, token, gen, [item(stamp)]);
+      final gone = await put(running, token, gen, [
+        item(
+          DateTime.fromMillisecondsSinceEpoch(
+            now * 1000 + 1000,
+            isUtc: true,
+          ).toIso8601String(),
+          gone: true,
+        ),
+      ]);
+      expect(gone.status, 200, reason: gone.text);
+      Future<Raw> since(int rev) => raw(
+        running,
+        'GET',
+        '$api/sync/wishes?since=$rev',
+        headers: auth(token),
+      );
+      // 29 days on: the deletion is still told
+      now += 29 * 86400;
+      final kept = await since(1);
+      expect(kept.status, 200, reason: kept.text);
+      expect(map(list(kept.json['items']).single)['deleted'], true);
+      // 31 days on: it is gone, and a device that missed it reads whole
+      now += 2 * 86400;
+      final late = await since(1);
+      expect(late.status, 410, reason: late.text);
+      expect(late.json['code'], 'gone');
+      final whole = await raw(
+        running,
+        'GET',
+        '$api/sync/wishes',
+        headers: auth(token),
+      );
+      expect(whole.status, 200);
+      expect(list(whole.json['items']), isEmpty);
+    });
+
     test('another generation is 409, a stale If-Match 412', () async {
       final running = await serving();
       addTearDown(running.stop);

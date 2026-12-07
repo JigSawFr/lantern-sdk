@@ -81,5 +81,8 @@ Future<IOSink> createReplacing(File target) async {
   if (type != FileSystemEntityType.notFound) {
     await target.delete();
   }
+  // Exclusive: a file or a link that appears between the delete and here makes
+  // this throw instead of being written through
+  await target.create(exclusive: true);
   return target.openWrite(mode: FileMode.writeOnlyAppend);
 }

@@ -14,14 +14,17 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
-  # SHA-256 in pure Dart, synchronous, for the web too; ed25519 and
-  # XChaCha20-Poly1305 follow (D2)
+  # SHA-256, Ed25519 and XChaCha20-Poly1305, in pure Dart (the web too)
   cryptography: ^2.9.0
-  # `package:lantern_protocol/shelf.dart`, the server as a shelf handler
+  # Brotli and Zstandard encoders, for the server's compressed answers
   libcompress: ^2.4.0
+  # Zstandard decoding, in pure Dart
   pure_zstd: ^1.1.0
+  # `package:lantern_protocol/shelf.dart`, the server as a shelf handler
   shelf: ^1.4.2
+  # Unicode normalization, for the folding of search text
   unorm_dart: ^0.3.4
+  # `package:lantern_protocol/web.dart`, the browser's transport
   web: ^1.1.0
 
 dev_dependencies:

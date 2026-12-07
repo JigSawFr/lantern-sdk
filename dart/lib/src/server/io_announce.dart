@@ -263,11 +263,20 @@ final class DnssdAdvertiser {
           if (event != RawSocketEvent.read) {
             return;
           }
-          Datagram? datagram;
-          while ((datagram = s.socket.receive()) != null) {
-            advertiser._receive(s, datagram!);
+          // One datagram that breaks the reading must not end the listener
+          // (nor spin on the same one): it is dropped, the next one is read
+          for (var i = 0; i < _readsPerEvent; i++) {
+            try {
+              final datagram = s.socket.receive();
+              if (datagram == null) {
+                return;
+              }
+              advertiser._receive(s, datagram);
+            } on Object {
+              // Dropped
+            }
           }
-        }),
+        }, onError: (Object _) {}),
       );
     }
     if (multicast) {
@@ -285,6 +294,10 @@ final class DnssdAdvertiser {
     }
     return advertiser;
   }
+
+  /// The datagrams read at one wake of a socket at most: what is left is read
+  /// at the next one, so a flood does not hold the isolate.
+  static const int _readsPerEvent = 256;
 
   static bool get _reusePort => Platform.isLinux || Platform.isMacOS;
 

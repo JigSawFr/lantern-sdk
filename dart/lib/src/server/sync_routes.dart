@@ -265,7 +265,7 @@ extension _SyncRoutes on LanternServer {
           write.generation,
           items,
           ifMatch: request.headers['If-Match'],
-          now: DateTime.now().millisecondsSinceEpoch,
+          now: _now() * 1000,
           skew: _gate?.auth.skew ?? 300,
           limit: _syncItems,
         ),

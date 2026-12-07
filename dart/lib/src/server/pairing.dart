@@ -244,17 +244,82 @@ String _htmlEscape(String text) => text
     .replaceAll("'", '&#39;');
 
 /// The address as the limits on pairing know it: an IPv4 address that came
-/// as an IPv6 one is the IPv4 address.
+/// as an IPv6 one is the IPv4 address, and an IPv6 address is its /64, the
+/// network one subscriber holds whole (a caller changes address inside it for
+/// free, so a limit on the full address limits nothing).
 String? _unmap(String? address) {
   if (address == null) {
     return null;
   }
-  final lower = address.toLowerCase();
+  var lower = address.toLowerCase();
+  final zone = lower.indexOf('%');
+  if (zone >= 0) {
+    lower = lower.substring(0, zone);
+  }
+  if (!lower.contains(':')) {
+    return address;
+  }
   if (lower.startsWith('::ffff:') &&
-      RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(lower.substring(7))) {
+      RegExp(
+        r'^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$',
+      ).hasMatch(lower.substring(7))) {
     return lower.substring(7);
   }
-  return address;
+  final groups = _v6Groups(lower);
+  if (groups == null) {
+    return address;
+  }
+  return '${groups.take(4).map((g) => g.toRadixString(16)).join(':')}::/64';
+}
+
+/// The eight groups of an IPv6 address in text, or `null` when it is not one.
+List<int>? _v6Groups(String text) {
+  final halves = text.split('::');
+  if (halves.length > 2) {
+    return null;
+  }
+  List<int>? parse(String part) {
+    if (part.isEmpty) {
+      return <int>[];
+    }
+    final out = <int>[];
+    final pieces = part.split(':');
+    for (var i = 0; i < pieces.length; i++) {
+      final piece = pieces[i];
+      if (i == pieces.length - 1 && piece.contains('.')) {
+        final octets = piece.split('.');
+        if (octets.length != 4) {
+          return null;
+        }
+        final bytes = [for (final o in octets) int.tryParse(o)];
+        if (bytes.any((b) => b == null || b < 0 || b > 255)) {
+          return null;
+        }
+        out
+          ..add(bytes[0]! << 8 | bytes[1]!)
+          ..add(bytes[2]! << 8 | bytes[3]!);
+        continue;
+      }
+      if (!RegExp(r'^[0-9a-f]{1,4}$').hasMatch(piece)) {
+        return null;
+      }
+      out.add(int.parse(piece, radix: 16));
+    }
+    return out;
+  }
+
+  final head = parse(halves[0]);
+  if (head == null) {
+    return null;
+  }
+  if (halves.length == 1) {
+    return head.length == 8 ? head : null;
+  }
+  final tail = parse(halves[1]);
+  if (tail == null || head.length + tail.length > 7) {
+    return null;
+  }
+  return [...head, ...List.filled(8 - head.length - tail.length, 0), ...tail];
 }
 
 /// Who calls (SPEC.md § 5.1, § 5.4), and what they may do.
@@ -720,6 +785,12 @@ mixin _PairingPart on _AuthPart {
         'Too many pairing requests from this address.',
       );
     }
+    if (table.entries.length >= _pendingLimit) {
+      throw ServerProblem.slowDown(
+        table.interval,
+        'Too many pairings are waiting; try again later.',
+      );
+    }
     _Redeemed? invited;
     final invitation = raw['invitation'];
     if (invitation != null) {
@@ -749,12 +820,6 @@ mixin _PairingPart on _AuthPart {
         );
       }
       invited = redeemed;
-    }
-    if (table.entries.length >= _pendingLimit) {
-      throw ServerProblem.slowDown(
-        table.interval,
-        'Too many pairings are waiting; try again later.',
-      );
     }
     String code;
     do {

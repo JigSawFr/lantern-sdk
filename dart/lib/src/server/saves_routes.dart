@@ -378,6 +378,9 @@ extension _Backups on LanternServer {
     }
   }
 
+  /// The uploads an account may hold open at once.
+  static const int _uploadsOpen = 16;
+
   /// `POST <base>/v1/saves/{title_id}/uploads` (SPEC.md § 9.3).
   Future<ServerReply> _uploadOpen(
     ServerRequest request,
@@ -430,6 +433,18 @@ extension _Backups on LanternServer {
     );
     await _savesLock.run(() async {
       await _purgeUploads();
+      var open = 0;
+      for (final held in await saves.store.uploads()) {
+        if (held.user == session.user) {
+          open++;
+        }
+      }
+      if (open >= _uploadsOpen) {
+        throw ServerProblem.slowDown(
+          3600,
+          'At most $_uploadsOpen uploads open at once: finish or abandon one.',
+        );
+      }
       await saves.store.openUpload(session);
     });
     final address = '$base/v1/uploads/$id';
