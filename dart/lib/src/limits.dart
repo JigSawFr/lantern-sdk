@@ -301,6 +301,12 @@ String? ijsonProblem(String text) {
               final shown = token.length > 20 ? token.substring(0, 20) : token;
               return 'the integer $shown is beyond 2**53 - 1';
             }
+          } else {
+            final d = double.tryParse(token);
+            if (d == null || d.isInfinite || d.isNaN) {
+              final shown = token.length > 20 ? token.substring(0, 20) : token;
+              return "the number $shown is beyond a double's range";
+            }
           }
           i = j;
         } else {

@@ -95,7 +95,7 @@ function fileOf(c: Case): Uint8Array {
 }
 
 describe("chunks.json (SPEC.md § 22)", () => {
-  test("[L-22.2-1] the gear table: first values, last, and the SHA-256 of the whole table", () => {
+  test("[§ 22.2] the gear table: first values, last, and the SHA-256 of the whole table", () => {
     const { high, low } = chunks.gearTable();
     const at = (i: number): string =>
       high[i]?.toString(16).padStart(8, "0") + (low[i]?.toString(16).padStart(8, "0") ?? "");
