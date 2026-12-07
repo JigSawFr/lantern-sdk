@@ -38,6 +38,8 @@ struct AuthRuntime
 {
     // "<keyid> <nonce>" -> when it may be forgotten
     std::pmr::unordered_map<String, std::int64_t> nonces;
+    // keyid -> how many of `nonces` are its
+    std::pmr::unordered_map<String, std::uint32_t> nonce_counts;
     std::int64_t next_prune = 0;
     // address -> the seconds its recent events happened at
     std::pmr::unordered_map<String, Vector<std::int64_t>> pairing_hits;
@@ -49,6 +51,7 @@ struct AuthRuntime
 
     explicit AuthRuntime(const Allocator& memory)
         : nonces(memory)
+        , nonce_counts(memory)
         , pairing_hits(memory)
         , invitation_hits(memory)
     {
@@ -653,6 +656,10 @@ void settle_if_pending(const ServerState& state);
 // epoch, floor and events are then those of the log.
 [[nodiscard]] Result<void> open_event_log(ServerState& state, RandomSource& random);
 void record_pairing_event(const ServerState& state, const PendingPairing& pairing);
+// The address a limit counts: an IPv4-mapped IPv6 address as its IPv4 one, any other IPv6 address as its /64
+// (a network hands a host a whole /64, so a count per full address is one a client walks around), an IPv4
+// address as it is. Text that is not an address is its own key.
+[[nodiscard]] String limiter_key(std::string_view remote, const Allocator& allocator);
 // The event `sync` (§ 18.2): a collection of the account `user` changed to revision `rev` (0: erased).
 void record_sync_event(
     const ServerState& state, std::string_view user, std::string_view collection, std::uint64_t rev);

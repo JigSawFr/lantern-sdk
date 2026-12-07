@@ -955,7 +955,8 @@ struct ServerOptions
     // (`auth.skew`), 60 to 900. A nonce is kept twice as long.
     std::uint32_t skew = default_skew;
     // The most nonces kept at once; past it, a signed request is a 429 until
-    // the oldest expire. A nonce is never forgotten early (L-5.4-9).
+    // the oldest expire; one device key (`keyid`) holds three quarters of it at most, so that one device
+    // cannot leave the others a 429. A nonce is never forgotten early (L-5.4-9).
     std::uint32_t nonce_limit = 65536;
     // The approval page (§ 5.2, § 5.3): a path of this server, which then
     // shows the code and the short fingerprint of `spki` and approves

@@ -397,7 +397,8 @@ server->approve_pairing(typed_code, "lea");              // the scopes asked for
   with `Accept-Signature`; a body that does not match its `Content-Digest` is a
   `422 digest_mismatch`. The window (`options.skew`, 300 s) and the replay
   memory (a nonce is kept per key for twice the window, in `options.nonce_limit`
-  entries; full, the server answers `429` rather than forget) are read from the
+  entries, three quarters of them at most for one key; full, the server answers
+  `429` rather than forget) are read from the
   `Clock` given to `Server::create()`. A pairing made with a key polls with
   requests signed by it. `options.bound_only` refuses tokens without a key.
 
@@ -442,7 +443,11 @@ tests and demos. To keep a large save out of memory, an adapter that does
 not buffer a body sets `ServerRequest::stream` (a `BodyReader`) and
 `stream_length` and leaves `body` empty; the server reads it on the upload
 routes alone and answers 413 on any other. The POSIX listener does so for a
-body above `max_body` and up to `ListenOptions::max_stream`.
+body above `max_body` and up to `ListenOptions::max_stream`. A streamed body and a
+response have `ListenOptions::deadline` in all, plus what their size needs at
+`min_rate` (4096 bytes per second by default): a client that reads or sends a
+byte at a time is dropped. Pairing and invitation limits count an IPv6 address
+as its /64 and an IPv4-mapped one as its IPv4 address.
 
 `AccountStore` is the app's own store behind a few methods (accounts, devices
 by token hash, pairings); each must be atomic and safe from several threads.
