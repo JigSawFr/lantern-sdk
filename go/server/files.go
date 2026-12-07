@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // File is a file the server serves (SPEC.md § 6.6): its size and SHA-256 are known beforehand (a

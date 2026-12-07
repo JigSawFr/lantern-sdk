@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strconv"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Syncer syncs one profile with one server (SPEC.md § 20): the collections its user agreed to, and

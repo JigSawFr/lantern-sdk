@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/schema"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/schema"
 )
 
 // What a MemoryLibrary holds beyond its apps: titles, homebrew, cheat sets, sections, images, and the journal of

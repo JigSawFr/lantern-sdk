@@ -29,7 +29,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/JigSawFr/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go"
 )
 
 //go:embed v1/*.json

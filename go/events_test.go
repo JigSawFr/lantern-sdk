@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 func parse(t *testing.T, p *lantern.SSEParser, chunks ...string) []lantern.SSEBlock {

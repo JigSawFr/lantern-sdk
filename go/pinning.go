@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
+	"github.com/boreale-labs/lantern-sdk/go/internal/fsx"
 )
 
 // ErrNewerOnDisk is a file of a newer schema than this library reads: it is read as absent and

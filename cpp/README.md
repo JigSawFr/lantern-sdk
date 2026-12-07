@@ -1,7 +1,7 @@
 # Lantern for C++
 
 The C++23 client library of the [Lantern protocol](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme),
-for the consoles and the apps built with [Aurore](https://github.com/JigSawFr/Aurore):
+for the consoles and the apps built with [Aurore](https://github.com/boreale-labs/Aurore):
 `Lantern::lantern`, and two optional TLS transports, `Lantern::curl` and
 `Lantern::mbedtls`. It follows the specification's **draft 0.11**
 (`spec/`, pinned as a submodule of this repository).
@@ -713,7 +713,7 @@ and its generator only, and `python/tools/hostile_server.py` its
 integration tests. A sparse checkout keeps the rest out:
 
 ```sh
-git submodule add https://github.com/JigSawFr/lantern-sdk library/lantern-sdk
+git submodule add https://github.com/boreale-labs/lantern-sdk library/lantern-sdk
 git -C library/lantern-sdk sparse-checkout set cpp
 ```
 

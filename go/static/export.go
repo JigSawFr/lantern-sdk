@@ -20,10 +20,10 @@ import (
 	"strings"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/fold"
-	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
-	"github.com/JigSawFr/lantern-sdk/go/schema"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/fold"
+	"github.com/boreale-labs/lantern-sdk/go/internal/fsx"
+	"github.com/boreale-labs/lantern-sdk/go/schema"
 )
 
 // File is a file the library holds, which an export copies: its size and SHA-256 are known beforehand

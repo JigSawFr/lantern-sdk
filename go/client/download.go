@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/fsx"
 )
 
 // stream sends a call and gives the answer's body to read as it arrives, for a file too big to

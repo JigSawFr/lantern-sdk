@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Cheat sets (SPEC.md § 10).

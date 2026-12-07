@@ -11,8 +11,8 @@ import (
 	"os"
 	"strconv"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/fsx"
 )
 
 // DeltaReport says what a differential download saved (SPEC.md § 22.3).

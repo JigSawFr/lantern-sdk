@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/demo"
-	"github.com/JigSawFr/lantern-sdk/go/server"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/demo"
+	"github.com/boreale-labs/lantern-sdk/go/server"
 )
 
 // The families `events`, `peers`, `sync` and `deltas` (SPEC.md § 18 to § 20, § 22).

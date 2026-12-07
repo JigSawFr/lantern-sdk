@@ -14,7 +14,7 @@
     <Authors>JigSawFr</Authors>
     <Copyright>2026 JigSawFr</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/JigSawFr/lantern-sdk</RepositoryUrl>
+    <RepositoryUrl>https://github.com/boreale-labs/lantern-sdk</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://lantern.boreale.dev/?utm_source=nuget&amp;utm_medium=package</PackageProjectUrl>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>

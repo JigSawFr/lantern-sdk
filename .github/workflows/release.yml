@@ -221,7 +221,7 @@ jobs:
           mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
           cat SHA256SUMS
       # Who built each file, from which commit, with which workflow:
-      #   gh attestation verify FILE -R JigSawFr/lantern-sdk
+      #   gh attestation verify FILE -R boreale-labs/lantern-sdk
       # GitHub's attestations, signed through Sigstore (no cosign key: the
       # house signs nothing else with cosign, and SHA256SUMS is attested too).
       - name: Build provenance
@@ -229,7 +229,7 @@ jobs:
         with:
           subject-path: dist/*
       # Each package's SBOM, linked to the files it describes:
-      #   gh attestation verify FILE -R JigSawFr/lantern-sdk --predicate-type https://cyclonedx.org/bom
+      #   gh attestation verify FILE -R boreale-labs/lantern-sdk --predicate-type https://cyclonedx.org/bom
       - name: SBOM of the Python package
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
@@ -292,7 +292,7 @@ jobs:
   pypi:
     name: publish to PyPI
     needs: [ meta, attest ]
-    if: github.repository == 'JigSawFr/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
+    if: github.repository == 'boreale-labs/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment:
@@ -324,7 +324,7 @@ jobs:
   npm-publish:
     name: publish to npm
     needs: [ meta, attest ]
-    if: github.repository == 'JigSawFr/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
+    if: github.repository == 'boreale-labs/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment:
@@ -369,7 +369,7 @@ jobs:
   pub:
     name: publish to pub.dev
     needs: [ meta, attest ]
-    if: github.repository == 'JigSawFr/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
+    if: github.repository == 'boreale-labs/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment:
@@ -430,7 +430,7 @@ jobs:
   nuget:
     name: publish to NuGet
     needs: [ meta, attest ]
-    if: github.repository == 'JigSawFr/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
+    if: github.repository == 'boreale-labs/lantern-sdk' && (github.event_name == 'release' || inputs.publish)
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment:

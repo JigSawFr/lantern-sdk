@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Pairing is a pairing under way (SPEC.md § 5.2). Show Code, Verify and Fingerprint (the short

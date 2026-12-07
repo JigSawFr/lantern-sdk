@@ -9,7 +9,7 @@ SPDX-FileCopyrightText = "2026 JigSawFr"
 SPDX-License-Identifier = "MIT"
 
 # The Python library's models and schemas, generated from the specification's
-# (JigSawFr/lantern, MIT) by python/tools/generate.py.
+# (boreale-labs/lantern, MIT) by python/tools/generate.py.
 [[annotations]]
 path = ["python/src/lantern/_generated/**"]
 precedence = "override"
@@ -17,7 +17,7 @@ SPDX-FileCopyrightText = "2026 JigSawFr"
 SPDX-License-Identifier = "MIT"
 
 # The Rust library's structs and schemas, generated from the specification's
-# (JigSawFr/lantern, MIT) by rust/tools/generate.py.
+# (boreale-labs/lantern, MIT) by rust/tools/generate.py.
 [[annotations]]
 path = ["rust/src/generated/**"]
 precedence = "override"
@@ -25,7 +25,7 @@ SPDX-FileCopyrightText = "2026 JigSawFr"
 SPDX-License-Identifier = "MIT"
 
 # The Dart library's classes and schemas, generated from the specification's
-# (JigSawFr/lantern, MIT) by dart/tools/generate.py.
+# (boreale-labs/lantern, MIT) by dart/tools/generate.py.
 [[annotations]]
 path = ["dart/lib/src/generated/**"]
 precedence = "override"
@@ -33,7 +33,7 @@ SPDX-FileCopyrightText = "2026 JigSawFr"
 SPDX-License-Identifier = "MIT"
 
 # The C# library's classes and schemas, generated from the specification's
-# (JigSawFr/lantern, MIT) by dotnet/tools/generate.py.
+# (boreale-labs/lantern, MIT) by dotnet/tools/generate.py.
 [[annotations]]
 path = ["dotnet/src/Lantern.Protocol/Generated/**"]
 precedence = "override"

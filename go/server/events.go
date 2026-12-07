@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Events (SPEC.md § 18): what changed, pushed on a stream (Server-Sent Events) or read by long polling, to the

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/server"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/server"
 )
 
 // The families of titles, changes, sections, homebrew and cheats (SPEC.md § 6.4, § 6.5, § 7, § 8, § 10), and the

@@ -9,8 +9,8 @@ import (
 	"io"
 	"os"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/fsx"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/fsx"
 )
 
 // End-to-end encrypted save backups (SPEC.md § 9.4): the archive is encrypted on the device, with a

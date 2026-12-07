@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/demo"
-	"github.com/JigSawFr/lantern-sdk/go/static"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/demo"
+	"github.com/boreale-labs/lantern-sdk/go/static"
 )
 
 // folder is a folder of fictional files and the metadata that describes them.

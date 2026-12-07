@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
+	"github.com/boreale-labs/lantern-sdk/go/internal/rnd"
 )
 
 var uidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)

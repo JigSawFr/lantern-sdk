@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/client"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/client"
 )
 
 // depot is a small library server: it answers the library routes from what a test sets, and

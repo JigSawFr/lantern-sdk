@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/fold"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/fold"
 )
 
 // bodyLimit is a request document's largest body here, well within SPEC.md § 13's 32 MiB.

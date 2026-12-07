@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/client"
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/client"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
 )
 
 // The client against the specification's reference server (spec/server), started by the harness

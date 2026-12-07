@@ -19,7 +19,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-REPO=${LANTERN_REPO:-JigSawFr/lantern-sdk}
+REPO=${LANTERN_REPO:-boreale-labs/lantern-sdk}
 mode=${1:-}
 shift || true
 WORK=$(mktemp -d)

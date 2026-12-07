@@ -173,7 +173,7 @@ What the maintainer does once, before the first release, in this order.
    the maintainer as required reviewer if each publication should wait for
    an approval.
 3. **PyPI**: on <https://pypi.org/manage/account/publishing/>, a *pending
-   publisher* for the project `lantern-protocol`: owner `JigSawFr`,
+   publisher* for the project `lantern-protocol`: owner `boreale-labs`,
    repository `lantern-sdk`, workflow `release.yml`, environment `pypi`.
    The first release creates the project; no token, ever.
 4. **npm, the first version.** npm trusts a workflow only for a package
@@ -183,7 +183,7 @@ What the maintainer does once, before the first release, in this order.
    `npm` environment (not of the repository).
 5. **npm, after the first version**: in the package's settings on
    npmjs.com, *Trusted Publisher › GitHub Actions*: organization or user
-   `JigSawFr`, repository `lantern-sdk`, workflow `release.yml`,
+   `boreale-labs`, repository `lantern-sdk`, workflow `release.yml`,
    environment `npm`; then *Publishing access*: *Require two-factor
    authentication and disallow tokens*. Revoke the token, and delete the
    `NPM_TOKEN` secret: the next releases publish by OIDC alone.
@@ -197,7 +197,7 @@ What the maintainer does once, before the first release, in this order.
    it to a verified publisher, if there is one.
 7. **pub.dev, after the first version**: in the package's *Admin ›
    Automated publishing*, *Enable publishing from GitHub Actions*:
-   repository `JigSawFr/lantern-sdk`, tag pattern `v{{version}}`, and
+   repository `boreale-labs/lantern-sdk`, tag pattern `v{{version}}`, and
    *Require GitHub Actions environment*: `pub`. Then log out
    (`dart pub token remove`, and revoke the access at
    <https://myaccount.google.com/permissions>) and delete the
@@ -206,7 +206,7 @@ What the maintainer does once, before the first release, in this order.
    a package that does not exist yet can use: no token, not even for the
    first version. On <https://www.nuget.org/> (signed in as the
    maintainer): *Trusted Publishing*, a new policy for GitHub: repository
-   owner `JigSawFr`, repository `lantern-sdk`, workflow file `release.yml`,
+   owner `boreale-labs`, repository `lantern-sdk`, workflow file `release.yml`,
    environment `nuget`. Then the repository's *Settings › Secrets and
    variables › Actions › Variables*: `NUGET_USER`, the profile name on
    nuget.org (not an e-mail address). The package identifiers

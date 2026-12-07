@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/server"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/server"
 )
 
 // B16: the limits count an IPv6 host as its /64, an invitation is spent only by a pairing that can use it, and a

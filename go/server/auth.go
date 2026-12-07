@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Who calls, and what they may do (SPEC.md § 4.2, § 5.1).

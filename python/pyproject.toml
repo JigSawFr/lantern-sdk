@@ -51,11 +51,11 @@ zstd = ["backports.zstd>=1.0; python_full_version < '3.14'"]
 lantern-static = "lantern.static:main"
 
 [project.urls]
-Homepage = "https://github.com/JigSawFr/lantern-sdk"
-Specification = "https://github.com/JigSawFr/lantern"
-Issues = "https://github.com/JigSawFr/lantern-sdk/issues"
-Changelog = "https://github.com/JigSawFr/lantern-sdk/blob/main/CHANGELOG.md"
-Releases = "https://github.com/JigSawFr/lantern-sdk/releases"
+Homepage = "https://github.com/boreale-labs/lantern-sdk"
+Specification = "https://github.com/boreale-labs/lantern"
+Issues = "https://github.com/boreale-labs/lantern-sdk/issues"
+Changelog = "https://github.com/boreale-labs/lantern-sdk/blob/main/CHANGELOG.md"
+Releases = "https://github.com/boreale-labs/lantern-sdk/releases"
 
 [dependency-groups]
 # The tests' runner alone: the CI's job for the core without any extra installs

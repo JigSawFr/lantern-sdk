@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Signed requests (SPEC.md § 5.4, RFC 9421), as a server checks them: the strict form of

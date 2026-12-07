@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/demo"
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
-	"github.com/JigSawFr/lantern-sdk/go/server"
+	"github.com/boreale-labs/lantern-sdk/go/internal/demo"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
+	"github.com/boreale-labs/lantern-sdk/go/server"
 )
 
 // LEVELS are the conformance levels the demo server reaches (SPEC.md § 17), to a caller with a token that may read

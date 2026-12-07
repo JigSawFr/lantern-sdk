@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JigSawFr/lantern-sdk/go/discovery"
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
+	"github.com/boreale-labs/lantern-sdk/go/discovery"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
 )
 
 func TestReadReply(t *testing.T) {

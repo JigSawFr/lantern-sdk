@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/client"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/client"
 )
 
 // uploadServer is a server whose uploads announce chunk as their chunk size, and counts the PATCH it gets.

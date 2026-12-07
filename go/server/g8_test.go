@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/server"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/server"
 )
 
 // The family `saves`, `encrypted_saves`, `requests` and `admin` (SPEC.md § 5.5, § 5.7, § 9, § 11).

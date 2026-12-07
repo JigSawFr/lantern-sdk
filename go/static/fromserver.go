@@ -6,7 +6,7 @@ import (
 	"context"
 	"io"
 
-	"github.com/JigSawFr/lantern-sdk/go/server"
+	"github.com/boreale-labs/lantern-sdk/go/server"
 )
 
 // FromServer is the Source of a server's library (server.Library, which holds apps for now): its apps

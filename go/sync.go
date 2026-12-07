@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/model"
+	"github.com/boreale-labs/lantern-sdk/go/internal/model"
 )
 
 // Sync (SPEC.md § 20): a user's wishes, and what each of their devices has installed, kept by their

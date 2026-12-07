@@ -23,7 +23,7 @@ endforeach ()
 project(LanternC
     VERSION ${LANTERN_C_VERSION}
     DESCRIPTION "C API of the Lantern protocol's client library"
-    HOMEPAGE_URL "https://github.com/JigSawFr/lantern-sdk"
+    HOMEPAGE_URL "https://github.com/boreale-labs/lantern-sdk"
     LANGUAGES C CXX)
 
 if (PROJECT_IS_TOP_LEVEL AND NOT CMAKE_CROSSCOMPILING)

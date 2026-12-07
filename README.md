@@ -6,7 +6,7 @@
 
 **Lantern · SDK · client · server**
 
-[![ci](https://github.com/JigSawFr/lantern-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/JigSawFr/lantern-sdk/actions/workflows/ci.yml)
+[![ci](https://github.com/boreale-labs/lantern-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/boreale-labs/lantern-sdk/actions/workflows/ci.yml)
 [![Coming soon](https://img.shields.io/badge/status-coming%20soon-orange.svg)](https://sdk.lantern.boreale.dev/?utm_source=github&utm_medium=readme)
 [![Lantern draft 0.11](https://img.shields.io/badge/Lantern-draft%200.11-blue.svg)](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSES/MIT.txt)
@@ -21,7 +21,7 @@
 
 ---
 
-Client and server libraries for the [Lantern protocol](https://github.com/JigSawFr/lantern), the open, versioned REST/JSON protocol between console homebrews and the library servers people run at home for their own games. The specification lives at [lantern.boreale.dev](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme) and is pinned here as a submodule; the libraries share the same types, generated from its schemas.
+Client and server libraries for the [Lantern protocol](https://github.com/boreale-labs/lantern), the open, versioned REST/JSON protocol between console homebrews and the library servers people run at home for their own games. The specification lives at [lantern.boreale.dev](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme) and is pinned here as a submodule; the libraries share the same types, generated from its schemas.
 
 > [!WARNING]
 > **Coming soon.** The protocol is a draft (0.11) and these APIs change until 1.0. The libraries are complete for the draft and pass its conformance suite in CI, but no package is published before the first release.
@@ -41,11 +41,11 @@ Client and server libraries for the [Lantern protocol](https://github.com/JigSaw
 
 | Folder | Language | What it is |
 |---|---|---|
-| [`cpp/`](cpp/README.md) | C++23 | The client of consoles and of apps built with [Aurore](https://github.com/JigSawFr/Aurore), a server core and a peer's side; libcurl and mbedTLS transports |
+| [`cpp/`](cpp/README.md) | C++23 | The client of consoles and of apps built with [Aurore](https://github.com/boreale-labs/Aurore), a server core and a peer's side; libcurl and mbedTLS transports |
 | [`c/`](c/README.md) | C | A C ABI over the C++ client, for Swift and Kotlin (JNI); documents read through accessors generated from the schemas |
 | [`python/`](python/README.md) | Python 3.11+ | `lantern-protocol`: the client (sync and async), a server toolkit with Flask and FastAPI adapters, the generator of static libraries, the malicious test server |
 | [`typescript/`](typescript/README.md) | TypeScript | `lantern-protocol`: the client for browsers and Node, with no runtime dependency, and a server toolkit for Node and web Requests (Hono) |
-| [`go/`](go/README.md) | Go 1.25+ | `github.com/JigSawFr/lantern-sdk/go`: being built, family by family: a full client; the server's `library`, `pairing` and `signatures`; and static libraries read and written, with a `lantern-static` command |
+| [`go/`](go/README.md) | Go 1.25+ | `github.com/boreale-labs/lantern-sdk/go`: being built, family by family: a full client; the server's `library`, `pairing` and `signatures`; and static libraries read and written, with a `lantern-static` command |
 | [`rust/`](rust/README.md) | Rust 1.90+ | `lantern-protocol`: the documents as typed structs generated from the schemas, the core without input or output (canonical JSON, digests, key fingerprints, limits, problems, profiles), signed requests, and a client over a `Transport` that reads twelve families (the library with its titles and changes, sections, homebrew, cheats, requests, saves and encrypted saves, pairing, signed requests, administration); an HTTP transport with the server's key pinned (feature `http`); LAN discovery (the datagram); the server toolkit (feature `server`: the `library` family with its titles, changes, sections, homebrew and cheats, tokens, pairing with an approval page and invitations, rating caps, signed requests, saves and encrypted saves, requests, the administration, events, the grants of `peers`, `sync`, `deltas` with the chunk indexes it cuts, DNS-SD, over axum with feature `axum`, and the generator of static libraries, written to a folder or any sink); the remaining slices follow |
 | [`dotnet/`](dotnet/README.md) | .NET 10+ | `Lantern.Protocol` (NuGet): being built, slice by slice; so far the documents as typed classes generated from the schemas (and a validator of them), the core (limits, a JSON reader that keeps to them, canonical JSON, digests, error answers, rating caps, platform profiles), the device keys and signed requests (Ed25519, RFC 9421, the strict equation) and most of the client: LAN discovery, the handshake, pairing, the token, the server's key pinned, over an `HttpClient` transport, the library, titles, changes, shelves and resumable downloads, homebrew (paths, manifests, the author's signature, the install plan), cheats, requests, saves (resumable and end-to-end encrypted) and the administration; events (Server-Sent Events and long polling), mirrors and peers with their grants, sync (merge, consent, generations) differential downloads and static libraries (read from a folder or a web host, and written from a library), all of it run against the malicious test server in CI; and the server toolkit (`LanternServer`, over ASP.NET Core with `MapLantern`: the `library` family, answering the specification's conformance suite at Lantern Core, with accounts and tokens, pairing with an approval page and invitations, and the signed requests of tokens bound to a device key, with LAN discovery by datagram and DNS-SD), with its titles, changes, sections, homebrew and cheats, saves (encrypted ones too), requests and the administration, events (a stream and a long poll), grants for peers, sync and chunk indexes for differential downloads, with br, zstd and gzip |
 | [`dart/`](dart/README.md) | Dart 3.10+ (Flutter included) | `lantern_protocol`: the documents as typed classes generated from the schemas, and the core without input or output (canonical JSON, digests, key fingerprints, the `schema` rule, error answers, limits, profiles) and the device keys and signed requests (ed25519, RFC 9421, the strict equation); the client (handshake, library, titles, downloads, pairing, homebrew, saves, cheats, requests, administration) over a transport it is given, `dart:io`'s (pinned and verified) and `fetch()`'s (Flutter web, the browser); the rest of the client (events, peers, sync, saves, deltas, static libraries, discovery) is there, and the server toolkit (`LanternServer`: the library with its apps, titles, changes, sections, homebrew and cheats, saves (encrypted ones too), requests and the administration with invitations, pairing and signed requests, events (the stream and the long poll), the grants of `peers`, `sync`, `deltas` with the chunk indexes it cuts, answers in br, zstd or gzip, over `dart:io` or `shelf`; answering LAN discovery and advertising over DNS-SD; and the generator of static libraries), so that it offers every family |
@@ -167,7 +167,7 @@ Each family of the specification (SPEC.md § 4.2), read as a client and served (
 
 ## 📦 Install
 
-**Coming soon**: nothing is released yet, so there is no install line to copy. One version for the whole SDK, the same in every language, with notes by language: the C++ library and the C API as source and as CMake packages built for Linux x86_64, the Python package `lantern-protocol` on PyPI, the npm package `lantern-protocol` and the Dart package `lantern_protocol` on pub.dev, all on [the releases page](https://github.com/JigSawFr/lantern-sdk/releases). Every file is built by this repository's CI from the tag, reproducibly, with its SBOM, and attested (SLSA build provenance, through Sigstore); the packages are published by trusted publishing, without any token. [SECURITY.md](SECURITY.md#verifying-a-release) says how to check a file, [RELEASING.md](RELEASING.md) how a release is made.
+**Coming soon**: nothing is released yet, so there is no install line to copy. One version for the whole SDK, the same in every language, with notes by language: the C++ library and the C API as source and as CMake packages built for Linux x86_64, the Python package `lantern-protocol` on PyPI, the npm package `lantern-protocol` and the Dart package `lantern_protocol` on pub.dev, all on [the releases page](https://github.com/boreale-labs/lantern-sdk/releases). Every file is built by this repository's CI from the tag, reproducibly, with its SBOM, and attested (SLSA build provenance, through Sigstore); the packages are published by trusted publishing, without any token. [SECURITY.md](SECURITY.md#verifying-a-release) says how to check a file, [RELEASING.md](RELEASING.md) how a release is made.
 
 ## 🎮 Try it first
 
@@ -181,11 +181,11 @@ The website first: [sdk.lantern.boreale.dev](https://sdk.lantern.boreale.dev/?ut
 
 [CONTRIBUTING.md](CONTRIBUTING.md) · [Releasing](RELEASING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md)
 
-Issues and pull requests go on this repository. A change to the protocol itself is proposed in [the specification's repository](https://github.com/JigSawFr/lantern). A security flaw is reported privately, as [SECURITY.md](SECURITY.md) says.
+Issues and pull requests go on this repository. A change to the protocol itself is proposed in [the specification's repository](https://github.com/boreale-labs/lantern). A security flaw is reported privately, as [SECURITY.md](SECURITY.md) says.
 
 ## 🧭 How it's made
 
-[![Human-led, AI-assisted](https://raw.githubusercontent.com/JigSawFr/boreale/main/branding/badge-ai.svg)](https://boreale.dev/how/?utm_source=github&utm_medium=readme)
+[![Human-led, AI-assisted](https://raw.githubusercontent.com/boreale-labs/boreale/main/branding/badge-ai.svg)](https://boreale.dev/how/?utm_source=github&utm_medium=readme)
 
 Lantern SDK is built by [JigSawFr](https://github.com/JigSawFr), a full-stack
 engineer who has shipped production software for years, with AI coding
@@ -200,6 +200,6 @@ Nothing in these libraries calls an AI service. More on [boreale.dev](https://bo
 
 ## 📜 License and credits
 
-**MIT**, see [`LICENSES/MIT.txt`](LICENSES/MIT.txt); every file says its licence ([REUSE](https://reuse.software/)). Maintained by [JigSawFr](https://github.com/JigSawFr), part of [Boréale](https://boreale.dev/?utm_source=github&utm_medium=readme) with [PlayGuard](https://github.com/JigSawFr/PlayGuard), [PlayShelf](https://github.com/JigSawFr/PlayShelf) and [Aurore](https://github.com/JigSawFr/Aurore).
+**MIT**, see [`LICENSES/MIT.txt`](LICENSES/MIT.txt); every file says its licence ([REUSE](https://reuse.software/)). Maintained by [JigSawFr](https://github.com/JigSawFr), part of [Boréale](https://boreale.dev/?utm_source=github&utm_medium=readme) with [PlayGuard](https://github.com/boreale-labs/PlayGuard), [PlayShelf](https://github.com/boreale-labs/PlayShelf) and [Aurore](https://github.com/boreale-labs/Aurore).
 
 The C++ library vendors [Monocypher](https://monocypher.org/) (BSD-2-Clause or CC0) and, for its tests, [doctest](https://github.com/doctest/doctest) (MIT): see [`cpp/THIRD_PARTY_NOTICES.md`](cpp/THIRD_PARTY_NOTICES.md).

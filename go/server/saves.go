@@ -18,7 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Save backups (SPEC.md § 9), and end-to-end encrypted ones (§ 9.4), which the server keeps as they come.

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // DiscoveryPort is the UDP port of LAN discovery (SPEC.md § 4.1).

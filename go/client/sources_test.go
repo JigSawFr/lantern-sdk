@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/client"
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/client"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
 )
 
 // A server that offers grants, with a grant key of its own, and a file.

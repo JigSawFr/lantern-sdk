@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/rnd"
 )
 
 // CodeAlphabet is the pairing alphabet (SPEC.md § 5.2): no 0, O, 1 or I.

@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/http"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Differential updates (SPEC.md § 22): a library that gives `chunks` to an app or a package (its index, written once)

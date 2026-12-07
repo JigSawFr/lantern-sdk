@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/model"
+	"github.com/boreale-labs/lantern-sdk/go/internal/model"
 )
 
 // DocumentError is a document that breaks the specification: malformed JSON, a missing field, a

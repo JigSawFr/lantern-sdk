@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/fold"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/fold"
 )
 
 // Homebrew (SPEC.md § 8.5).

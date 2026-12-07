@@ -1,6 +1,6 @@
 # lantern-protocol
 
-The Python library of the [Lantern protocol](https://github.com/JigSawFr/lantern),
+The Python library of the [Lantern protocol](https://github.com/boreale-labs/lantern),
 the open REST/JSON protocol between console homebrews and the library
 servers people run at home for their own games
 ([lantern.boreale.dev](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme)):

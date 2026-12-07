@@ -1,6 +1,6 @@
 # Contributing
 
-The libraries follow the [Lantern specification](https://github.com/JigSawFr/lantern):
+The libraries follow the [Lantern specification](https://github.com/boreale-labs/lantern):
 a change to the protocol is proposed there first, then implemented here in
 every language at once.
 

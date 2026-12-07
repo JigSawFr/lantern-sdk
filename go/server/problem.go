@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // ProblemLanguage is the language of the server's own texts, the titles and details of errors

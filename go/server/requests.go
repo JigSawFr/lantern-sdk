@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Requests for games (SPEC.md § 11): an account asks its server for a game it does not have; its admin adds it, or

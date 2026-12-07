@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/client"
-	"github.com/JigSawFr/lantern-sdk/go/internal/coding"
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/client"
+	"github.com/boreale-labs/lantern-sdk/go/internal/coding"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
 )
 
 // shelf is a small Lantern server for the tests: the handshake, pairing and one signed route.

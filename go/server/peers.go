@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Mirrors and peers (SPEC.md § 19): a server offers `peers` when it holds a grant key (Options.GrantKey). A mirror is an

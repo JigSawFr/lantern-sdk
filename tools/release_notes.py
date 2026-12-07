@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = "https://github.com/JigSawFr/lantern-sdk"
+REPO = "https://github.com/boreale-labs/lantern-sdk"
 
 # Scope -> language; any other scope (sdk, spec, repo, release…) is everyone's
 LANGUAGES = {"cpp": "C++", "c": "C", "python": "Python", "typescript": "TypeScript", "dart": "Dart", "dotnet": "C#"}
@@ -93,7 +93,7 @@ def notes(version: str, sums_path: Path | None) -> str:
         out += [summary.read_text(encoding="utf-8").strip(), ""]
     out += [
         f"One version for the whole SDK, {version}, in every language. Each library follows a draft of "
-        "[the Lantern specification](https://github.com/JigSawFr/lantern):",
+        "[the Lantern specification](https://github.com/boreale-labs/lantern):",
         "",
         "| Language | Package | Specification | Get it |",
         "|---|---|---|---|",
@@ -152,10 +152,10 @@ def notes(version: str, sums_path: Path | None) -> str:
         "(CycloneDX), attested with it. `SHA256SUMS` lists every file.",
         "",
         "```sh",
-        f"gh release download {tag} -R JigSawFr/lantern-sdk",
+        f"gh release download {tag} -R boreale-labs/lantern-sdk",
         "sha256sum -c SHA256SUMS",
-        f"gh attestation verify lantern-sdk-{version}.tar.gz -R JigSawFr/lantern-sdk",
-        f"gh attestation verify lantern-cpp-{version}-linux-x86_64.tar.gz -R JigSawFr/lantern-sdk \\",
+        f"gh attestation verify lantern-sdk-{version}.tar.gz -R boreale-labs/lantern-sdk",
+        f"gh attestation verify lantern-cpp-{version}-linux-x86_64.tar.gz -R boreale-labs/lantern-sdk \\",
         "    --predicate-type https://cyclonedx.org/bom",
         "```",
         "",

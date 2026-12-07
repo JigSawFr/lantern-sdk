@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"io"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/static"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/static"
 )
 
 // StaticSource is the demo as a static library's source (SPEC.md § 21): the library's apps and their

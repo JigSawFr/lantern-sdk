@@ -29,7 +29,7 @@ import boreale_site as boreale  # noqa: E402  (library/boreale-site)
 from boreale_site import CODES, LANGUAGES, OG_LOCALES, fill, folder  # noqa: E402
 
 SITE = ROOT / "site"
-REPO = "https://github.com/JigSawFr/lantern-sdk"
+REPO = "https://github.com/boreale-labs/lantern-sdk"
 LANTERN_URL = "https://lantern.boreale.dev/"
 BRIDGE_URL = "https://bridge.lantern.boreale.dev/"
 # This site in boreale-site's sites.json: its address, its utm_source, its place in the menu.

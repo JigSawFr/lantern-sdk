@@ -5,7 +5,7 @@ package lantern
 import (
 	"encoding/json"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/model"
+	"github.com/boreale-labs/lantern-sdk/go/internal/model"
 )
 
 // Genres Genres of a title or a homebrew (SPEC.md § 7.1).

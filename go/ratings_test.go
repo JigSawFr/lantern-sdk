@@ -5,8 +5,8 @@ package lantern_test
 import (
 	"testing"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
 )
 
 func TestRatingCapVectors(t *testing.T) {

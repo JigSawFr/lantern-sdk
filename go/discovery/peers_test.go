@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JigSawFr/lantern-sdk/go/discovery"
+	"github.com/boreale-labs/lantern-sdk/go/discovery"
 )
 
 const peerReply = `{"schema":1,"lantern":"peer","uid":"p1","name":"Lea's Switch","port":47116,"base":"/lantern","tls":false,"slots":2,"servers":["s1","s2"]}`

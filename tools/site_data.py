@@ -36,7 +36,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "sdk.json"
 SCHEMA = 1
-REPOSITORY = "https://github.com/JigSawFr/lantern-sdk"
+REPOSITORY = "https://github.com/boreale-labs/lantern-sdk"
 
 #: What cannot be read from the sources: how each language is used. `install` is for after the first release.
 LANGUAGES: list[dict[str, Any]] = [
@@ -58,7 +58,7 @@ LANGUAGES: list[dict[str, Any]] = [
     },
     {
         "id": "go", "name": "Go", "folder": "go", "status": "building", "role": "both",
-        "package": "github.com/JigSawFr/lantern-sdk/go", "install": "go get github.com/JigSawFr/lantern-sdk/go",
+        "package": "github.com/boreale-labs/lantern-sdk/go", "install": "go get github.com/boreale-labs/lantern-sdk/go",
         "adapters": ["net/http"],
     },
     {

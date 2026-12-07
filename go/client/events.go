@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // An open stream (SPEC.md § 18.1) is read over the client's own transport, for a server needs

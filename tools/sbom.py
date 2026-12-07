@@ -54,7 +54,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NOTICES = ROOT / "cpp" / "THIRD_PARTY_NOTICES.md"
-REPO = "https://github.com/JigSawFr/lantern-sdk"
+REPO = "https://github.com/boreale-labs/lantern-sdk"
 # A fixed namespace, so that the same content always gets the same serial number
 NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, REPO)
 
@@ -153,7 +153,7 @@ def library(name: str, version: str, description: str, extra: dict[str, object] 
         "version": version,
         "description": description,
         "licenses": [{"license": {"id": "MIT"}}],
-        "purl": f"pkg:github/JigSawFr/lantern-sdk@v{version}",
+        "purl": f"pkg:github/boreale-labs/lantern-sdk@v{version}",
         "externalReferences": [{"type": "vcs", "url": f"{REPO}.git"}, {"type": "website", "url": REPO}],
     }
     component.update(extra or {})
