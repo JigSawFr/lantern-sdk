@@ -295,50 +295,6 @@ extension _Admin on LanternServer {
     return _noContent(request);
   }
 
-  /// Deletes an account and what is kept for it (SPEC.md § 5.7, L-5.7-7): its
-  /// devices, invitations, pairings approved and not yet collected, save
-  /// backups and requests. For an application's own pages; the administration
-  /// API's `DELETE` does the same after its checks.
-  ///
-  /// Throws a [ServerProblem] of 404 for an unknown account, of 409 for one
-  /// the store will not delete or when this server has no administration of
-  /// accounts.
-  Future<void> deleteAccount(String name) async {
-    final gate = _pairingGate();
-    final admin = gate.auth.admin;
-    if (admin == null) {
-      throw _conflict("This server's accounts cannot be deleted here.");
-    }
-    try {
-      if (!await admin.deleteUser(name)) {
-        throw ServerProblem.notFound('No such account.');
-      }
-    } on AdminException catch (error) {
-      if (error.failure == AdminFailure.kept) {
-        throw _conflict(
-          "This account is defined by the server's configuration: it is not "
-          'deleted here.',
-        );
-      }
-      rethrow;
-    }
-    // The invitations, the devices and the pairings of the account, at once.
-    for (final i in await admin.invitations()) {
-      if (i.user == name) {
-        await admin.revokeInvitation(i.id);
-      }
-    }
-    for (final (hash, record) in await gate.auth.tokens.list()) {
-      if (record.account == name) {
-        await gate.auth.tokens.revoke(hash);
-      }
-    }
-    await _revokePairingTokensOf(name);
-    await _forgetSaves(name);
-    await _forgetRequests(name);
-    await _forgetSync(name);
-  }
-
   /// Revokes the tokens of [account] that a pairing approved and no device has
   /// collected yet.
   Future<void> _revokePairingTokensOf(String account) async {
@@ -701,4 +657,52 @@ Future<_Redeemed?> _redeem(
     return null;
   }
   return _Redeemed(redeemed.user, scopes, redeemed.ratingCap, redeemed.id);
+}
+
+/// What an application calls on a [LanternServer] to run its accounts: its own
+/// pages' side of the administration (SPEC.md § 5.7).
+extension AccountAdministration on LanternServer {
+  /// Deletes an account and what is kept for it (SPEC.md § 5.7, L-5.7-7): its
+  /// devices, invitations, pairings approved and not yet collected, save
+  /// backups and requests. For an application's own pages; the administration
+  /// API's `DELETE` does the same after its checks.
+  ///
+  /// Throws a [ServerProblem] of 404 for an unknown account, of 409 for one
+  /// the store will not delete or when this server has no administration of
+  /// accounts.
+  Future<void> deleteAccount(String name) async {
+    final gate = _pairingGate();
+    final admin = gate.auth.admin;
+    if (admin == null) {
+      throw _conflict("This server's accounts cannot be deleted here.");
+    }
+    try {
+      if (!await admin.deleteUser(name)) {
+        throw ServerProblem.notFound('No such account.');
+      }
+    } on AdminException catch (error) {
+      if (error.failure == AdminFailure.kept) {
+        throw _conflict(
+          "This account is defined by the server's configuration: it is not "
+          'deleted here.',
+        );
+      }
+      rethrow;
+    }
+    // The invitations, the devices and the pairings of the account, at once.
+    for (final i in await admin.invitations()) {
+      if (i.user == name) {
+        await admin.revokeInvitation(i.id);
+      }
+    }
+    for (final (hash, record) in await gate.auth.tokens.list()) {
+      if (record.account == name) {
+        await gate.auth.tokens.revoke(hash);
+      }
+    }
+    await _revokePairingTokensOf(name);
+    await _forgetSaves(name);
+    await _forgetRequests(name);
+    await _forgetSync(name);
+  }
 }
