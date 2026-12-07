@@ -35,9 +35,13 @@ type nonces struct {
 	mu    sync.Mutex
 	keep  time.Duration
 	limit int
-	seen  map[[2]string]time.Time
-	order []nonceEntry // oldest first: every nonce is kept as long as another, so the expired are at the front
-	head  int
+	// perKey is what one key may hold of the limit: three quarters of it, so that a device that signs
+	// without end cannot leave the others a 429
+	perKey int
+	held   map[string]int
+	seen   map[[2]string]time.Time
+	order  []nonceEntry // oldest first: every nonce is kept as long as another, so the expired are at the front
+	head   int
 }
 
 type nonceEntry struct {
@@ -46,7 +50,7 @@ type nonceEntry struct {
 }
 
 func newNonces(skew time.Duration) *nonces {
-	return &nonces{keep: 2 * skew, limit: 200000, seen: map[[2]string]time.Time{}}
+	return &nonces{keep: 2 * skew, limit: 200000, perKey: 150000, held: map[string]int{}, seen: map[[2]string]time.Time{}}
 }
 
 type nonceTake int
@@ -62,6 +66,11 @@ func (n *nonces) take(keyID, nonce string, now time.Time) nonceTake {
 	defer n.mu.Unlock()
 	for n.head < len(n.order) && !n.order[n.head].until.After(now) {
 		delete(n.seen, n.order[n.head].key)
+		if owner := n.order[n.head].key[0]; n.held[owner] <= 1 {
+			delete(n.held, owner)
+		} else {
+			n.held[owner]--
+		}
 		n.order[n.head] = nonceEntry{}
 		n.head++
 	}
@@ -73,9 +82,10 @@ func (n *nonces) take(keyID, nonce string, now time.Time) nonceTake {
 	if _, ok := n.seen[key]; ok {
 		return nonceReplayed
 	}
-	if len(n.seen) >= n.limit {
+	if len(n.seen) >= n.limit || n.held[keyID] >= n.perKey {
 		return nonceFull
 	}
+	n.held[keyID]++
 	until := now.Add(n.keep)
 	n.seen[key] = until
 	n.order = append(n.order, nonceEntry{key, until})
