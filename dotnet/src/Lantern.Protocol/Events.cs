@@ -46,6 +46,15 @@ public static class EventRules
     /// <summary>The longest wait between two attempts to connect (Annex B.2), in seconds.</summary>
     public const double BackoffLimit = 300;
 
+    /// <summary>The shortest wait a server may set with <c>retry</c>: none would reconnect without a pause, in milliseconds.</summary>
+    public const long MinRetry = 1000;
+
+    /// <summary>The longest wait a server may set with <c>retry</c> (or a shutdown's): a huge one would silence the stream for good, in milliseconds.</summary>
+    public const long MaxRetry = 300_000;
+
+    /// <summary><paramref name="ms"/> (a server's word) within <see cref="MinRetry"/> and <see cref="MaxRetry"/>.</summary>
+    public static long BoundRetry(long ms) => Math.Clamp(ms, MinRetry, MaxRetry);
+
     /// <summary>
     /// An event of SPEC.md § 18 from what the stream gave, or <c>null</c> when a reader skips it: a type it does not
     /// know, data that is not a JSON document with an integer <c>schema</c>, or of a newer schema (L-18.1-5).

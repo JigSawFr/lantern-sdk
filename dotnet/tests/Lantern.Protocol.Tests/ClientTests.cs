@@ -384,6 +384,8 @@ public sealed class ClientTests
     [InlineData("expires", "601")]
     [InlineData("expires", "0")]
     [InlineData("interval", "0")]
+    [InlineData("interval", "61")]
+    [InlineData("interval", "2147483648")]
     public async Task APairingCodeThatIsNotToBeShownIsRefused(string field, string value)
     {
         var transport = new FakeTransport(r => new Uri(r.Url).AbsolutePath == "/.well-known/lantern"
