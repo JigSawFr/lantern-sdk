@@ -297,6 +297,65 @@ public sealed class PeerTests
         Assert.DoesNotContain(transport.Requests, r => r.Url.Contains("/files/", StringComparison.Ordinal));
     }
 
+    private static Peer PeerAt(string address, params string[] servers) =>
+        new(address, 8080, "/lantern", false, "p", "Lea's Switch", 2, servers, "http://" + address + ":8080/lantern");
+
+    [Fact]
+    public async Task OnlyThePeersOfThisServerAreAskedAndTheGrantGoesToNoPublicAddress()
+    {
+        var (client, transport) = ClientWith(ShelfHello(), GrantDocument(), request => BytesAnswer(File, request, WithDigest()));
+        var peerTransport = new FakeTransport(_ => TransportResponse.Bytes(404, new Headers(), Array.Empty<byte>()));
+        var from = await client.DownloadViaAsync(
+            Say.Host + "/api/lantern/v1/files/f_1",
+            [],
+            new Expected(FileSha, File.Length),
+            new MemorySink(),
+            new Sources
+            {
+                Peers = [PeerAt("192.168.1.5", "another"), PeerAt("8.8.8.8", Uid), PeerAt("192.168.1.6", Uid)],
+                PeerTransport = peerTransport,
+            });
+        Assert.Equal(Source.Server, from);
+        var asked = Assert.Single(peerTransport.Requests);
+        Assert.StartsWith("http://192.168.1.6:8080/", asked.Url, StringComparison.Ordinal);
+        Assert.NotEmpty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task NoGrantIsAskedWhenNoPeerTakesThisServersGrants()
+    {
+        var (client, transport) = ClientWith(ShelfHello(), GrantDocument(), request => BytesAnswer(File, request, WithDigest()));
+        var peerTransport = new FakeTransport(request => BytesAnswer(File, request));
+        var from = await client.DownloadViaAsync(
+            Say.Host + "/api/lantern/v1/files/f_1",
+            [],
+            new Expected(FileSha, File.Length),
+            new MemorySink(),
+            new Sources { Peers = [PeerAt("192.168.1.5", "another")], PeerTransport = peerTransport });
+        Assert.Equal(Source.Server, from);
+        Assert.Empty(peerTransport.Requests);
+        Assert.DoesNotContain(transport.Requests, r => r.Url.Contains("/grants/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AtMostTwoPeersAreAsked()
+    {
+        var (client, _) = ClientWith(ShelfHello(), GrantDocument(), request => BytesAnswer(File, request, WithDigest()));
+        var peerTransport = new FakeTransport(_ => TransportResponse.Bytes(404, new Headers(), Array.Empty<byte>()));
+        var from = await client.DownloadViaAsync(
+            Say.Host + "/api/lantern/v1/files/f_1",
+            [],
+            new Expected(FileSha, File.Length),
+            new MemorySink(),
+            new Sources
+            {
+                Peers = [PeerAt("192.168.1.1", Uid), PeerAt("192.168.1.2", Uid), PeerAt("192.168.1.3", Uid), PeerAt("192.168.1.4", Uid)],
+                PeerTransport = peerTransport,
+            });
+        Assert.Equal(Source.Server, from);
+        Assert.Equal(2, peerTransport.Requests.Count);
+    }
+
     [Fact]
     public async Task AMirrorWithOtherBytesIsPassedByAndTheServerGivesTheFile()
     {

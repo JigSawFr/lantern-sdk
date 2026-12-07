@@ -350,6 +350,28 @@ void main() {
     );
   });
 
+  group('deleteAccount, for an application\'s own pages', () {
+    test('does what the administration API\'s DELETE does', () async {
+      running.accounts.insert(const AccountInfo('lea', ['library']));
+      running.tokens.insert(
+        tokenHash('tok_lea'),
+        const TokenRecord(
+          id: 'd_lea',
+          account: 'lea',
+          device: 'Lea phone',
+          scopes: ['library'],
+          created: 0,
+        ),
+      );
+      await running.server.deleteAccount('lea');
+      expect((await call('GET', '/saves', 'tok_lea')).status, 401);
+      await expectLater(
+        running.server.deleteAccount('lea'),
+        throwsA(isA<ServerProblem>().having((e) => e.status, 'status', 404)),
+      );
+    });
+  });
+
   group('devices', () {
     test('are listed, filtered and revoked at once', () async {
       final all = await call('GET', '/admin/devices', admin);

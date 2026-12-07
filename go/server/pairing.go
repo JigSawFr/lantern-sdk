@@ -10,6 +10,7 @@ import (
 	"html"
 	"math"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -421,16 +422,66 @@ func (s *Server) verifyURL(r *http.Request) (string, *Problem) {
 	return s.scheme(r) + "://" + strings.ToLower(host) + s.verify, nil
 }
 
-// clientAddr is the address a request counts against: its peer, or what the application names.
+// clientAddr is the address a request counts against: its peer, or what the application names. An IPv4-mapped IPv6
+// address counts as its IPv4 one and any other IPv6 address as its /64, since a network hands a host a whole /64 and
+// a limit per full address is one a client walks around.
 func (s *Server) clientAddr(r *http.Request) string {
+	var host string
 	if s.addrOf != nil {
-		return s.addrOf(r)
+		host = s.addrOf(r)
+	} else {
+		host = r.RemoteAddr
+		if i := strings.LastIndex(host, ":"); i >= 0 {
+			host = host[:i]
+		}
+		host = strings.Trim(host, "[]")
 	}
-	host := r.RemoteAddr
-	if i := strings.LastIndex(host, ":"); i >= 0 {
-		host = host[:i]
+	return limiterKey(host)
+}
+
+// limiterKey is host as a limit counts it; what is no IP address is kept as it is.
+func limiterKey(host string) string {
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
 	}
-	return strings.Trim(host, "[]")
+	ip = ip.WithZone("").Unmap()
+	if ip.Is6() {
+		return netip.PrefixFrom(ip, 64).Masked().Addr().String()
+	}
+	return ip.String()
+}
+
+// checkInvitedScopes is a 400 when the invitation of code is redeemable and holds none of the scopes asked, for the
+// account's too; it spends nothing. An invitation that is unknown is left to Redeem, which answers 410.
+func (s *Server) checkInvitedScopes(r *http.Request, admin AccountAdmin, code string, asked []string) *Problem {
+	list, err := admin.Invitations(r.Context())
+	if err != nil {
+		return s.fail(r, err)
+	}
+	typed := []byte(TypedCode(code))
+	var found *Invitation
+	for i := range list { // every code is compared, in time that tells nothing of which matched
+		if subtle.ConstantTimeCompare([]byte(TypedCode(list[i].Code)), typed) == 1 {
+			found = &list[i]
+		}
+	}
+	if found == nil {
+		return nil
+	}
+	account, err := s.accounts.User(r.Context(), found.User)
+	if err != nil {
+		return s.fail(r, err)
+	}
+	if account == nil {
+		return nil
+	}
+	for _, scope := range asked {
+		if slices.Contains(found.Scopes, scope) && slices.Contains(account.Scopes, scope) {
+			return nil
+		}
+	}
+	return badRequest("The invitation holds none of the scopes this device asks for.")
 }
 
 // handlePairStart is POST <base>/v1/pairing (SPEC.md § 5.2), without a token.
@@ -477,6 +528,10 @@ func (s *Server) handlePairStart(w http.ResponseWriter, r *http.Request) *Proble
 		}
 		admin, _ := s.accounts.(AccountAdmin)
 		if admin != nil {
+			// A device that asks for nothing the invitation can give is refused before the invitation is spent.
+			if p := s.checkInvitedScopes(r, admin, *req.Invitation, scopes); p != nil {
+				return p
+			}
 			found, err := admin.Redeem(r.Context(), *req.Invitation)
 			if err != nil {
 				return s.fail(r, err)

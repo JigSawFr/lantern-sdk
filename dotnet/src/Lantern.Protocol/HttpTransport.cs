@@ -20,6 +20,8 @@ public sealed class HttpTransport : ITransport, IDisposable
     private readonly HttpClient _http;
     private readonly bool _verify;
     private readonly X509Certificate2Collection _ca;
+    // The key the last handshake saw, by "host:port": concurrent requests to one host share an entry, so the
+    // key read back for a request is the last one seen for that host, not necessarily its own connection's.
     private readonly ConcurrentDictionary<string, string> _seen = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (string Seen, string Pinned)> _mismatches = new(StringComparer.Ordinal);
     private volatile string? _pin;

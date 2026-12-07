@@ -21,6 +21,11 @@ class Shape(unittest.TestCase):
         self.assertRegex(DOC["sdk"]["spec_draft"], r"^\d+\.\d+$")
         self.assertIsNone(DOC["sdk"]["release"])  # nothing is published yet
 
+    def test_c_readme_states_the_header_versions(self) -> None:
+        text = (site_data.ROOT / "c" / "README.md").read_text(encoding="utf-8")
+        draft, api = DOC["sdk"]["spec_draft"], DOC["sdk"]["c_api_version"]
+        self.assertIn(f"**draft {draft}** (C API version {api})", text)
+
     def test_every_language_is_listed_once(self) -> None:
         self.assertEqual([lang["id"] for lang in DOC["languages"]], ["cpp", "c", "python", "typescript", "go", "rust", "dart", "dotnet"])
         for lang in DOC["languages"]:

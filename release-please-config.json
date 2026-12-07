@@ -39,6 +39,7 @@
         { "type": "generic", "path": "dotnet/src/Lantern.Protocol/Release.cs" },
         { "type": "generic", "path": "dart/pubspec.yaml" },
         { "type": "generic", "path": "dart/CHANGELOG.md" },
+        { "type": "generic", "path": "dart/lib/src/release.dart" },
         { "type": "toml", "path": "rust/Cargo.lock", "jsonpath": "$.package[?(@.name=='lantern-protocol')].version" }
       ]
     }

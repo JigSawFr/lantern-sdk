@@ -199,17 +199,34 @@ fn a_full_nonce_cache_refuses_rather_than_evicts() {
     assert_eq!(cache.take("k", &n[0], 0.0), Take::Taken);
     assert_eq!(cache.take("k", &n[0], 0.0), Take::Replayed);
     assert_eq!(cache.take("other", &n[0], 0.0), Take::Taken);
-    for nonce in &n[1..9] {
-        assert_eq!(cache.take("k", nonce, 0.0), Take::Taken);
+    for (i, nonce) in n[1..9].iter().enumerate() {
+        // Several keys, so that none holds more than its share
+        assert_eq!(cache.take(&format!("k{}", i % 4), nonce, 0.0), Take::Taken);
     }
     assert_eq!(cache.len(), 10);
-    assert_eq!(cache.take("k", &n[10], 0.0), Take::Full);
+    assert_eq!(cache.take("k9", &n[10], 0.0), Take::Full);
     assert_eq!(cache.len(), 10);
     // None went before its time.
     assert_eq!(cache.take("k", &n[0], 9.0), Take::Replayed);
-    assert_eq!(cache.take("k", &n[8], 9.0), Take::Replayed);
+    assert_eq!(cache.take("k3", &n[8], 9.0), Take::Replayed);
     // The window is over: they go, and room is made.
     assert_eq!(cache.take("k", &n[0], 11.0), Take::Taken);
+    assert_eq!(cache.len(), 1);
+}
+
+#[test]
+fn one_key_cannot_fill_the_nonce_cache_for_the_others() {
+    let n = fresh_nonces(20);
+    let mut cache = NonceCache::new(10.0, 8); // a key holds 6 at most
+    for nonce in &n[..6] {
+        assert_eq!(cache.take("noisy", nonce, 0.0), Take::Taken);
+    }
+    assert_eq!(cache.take("noisy", &n[6], 0.0), Take::Full);
+    // The others still get in, and the noisy one's own are still replays
+    assert_eq!(cache.take("quiet", &n[6], 0.0), Take::Taken);
+    assert_eq!(cache.take("noisy", &n[0], 1.0), Take::Replayed);
+    // Its share is given back with the window
+    assert_eq!(cache.take("noisy", &n[7], 11.0), Take::Taken);
     assert_eq!(cache.len(), 1);
 }
 
