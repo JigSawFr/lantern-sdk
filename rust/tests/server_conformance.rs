@@ -315,6 +315,12 @@ fn run_suite(args: &[String], port: u16, required: &[&str], levels: &str) {
 
 fn python_available() -> bool {
     if std::env::var("LANTERN_PYTHON").is_err() {
+        // A run that lost its Python must not pass by checking nothing
+        assert!(
+            std::env::var("CI").as_deref() != Ok("true")
+                || std::env::var("LANTERN_PYTHON_OPTIONAL").is_ok(),
+            "LANTERN_PYTHON is not set under CI: no conformance suite to run"
+        );
         eprintln!("LANTERN_PYTHON is not set: no conformance suite to run");
         return false;
     }

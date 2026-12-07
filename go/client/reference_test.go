@@ -46,10 +46,7 @@ type reference struct {
 
 func startReference(t *testing.T, args ...string) *reference {
 	t.Helper()
-	python := os.Getenv("LANTERN_PYTHON")
-	if python == "" {
-		t.Skip("LANTERN_PYTHON is not set: no reference server to start")
-	}
+	python := testutil.Python(t, "reference server")
 	harness := filepath.Join(testutil.SpecDir(t), "..", "typescript", "test", "fixtures", "reference.py")
 	cmd := exec.Command(python, append([]string{harness}, args...)...)
 	stdin, err := cmd.StdinPipe()

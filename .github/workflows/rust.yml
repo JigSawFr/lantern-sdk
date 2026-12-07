@@ -80,6 +80,9 @@ jobs:
         run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
       - name: Tests
         run: cargo test --locked --all-features
+        env:
+          # No Python here: the tests that start one run in the jobs below
+          LANTERN_PYTHON_OPTIONAL: "1"
 
   conformance:
     name: the conformance suite against the Rust server
@@ -158,6 +161,7 @@ jobs:
       - name: Tests
         run: cargo +"$MSRV" test --locked --all-features
         env:
+          LANTERN_PYTHON_OPTIONAL: "1"
           # A newer compiler's lints are not the older one's business
           RUSTFLAGS: ""
 

@@ -85,3 +85,14 @@ updates:
     groups:
       tools:
         patterns: ["*"]
+
+  # The pinned commits of the submodules (the specification, the website's shared files), once a month
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(submodules)"
+    groups:
+      submodules:
+        patterns: ["*"]

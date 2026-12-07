@@ -48,14 +48,14 @@ if grep -qE '^\.github/(workflows/ci\.yml|scripts/|actions/)' <<< "$files"; then
 # release-please's files (release-check.yml).
 shared='^(spec|\.gitmodules|REUSE\.toml)$|^LICENSES/'
 declare -A pattern=(
-  [cpp]="^cpp/|^python/tools/hostile_server\.py$|^\.github/workflows/cpp\.yml$|$shared"
+  [cpp]="^cpp/|^python/(tools/hostile_server\.py|src/lantern/)|^\.github/workflows/cpp\.yml$|$shared"
   [c]="^c/|^cpp/|^\.github/workflows/c\.yml$|$shared"
   [python]="^python/|^\.github/workflows/python\.yml$|$shared"
-  [typescript]="^typescript/|^python/tools/hostile_server\.py$|^python/src/lantern/|^\.github/workflows/typescript\.yml$|$shared"
-  [go]="^go/|^python/tools/hostile_server\.py$|^\.github/workflows/go\.yml$|$shared"
-  [rust]="^rust/|^python/tools/hostile_server\.py$|^python/tools/generate\.py$|^\.github/workflows/rust\.yml$|$shared"
-  [dart]="^dart/|^python/tools/(generate|hostile_server)\.py$|^python/src/lantern/|^typescript/test/fixtures/reference\.py$|^\.github/workflows/dart\.yml$|$shared"
-  [dotnet]="^dotnet/|^python/tools/(generate|hostile_server)\.py$|^\.github/workflows/dotnet\.yml$|$shared"
+  [typescript]="^typescript/|^python/(tools/hostile_server\.py|src/lantern/)|^\.github/workflows/typescript\.yml$|$shared"
+  [go]="^go/|^typescript/test/fixtures/reference\.py$|^python/(tools/hostile_server\.py|src/lantern/)|^\.github/workflows/go\.yml$|$shared"
+  [rust]="^rust/|^python/(tools/hostile_server\.py|src/lantern/)|^python/tools/generate\.py$|^\.github/workflows/rust\.yml$|$shared"
+  [dart]="^dart/|^python/tools/generate\.py$|^python/(tools/hostile_server\.py|src/lantern/)|^typescript/test/fixtures/reference\.py$|^\.github/workflows/dart\.yml$|$shared"
+  [dotnet]="^dotnet/|^python/tools/generate\.py$|^python/(tools/hostile_server\.py|src/lantern/)|^\.github/workflows/dotnet\.yml$|$shared"
   [release]="^(cpp|c|python|typescript|go|rust|dart|tools)/|^(release-please-config|\.release-please-manifest)\.json$|^\.github/workflows/release[^/]*\.yml$"
   [workflows]='^\.github/'
 )
