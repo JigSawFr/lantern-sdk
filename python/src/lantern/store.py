@@ -2,6 +2,10 @@
 
 - a file of a newer `schema` than the program knows is read as absent, and
   never written over (save_document() raises NewerOnDisk);
+- a file that exists but cannot be read (corrupt, not an object, without a
+  `schema`) is read as absent by load_document(), but is never written over
+  either (save_document() raises UnreadableOnDisk): it may be the only copy of
+  what the user paired, and the operator decides what becomes of it;
 - a file written again keeps the keys the program does not know;
 - a file is written whole or not at all (a temporary file, then a rename).
 
@@ -26,18 +30,41 @@ class NewerOnDisk(LanternError):
     """The file holds a newer `schema` than this program writes: it is left as it is."""
 
 
-def _read_raw(path: Path) -> JSONObject | None:
+class UnreadableOnDisk(NewerOnDisk):
+    """The file is there but cannot be read as a document: it is left as it is, not written over."""
+
+
+def _read_raw(path: Path, *, strict: bool = False) -> JSONObject | None:
+    """The file's document; None when it is absent or, unless `strict`, unreadable (strict: UnreadableOnDisk)."""
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
         return None
+    except OSError as e:
+        if strict:
+            raise UnreadableOnDisk(f"{path}: {e}: left as it is") from e
+        return None
     try:
         doc = load_json(raw, where=str(path))
-    except LanternError:
+    except LanternError as e:
+        if strict:
+            raise UnreadableOnDisk(f"{path}: not readable as a document: left as it is") from e
         return None
     if not isinstance(doc, dict) or not isinstance(doc.get("schema"), int) or isinstance(doc.get("schema"), bool):
+        if strict:
+            raise UnreadableOnDisk(f"{path}: not a document with a schema: left as it is")
         return None
     return doc
+
+
+def read_strict(path: str | Path, *, known: int = SCHEMA) -> JSONObject | None:
+    """Like load_document(), except that a file which is there but unreadable raises UnreadableOnDisk, rather
+    than reading as absent: a store that answers "nothing pinned" from a damaged file answers wrongly."""
+    doc = _read_raw(Path(path), strict=True)
+    if doc is None:
+        return None
+    schema = doc["schema"]
+    return doc if isinstance(schema, int) and 1 <= schema <= known else None
 
 
 def load_document(path: str | Path, *, known: int = SCHEMA) -> JSONObject | None:
@@ -55,7 +82,7 @@ def save_document(path: str | Path, document: JSONObject, *, known: int = SCHEMA
     already there that `document` lacks. NewerOnDisk when that file is of a
     newer schema than `known`: it is never written over."""
     target = Path(path)
-    current = _read_raw(target)
+    current = _read_raw(target, strict=True)
     if current is not None:
         schema = current["schema"]
         if isinstance(schema, int) and schema > known:

@@ -24,6 +24,7 @@ from lantern.http import Headers
 from lantern.server.app import LanternApp
 from lantern.server.http import BODY_LIMIT, ProblemError, ServerRequest, ServerResponse, problem_response
 from lantern.server.proxies import TrustedProxies
+from lantern.vocabulary import decimal_text
 
 METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 _WITH_BODY = ("POST", "PUT", "PATCH")
@@ -52,7 +53,7 @@ async def to_request(
     if req.method in _WITH_BODY:
         too_large = problem_response(out, ProblemError(413, "too_large", f"At most {body_limit} bytes here."))
         length = req.headers.get("content-length")
-        if length is not None and length.isdigit() and int(length) > max(body_limit, DRAIN):
+        if length is not None and decimal_text(length) and int(length) > max(body_limit, DRAIN):
             return too_large  # too much to read: the connection is closed
         data = bytearray()
         seen = 0
@@ -70,7 +71,7 @@ async def to_request(
 
 def _remote(req: Request, proxies: TrustedProxies | None) -> str:
     remote = req.client.host if req.client else ""
-    return proxies.client(remote, req.headers.get("x-forwarded-for")) if proxies else remote
+    return proxies.client(remote, ", ".join(req.headers.getlist("x-forwarded-for")) or None) if proxies else remote
 
 
 def to_response(resp: ServerResponse) -> Response:

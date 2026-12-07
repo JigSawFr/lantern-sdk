@@ -137,7 +137,10 @@ with lantern.LanternClient.paired(store.server(record.uid)) as client:
   `lantern.keyring_store.KeyringServerStore()`, over the system's keyring
   (Keychain, Credential Manager, Secret Service; the `keyring` extra, SPEC.md
   § 5.4, L-5.4-5). A machine with no keyring raises `StoreUnavailable`: nothing
-  falls back to a file without being asked.
+  falls back to a file without being asked. A file that is there but cannot be read (corrupt, or a newer
+  `schema`) is never written over: the file stores raise `store.NewerOnDisk`
+  (`UnreadableOnDisk` for the first), and a pins file that cannot be read does not
+  answer "nothing pinned".
 - The clock: the client takes the offset of the server's `Date` from the
   handshake when it is off by half the server's `auth.skew` or more, and
   signs again once, with the server's `Date`, after `signature_expired`;
@@ -524,7 +527,8 @@ the accounts that hold it:
   (`key_required`);
 - signed requests (§ 5.4): every request of a bound token is checked
   (components, parameters, the token's key, the window `skew`, a replay
-  cache of nonces kept twice the window), then its body against its
+  cache of nonces kept twice the window, of which one key may hold a tenth and one network, an IPv6 /64
+  or an IPv4 address, a quarter), then its body against its
   `Content-Digest`; a refusal carries `Accept-Signature`;
 - the approval: the server's own page at `verify` (`pair_page=`, which
   signs the user in and calls `app.desk.approve()`); without it, LanternApp

@@ -87,7 +87,16 @@ from lantern.http import JSON, PLATFORM_HEADER, Headers, media_type, origin, pla
 from lantern.limits import CHEAT_SET, JSON_DOCUMENT, NOTE, PROFILE, TITLES_AT_ONCE, WORDS, load_json, printable
 from lantern.pinning import ServerRecord
 from lantern.signatures import SKEW, DeviceKey
-from lantern.vocabulary import BUILD_ID, CORE_ID, FAMILIES, FORMAT_WORD, HOMEBREW_ID, REQUIRES_TOKEN, is_platform
+from lantern.vocabulary import (
+    BUILD_ID,
+    CORE_ID,
+    FAMILIES,
+    FORMAT_WORD,
+    HOMEBREW_ID,
+    REQUIRES_TOKEN,
+    decimal_text,
+    is_platform,
+)
 
 T = TypeVar("T")
 ERROR_BODY = 1 << 16
@@ -176,7 +185,7 @@ def _reject(data: JSONValue) -> None:
 
 def _upload_offset(status: int, headers: Headers) -> int:
     value = (headers.get("Upload-Offset") or "").strip()
-    if not value.isdigit():
+    if not decimal_text(value):
         raise UnexpectedResponse(f"status {status} without an Upload-Offset", status)
     return int(value)
 
@@ -195,8 +204,8 @@ def _upload_state(status: int, headers: Headers) -> UploadState:
     chunk = (headers.get("Lantern-Chunk-Size") or "").strip()
     return UploadState(
         _upload_offset(status, headers),
-        int(length) if length.isdigit() else None,
-        int(chunk) if chunk.isdigit() and int(chunk) > 0 else None,
+        int(length) if decimal_text(length) else None,
+        int(chunk) if decimal_text(chunk) and int(chunk) > 0 else None,
     )
 
 

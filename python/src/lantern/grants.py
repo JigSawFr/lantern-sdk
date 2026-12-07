@@ -135,6 +135,8 @@ def is_private(host: str) -> bool:
         ip = ipaddress.ip_address(host.strip("[]").split("%")[0])
     except ValueError:
         return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped  # a socket bound to "::" shows an IPv4 client as ::ffff:a.b.c.d
     return ip.is_loopback or any(ip in net for net in PRIVATE_NETWORKS)
 
 

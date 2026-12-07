@@ -103,7 +103,7 @@ def test_the_window_and_the_nonces() -> None:
 
 def test_the_nonce_cache_is_bounded_and_refuses_rather_than_evicts() -> None:
     clock = [0.0]
-    nonces = sig.NonceCache(keep=10, limit=10, clock=lambda: clock[0])
+    nonces = sig.NonceCache(keep=10, limit=10, clock=lambda: clock[0], share=10)
     assert nonces.take("k", "n") and not nonces.take("k", "n") and nonces.take("other", "n")
     for i in range(8):
         assert nonces.take("k", f"n{i}")

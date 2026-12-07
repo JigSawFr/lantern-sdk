@@ -14,7 +14,7 @@ from lantern.digest import format_digest, sha256_file, sha256_hex
 from lantern.server.http import FileBody, ProblemError, ServerRequest, ServerResponse, caching_headers
 from lantern.vocabulary import SHA256
 
-_RANGE = re.compile(r"\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*")
+_RANGE = re.compile(r"\s*bytes\s*=\s*([0-9]{0,18})\s*-\s*([0-9]{0,18})\s*")
 
 
 @dataclass(frozen=True)

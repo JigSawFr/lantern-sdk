@@ -72,9 +72,20 @@ def new_code(symbols: int) -> str:
     return "-".join(raw[i : i + 4] for i in range(0, len(raw), 4))
 
 
+_UPPER = str.maketrans("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+
 def typed_code(text: str) -> str:
-    """A code as a user typed it, compared without case, spaces or dashes."""
-    return re.sub(r"[\s-]", "", text).upper()
+    """A code as a user typed it, compared without case, spaces or dashes. Only ASCII letters change case: the
+    alphabet is ASCII, and `str.upper` would turn the long s (U+017F) into an "S"."""
+    return re.sub(r"[\s-]", "", text).translate(_UPPER)
+
+
+def same_code(a: str, b: str) -> bool:
+    """Whether two typed codes are the same, in constant time (bytes: `compare_digest` refuses non-ASCII text)."""
+    return hmac.compare_digest(
+        typed_code(a).encode("utf-8", "surrogatepass"), typed_code(b).encode("utf-8", "surrogatepass")
+    )
 
 
 def ordered_scopes(scopes: Iterable[str]) -> tuple[str, ...]:
@@ -461,7 +472,7 @@ class MemoryAccounts:
         typed = typed_code(code)
         with self._lock:
             for inv in self._invitations.values():
-                if hmac.compare_digest(typed_code(inv.code), typed):
+                if same_code(inv.code, typed):
                     if not inv.redeemable():
                         return None
                     used = replace(inv, used=inv.used + 1)
