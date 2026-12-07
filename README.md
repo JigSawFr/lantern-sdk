@@ -2,19 +2,20 @@
 
 <img src=".github/readme/banner.png" alt="Lantern SDK" width="100%">
 
-### One protocol between your console homebrews and your own library server
+### Lantern SDK — Client and server libraries for Lantern.
 
-**C++23 · C · Python · TypeScript · Go · Rust · Dart · C#**
+**Lantern · SDK · client · server**
 
 [![ci](https://github.com/JigSawFr/lantern-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/JigSawFr/lantern-sdk/actions/workflows/ci.yml)
+[![Coming soon](https://img.shields.io/badge/status-coming%20soon-orange.svg)](https://sdk.lantern.boreale.dev/?utm_source=github&utm_medium=readme)
 [![Lantern draft 0.11](https://img.shields.io/badge/Lantern-draft%200.11-blue.svg)](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSES/MIT.txt)
 
-[**Specification**](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme) ·
+[**Try&nbsp;it**](https://sdk.lantern.boreale.dev/?utm_source=github&utm_medium=readme) ·
+[**Documentation**](#-documentation) ·
 [**Packages**](#-packages) ·
 [**Quick&nbsp;start**](#-quick-start) ·
-[**Families**](#-families-by-language) ·
-[**Releases**](#-releases)
+[**Specification**](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme)
 
 </div>
 
@@ -23,7 +24,7 @@
 Client and server libraries for the [Lantern protocol](https://github.com/JigSawFr/lantern), the open, versioned REST/JSON protocol between console homebrews and the library servers people run at home for their own games. The specification lives at [lantern.boreale.dev](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme) and is pinned here as a submodule; the libraries share the same types, generated from its schemas.
 
 > [!WARNING]
-> **Draft 0.11, nothing released yet.** The protocol and these APIs change until 1.0. The libraries are complete for the draft and pass its conformance suite in CI, but no package is published before the first release.
+> **Coming soon.** The protocol is a draft (0.11) and these APIs change until 1.0. The libraries are complete for the draft and pass its conformance suite in CI, but no package is published before the first release.
 
 ## ✨ Features
 
@@ -162,11 +163,19 @@ Each family of the specification (SPEC.md § 4.2), read as a client and served (
 | `deltas` | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | – / ✓ | ✓ / ✓ |
 <!-- families:end -->
 
-`sdk.json` says all this, and the versions, the levels each server reaches and the examples, to [the site's SDK page](https://lantern.boreale.dev/sdk/?utm_source=github&utm_medium=readme); [`tools/site_data.py`](tools/site_data.py) writes it from the sources and CI checks it.
+`sdk.json` says all this, and the versions, the levels each server reaches and the examples, to [the site's SDK page](https://sdk.lantern.boreale.dev/?utm_source=github&utm_medium=readme); [`tools/site_data.py`](tools/site_data.py) writes it from the sources and CI checks it.
 
-## 📦 Releases
+## 📦 Install
 
-Nothing is released yet. One version for the whole SDK, the same in every language, with notes by language: the C++ library and the C API as source and as CMake packages built for Linux x86_64, the Python package `lantern-protocol` on PyPI, the npm package `lantern-protocol` and the Dart package `lantern_protocol` on pub.dev, all on [the releases page](https://github.com/JigSawFr/lantern-sdk/releases). Every file is built by this repository's CI from the tag, reproducibly, with its SBOM, and attested (SLSA build provenance, through Sigstore); the packages are published by trusted publishing, without any token. [SECURITY.md](SECURITY.md#verifying-a-release) says how to check a file, [RELEASING.md](RELEASING.md) how a release is made.
+**Coming soon**: nothing is released yet, so there is no install line to copy. One version for the whole SDK, the same in every language, with notes by language: the C++ library and the C API as source and as CMake packages built for Linux x86_64, the Python package `lantern-protocol` on PyPI, the npm package `lantern-protocol` and the Dart package `lantern_protocol` on pub.dev, all on [the releases page](https://github.com/JigSawFr/lantern-sdk/releases). Every file is built by this repository's CI from the tag, reproducibly, with its SBOM, and attested (SLSA build provenance, through Sigstore); the packages are published by trusted publishing, without any token. [SECURITY.md](SECURITY.md#verifying-a-release) says how to check a file, [RELEASING.md](RELEASING.md) how a release is made.
+
+## 🎮 Try it first
+
+[The SDK's website](https://sdk.lantern.boreale.dev/?utm_source=github&utm_medium=readme) runs the TypeScript client and server in your browser, over a made-up library: nothing leaves the page.
+
+## 📖 Documentation
+
+The website first: [sdk.lantern.boreale.dev](https://sdk.lantern.boreale.dev/?utm_source=github&utm_medium=readme) (every library, the families it covers, the same call in each language), then [the protocol's](https://lantern.boreale.dev/?utm_source=github&utm_medium=readme). Each folder's README (see [Packages](#-packages)) has the details, and [RELEASING.md](RELEASING.md) says how a release is made.
 
 ## 🤝 Contributing
 
