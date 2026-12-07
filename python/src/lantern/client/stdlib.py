@@ -11,6 +11,7 @@ from lantern.client.tls import MINIMUM_VERSION, check_pin, peer_spki, unverified
 from lantern.client.transport import CHUNK, Request, Response
 from lantern.errors import TransportError
 from lantern.http import Headers
+from lantern.vocabulary import decimal_text
 
 
 class StdlibTransport:
@@ -73,7 +74,7 @@ class StdlibTransport:
             raise TransportError(f"{request.method} {request.url}: {e}") from e
 
         length = answer.getheader("Content-Length")
-        expected = int(length) if length is not None and length.strip().isdigit() else None
+        expected = int(length) if length is not None and decimal_text(length.strip()) else None
 
         def chunks() -> Iterator[bytes]:
             got = 0

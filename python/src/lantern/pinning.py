@@ -28,7 +28,7 @@ from typing import Literal, Protocol
 from lantern._base import SCHEMA, JSONObject, JSONValue
 from lantern._generated.models import Homebrew
 from lantern.homebrew import key_change, key_fingerprint
-from lantern.store import load_document, save_document
+from lantern.store import read_strict, save_document
 
 
 class KeyPins(Protocol):
@@ -100,14 +100,15 @@ class FileKeyPins:
     """Pins kept in a JSON file: {"schema": 1, "pins": {"<platform>/<id>": "<key>"}}.
     A file of a newer schema is read as absent and never written over (the
     pins are then refused: pin() raises store.NewerOnDisk); keys this library
-    does not know are kept when it writes the file again."""
+    does not know are kept when it writes the file again. A file that is there but unreadable raises
+    store.UnreadableOnDisk, from every call: it is neither "no pin" nor written over."""
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()
 
     def _read(self) -> JSONObject:
-        doc = load_document(self.path, known=SCHEMA)
+        doc = read_strict(self.path, known=SCHEMA)
         return doc if doc is not None else {"schema": SCHEMA, "pins": {}}
 
     def pinned(self, platform: str, homebrew_id: str) -> str | None:
@@ -252,7 +253,7 @@ class FileServerStore:
         self._lock = threading.Lock()
 
     def _read(self) -> JSONObject:
-        doc = load_document(self.path, known=SCHEMA)
+        doc = read_strict(self.path, known=SCHEMA)
         return doc if doc is not None else {"schema": SCHEMA, "servers": {}}
 
     def _records(self) -> dict[str, JSONValue]:

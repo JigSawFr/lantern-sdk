@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import ipaddress
 import re
 import secrets
 import threading
@@ -227,6 +228,20 @@ class Refused(Exception):
         self.code, self.detail = code, detail
 
 
+def address_group(address: str) -> str:
+    """The network a client's address stands for in the nonce cache's quota: an IPv6 address is its /64 (one
+    subscriber holds that many), an IPv4 one (or one mapped in IPv6) itself; text that is no address, itself."""
+    try:
+        ip = ipaddress.ip_address(address.partition("%")[0])
+    except ValueError:
+        return address
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network((ip, 64), strict=False).network_address)
+    return str(ip)
+
+
 class NonceCacheFull(Exception):
     """The nonce cache holds `limit` live nonces: this one is not taken (a nonce
     never goes before its time, so none is taken twice); the server answers
@@ -237,31 +252,66 @@ class NonceCache:
     """The nonces taken, per key, kept `keep` seconds (twice auth.skew at
     least, SPEC.md § 5.4): a nonce is never taken twice within them. Bounded:
     the expired go first, and past `limit` live ones a new nonce is refused
-    (NonceCacheFull), never one evicted before its time."""
+    (NonceCacheFull), never one evicted before its time. One key, and one
+    network (`group`, see address_group()), may hold only `share` (a tenth of
+    the `limit` by default) and `group_share` (a quarter) of it: a device or a
+    network that signs more than that is refused alone, the others get in."""
 
-    def __init__(self, keep: float = 2 * SKEW, limit: int = 200_000, clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self,
+        keep: float = 2 * SKEW,
+        limit: int = 200_000,
+        clock: Callable[[], float] = time.monotonic,
+        share: int | None = None,
+        group_share: int | None = None,
+    ):
         self.keep, self.limit, self.clock = keep, limit, clock
+        self.share = max(1, limit // 10) if share is None else share
+        # Wider than a key's: behind a proxy nobody told about, every client has the proxy's address
+        self.group_share = max(1, limit // 4) if group_share is None else group_share
         # Oldest first: every nonce is kept as long as another, so the order of
         # insertion is the order of expiry and the expired are at the front.
-        self._seen: OrderedDict[tuple[str, str], float] = OrderedDict()
+        self._seen: OrderedDict[tuple[str, str], tuple[float, str | None]] = OrderedDict()
+        self._by_key: dict[str, int] = {}
+        self._by_group: dict[str, int] = {}
         self._lock = threading.Lock()
 
-    def take(self, key_id: str, nonce: str) -> bool:
+    @staticmethod
+    def _release(counts: dict[str, int], name: str | None) -> None:
+        if name is None:
+            return
+        if counts[name] <= 1:
+            del counts[name]
+        else:
+            counts[name] -= 1
+
+    def take(self, key_id: str, nonce: str, group: str | None = None) -> bool:
         """True the first time; False when it was taken within the window.
-        Raises NonceCacheFull when `limit` nonces are still live."""
+        Raises NonceCacheFull when `limit` nonces are still live, or when
+        this key (or this `group`) holds its share of them."""
         now = self.clock()
         with self._lock:
             while self._seen:
                 oldest = next(iter(self._seen))
-                if self._seen[oldest] > now:
+                until, owner = self._seen[oldest]
+                if until > now:
                     break
                 del self._seen[oldest]
+                self._release(self._by_key, oldest[0])
+                self._release(self._by_group, owner)
             entry = (key_id, nonce)
             if entry in self._seen:
                 return False
-            if len(self._seen) >= self.limit:
+            if (
+                len(self._seen) >= self.limit
+                or self._by_key.get(key_id, 0) >= self.share
+                or (group is not None and self._by_group.get(group, 0) >= self.group_share)
+            ):
                 raise NonceCacheFull
-            self._seen[entry] = now + self.keep
+            self._seen[entry] = (now + self.keep, group)
+            self._by_key[key_id] = self._by_key.get(key_id, 0) + 1
+            if group is not None:
+                self._by_group[group] = self._by_group.get(group, 0) + 1
             return True
 
     def __len__(self) -> int:
@@ -288,6 +338,7 @@ def verify_request(
     nonces: NonceCache,
     skew: int = SKEW,
     now: float | None = None,
+    group: str | None = None,
 ) -> Verified:
     """Checks a request's signature by the key `public` (32 bytes), in the
     order of SPEC.md § 5.4; raises Refused. `uri` is the request's
@@ -333,7 +384,7 @@ def verify_request(
             "signature_expired",
             f"created is {int(created - clock)} s from this server's clock: take its Date, and sign within {skew} s.",
         )
-    if not nonces.take(m.group(4), m.group(3)):
+    if not nonces.take(m.group(4), m.group(3), group):
         raise Refused("signature_replayed", "This nonce was taken already: a new one for each request.")
     return Verified(m.group(4), created, m.group(3))
 

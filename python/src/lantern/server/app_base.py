@@ -440,6 +440,7 @@ class AppBase:
                 with_body=bool(request.body),
                 nonces=self.nonces,
                 skew=self.skew,
+                group=sig.address_group(request.remote) if request.remote else None,
             )
         except sig.Refused as e:
             raise self.signature_problem(request, e.code, e.detail, with_token, sig.keyid(public)) from None

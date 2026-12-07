@@ -23,6 +23,7 @@ from lantern._generated.models import ERROR_CODES, Problem
 from lantern.limits import load_json, printable
 from lantern.signatures import parse_accept_signature
 from lantern.spki import short
+from lantern.vocabulary import decimal_text
 
 __all__ = [
     "AccountFrozen",
@@ -239,7 +240,7 @@ def _header(headers: Mapping[str, str], name: str) -> str | None:
 
 
 def _seconds(value: str | None) -> int | None:
-    if value is None or not value.strip().isdigit():
+    if value is None or not decimal_text(value.strip()):
         return None
     return int(value.strip())
 
