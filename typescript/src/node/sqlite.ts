@@ -66,6 +66,7 @@ export class SqliteFile {
         );
       this.db.exec("PRAGMA busy_timeout = 5000");
       this.db.exec("PRAGMA journal_mode = WAL");
+      this.db.exec("PRAGMA synchronous = NORMAL"); // safe in WAL, and the setting of the Python stores
       if (version < options.schema) {
         this.transaction((db) => {
           if (version === 0) {

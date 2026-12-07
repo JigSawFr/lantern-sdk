@@ -207,7 +207,7 @@ describe("files kept by the schema rule", () => {
     assert.equal(await store.server("u1"), undefined);
   });
 
-  test("an unreadable or schemaless file is absent", async () => {
+  test("an unreadable or schemaless file is refused, not read as absent (audit B, PY-1)", async () => {
     for (const [name, content] of [
       ["broken.json", "{"],
       ["noschema.json", "{}"],
@@ -215,7 +215,7 @@ describe("files kept by the schema rule", () => {
     ] as const) {
       const path = join(folder, name);
       writeFileSync(path, content);
-      assert.equal(await loadDocument(path), undefined);
+      await assert.rejects(loadDocument(path), NewerOnDisk);
     }
     assert.equal(readServerRecord({ uid: 1 }), undefined);
   });

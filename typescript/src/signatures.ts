@@ -250,21 +250,30 @@ export class NonceCacheFull extends Error {
 /**
  * The nonces taken, per key, kept `keep` seconds (twice auth.skew at least,
  * SPEC.md § 5.4): a nonce is never taken twice within them. Bounded: the
- * expired go first, and past `limit` live ones a new nonce is refused
- * (NonceCacheFull), never one evicted before its time.
+ * expired go first, and past `limit` live ones, or `perKey` of one key's, a
+ * new nonce is refused (NonceCacheFull), never one evicted before its time.
+ * The quota per key keeps one device from filling the cache for all the others.
  */
 export class NonceCache {
   readonly keep: number;
   readonly limit: number;
   readonly clock: () => number;
+  readonly perKey: number;
+  #count = new Map<string, number>();
   // Oldest first: every nonce is kept as long as another, so the order of
   // insertion is the order of expiry and the expired are at the front.
   #seen = new Map<string, number>();
 
-  constructor(keep: number = 2 * SKEW, limit = 200_000, clock: () => number = () => performance.now() / 1000) {
+  constructor(
+    keep: number = 2 * SKEW,
+    limit = 200_000,
+    clock: () => number = () => performance.now() / 1000,
+    perKey: number = limit,
+  ) {
     this.keep = keep;
     this.limit = limit;
     this.clock = clock;
+    this.perKey = perKey;
   }
 
   /** True the first time; false when it was taken within the window. Throws NonceCacheFull when `limit` nonces are still live. */
@@ -273,10 +282,16 @@ export class NonceCache {
     for (const [k, until] of this.#seen) {
       if (until > now) break;
       this.#seen.delete(k);
+      const owner = k.slice(0, k.indexOf(" "));
+      const left = (this.#count.get(owner) ?? 1) - 1;
+      if (left > 0) this.#count.set(owner, left);
+      else this.#count.delete(owner);
     }
     const entry = `${keyId} ${nonce}`;
     if (this.#seen.has(entry)) return false;
-    if (this.#seen.size >= this.limit) throw new NonceCacheFull();
+    const mine = this.#count.get(keyId) ?? 0;
+    if (this.#seen.size >= this.limit || mine >= this.perKey) throw new NonceCacheFull();
+    this.#count.set(keyId, mine + 1);
     this.#seen.set(entry, now + this.keep);
     return true;
   }

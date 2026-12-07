@@ -294,23 +294,32 @@ export class NewerOnDisk extends LanternError {
   override name = "NewerOnDisk";
 }
 
+/**
+ * The file's document; undefined when the file is absent. A file that is there but cannot be read (unreadable,
+ * not JSON, not an object with an integer `schema`) is NewerOnDisk, never an absent one: the caller would
+ * take a key as new, then write over what it could not read.
+ */
 async function readRaw(path: string): Promise<JSONObject | undefined> {
   let raw: Buffer;
   try {
     raw = await readFile(path);
-  } catch {
-    return undefined;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new NewerOnDisk(`${path}: cannot be read (${(e as NodeJS.ErrnoException).code ?? "error"}): left as it is`);
   }
+  let doc: unknown;
   try {
-    const doc = loadJson(raw, { where: path });
-    const schema = isObject(doc) ? doc["schema"] : undefined;
-    return isObject(doc) && typeof schema === "number" && Number.isInteger(schema) ? (doc as JSONObject) : undefined;
+    doc = loadJson(raw, { where: path });
   } catch {
-    return undefined;
+    throw new NewerOnDisk(`${path}: not a document of this format: left as it is`);
   }
+  const schema = isObject(doc) ? doc["schema"] : undefined;
+  if (!isObject(doc) || typeof schema !== "number" || !Number.isInteger(schema))
+    throw new NewerOnDisk(`${path}: no integer \`schema\`: left as it is`);
+  return doc as JSONObject;
 }
 
-/** The file's document; undefined when it is absent, unreadable, without a `schema`, or of a newer one than `known`. */
+/** The file's document; undefined when it is absent or of a newer `schema` than `known`; NewerOnDisk when it cannot be read. */
 export async function loadDocument(path: string, known: number = SCHEMA): Promise<JSONObject | undefined> {
   const doc = await readRaw(path);
   const schema = doc?.["schema"];

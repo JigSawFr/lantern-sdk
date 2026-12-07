@@ -24,7 +24,6 @@
 
 import { randomUUID } from "node:crypto";
 import * as dgram from "node:dgram";
-import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import * as http from "node:http";
 import * as https from "node:https";
@@ -36,6 +35,7 @@ import type { LanternClient } from "../client/client.ts";
 import { PEER_SERVICE } from "../dnssd.ts";
 import { DATAGRAM, NAME, printable } from "../limits.ts";
 import { GRANT_HEADER, grantKey, plainHttpToPeer, verifyGrant } from "../peers.ts";
+import { sendFile } from "./adapters.ts";
 import { isLocalAddress } from "./discovery.ts";
 import { DnssdAdvertiser, type DnssdOptions } from "./dnssd.ts";
 import { FileRef, fileResponse } from "./files.ts";
@@ -186,15 +186,16 @@ export class PeerServer {
           response.headers.forEach((value, key) => {
             res.setHeader(key, value);
           });
-          res.on("close", release);
           const body = response.body;
-          if (body instanceof Uint8Array) res.end(body.length > 0 ? body : undefined);
-          else if (isStream(body)) res.destroy();
-          else {
-            const stream = createReadStream(body.path, { start: body.start, end: body.start + body.length - 1 });
-            stream.on("error", () => res.destroy());
-            stream.pipe(res);
-          }
+          // A response closed before this point never says "close" again: its slot is given back now.
+          const whenDone = (): void => (res.destroyed ? release() : void res.once("close", release));
+          if (body instanceof Uint8Array) {
+            whenDone();
+            res.end(body.length > 0 ? body : undefined);
+          } else if (isStream(body)) {
+            whenDone();
+            res.destroy();
+          } else sendFile(res, body, release);
         },
         () => res.destroy(),
       );
