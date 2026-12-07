@@ -368,7 +368,7 @@ std::optional<std::array<std::uint8_t, 16>> ipv6_bytes(std::string_view text)
         text = text.substr(1, text.size() - 2);
     if (const auto zone = text.find('%'); zone != std::string_view::npos)
         text = text.substr(0, zone);
-    if (text.find(':') == std::string_view::npos)
+    if (!text.contains(':'))
         return std::nullopt;
     std::array<std::uint16_t, 8> before {};
     std::array<std::uint16_t, 8> after {};
@@ -400,7 +400,7 @@ std::optional<std::array<std::uint8_t, 16>> ipv6_bytes(std::string_view text)
         const std::string_view part = text.substr(at, end - at);
         if (part.empty())
             return std::nullopt;
-        if (part.find('.') != std::string_view::npos)
+        if (part.contains('.'))
         {
             // A dotted IPv4 address ends the text
             if (end != text.size())
@@ -425,7 +425,6 @@ std::optional<std::array<std::uint8_t, 16>> ipv6_bytes(std::string_view text)
             if (index != 4 || !push(static_cast<std::uint16_t>(octets[0] << 8U | octets[1]))
                 || !push(static_cast<std::uint16_t>(octets[2] << 8U | octets[3])))
                 return std::nullopt;
-            at = text.size();
             break;
         }
         unsigned value    = 0;
