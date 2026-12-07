@@ -21,7 +21,7 @@ specification's draft. A security flaw is not an issue: see
   branch protection requires. A weekly run (`audit.yml`) looks up the
   advisories of every language's dependencies, whatever changed.
 - The tests that start a Python harness (`LANTERN_PYTHON`) are skipped on
-  your machine without it, and fail when `CI=true`: a run that lost its
+  your machine without it, and fail when `CI=true` (but for the CI jobs that set `LANTERN_PYTHON_OPTIONAL`, which run without Python): a run that lost its
   Python must not pass by checking nothing.
 - A change of behaviour comes with its test, in every language it
   concerns; a client fix also teaches the malicious test server

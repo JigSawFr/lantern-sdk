@@ -94,12 +94,17 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
           cache-dependency-path: go/go.mod
+      # No Python here: the tests that start one run in the jobs below
       - name: go test
         if: runner.os == 'Windows'
         run: go test -count=1 ./...
+        env:
+          LANTERN_PYTHON_OPTIONAL: "1"
       - name: go test -race
         if: runner.os != 'Windows'
         run: go test -race -count=1 -cover -coverprofile=cover.out ./...
+        env:
+          LANTERN_PYTHON_OPTIONAL: "1"
       - name: Coverage
         if: runner.os == 'Linux' && matrix.go == 'stable'
         run: go tool cover -func=cover.out | tail -n 1
