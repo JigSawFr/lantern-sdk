@@ -449,6 +449,57 @@ TEST_CASE("server over HTTP: a request has a deadline in all, however slowly it 
     CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(3));
 }
 
+TEST_CASE("server over HTTP: a streamed body has a deadline in all too, and a minimum pace")
+{
+    posix::ListenOptions listen;
+    listen.deadline = std::chrono::milliseconds(400);
+    listen.timeout  = std::chrono::seconds(5);
+    listen.min_rate = std::uint64_t { 1 } << 20U; // 1.25 MiB are allowed 400 ms and 1.25 s
+    Running running(true, listen);
+    const std::uint16_t port = running.port();
+    const std::string title  = "0100ABCD00010000";
+    const std::string whole(std::size_t { 3 } << 19U, 'a'); // 1.5 MiB: past the 1 MiB the listener buffers
+    const auto hex = to_hex(Sha256::of(std::string_view(whole)));
+    const std::string answer
+        = saves_exchange(port, "POST", "/saves/" + title + "/uploads", "Content-Type: application/json\r\n",
+            R"({"schema":1,"size":)" + std::to_string(whole.size()) + R"(,"sha256":")"
+                + std::string(hex.data(), hex.size()) + "\"}");
+    REQUIRE(status_line(answer) == "HTTP/1.1 201 Created");
+    const std::string upload
+        = quoted_after(answer, "\"upload\":\"").substr(std::string("/api/lantern/v1").size());
+
+    auto socket = http1::TcpSocket::connect("127.0.0.1", port, std::chrono::seconds(5), true);
+    REQUIRE(socket);
+    const std::size_t chunk = std::size_t { 5 } << 18U; // 1.25 MiB, to come
+    const std::string head  = "PATCH /api/lantern/v1" + upload
+        + " HTTP/1.1\r\nHost: x\r\nLantern-Platform: switch\r\nAuthorization: Bearer "
+        + std::string(lea_token)
+        + "\r\nContent-Type: application/offset+octet-stream\r\nUpload-Offset: 0\r\nContent-Length: "
+        + std::to_string(chunk) + "\r\n\r\n";
+    REQUIRE(socket->write(std::span<const char>(head.data(), head.size())));
+    // One byte every 100 ms: each read is well within `timeout`, and the whole is far below the pace
+    const auto began = std::chrono::steady_clock::now();
+    bool cut         = false;
+    while (std::chrono::steady_clock::now() - began < std::chrono::seconds(6))
+    {
+        const char byte = 'a';
+        if (!socket->write(std::span<const char>(&byte, 1)))
+        {
+            cut = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (!cut)
+    {
+        std::array<char, 64> sink {};
+        const auto got = socket->read(sink);
+        cut = !got || *got == 0 || std::chrono::steady_clock::now() - began < std::chrono::seconds(6);
+    }
+    CHECK(cut);
+    CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(4));
+}
+
 TEST_CASE("server over HTTP: past its connections the listener answers 429 at once and goes on")
 {
     posix::ListenOptions listen;

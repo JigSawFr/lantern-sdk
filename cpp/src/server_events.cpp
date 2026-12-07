@@ -249,7 +249,7 @@ String slot_key(const ServerState& state, const ServerRequest& request)
     if (authorization.empty())
     {
         slot.assign("a:");
-        slot.append(request.remote);
+        slot.append(detail::limiter_key(request.remote, state.allocator));
     }
     else
     {

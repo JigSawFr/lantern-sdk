@@ -5,6 +5,10 @@
 // collects once, and none is put in an error's text.
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <cstdint>
+#include <optional>
+#include <string>
 
 #include <lantern/accounts.hpp>
 #include <lantern/document.hpp>
@@ -141,12 +145,26 @@ NonceResult take_nonce(
     {
         std::erase_if(runtime.nonces, [&](const auto& entry) { return entry.second <= now; });
         runtime.next_prune = now + static_cast<std::int64_t>(state.skew);
+        // The counts follow what is left
+        runtime.nonce_counts.clear();
+        for (const auto& entry : runtime.nonces)
+            ++runtime.nonce_counts[String(entry.first.substr(0, entry.first.find(' ')), state.allocator)];
     }
     const auto found = runtime.nonces.find(key);
     if (found != runtime.nonces.end() && found->second > now)
         return NonceResult::replayed;
-    if (found == runtime.nonces.end() && runtime.nonces.size() >= state.nonce_limit)
-        return NonceResult::full;
+    if (found == runtime.nonces.end())
+    {
+        if (runtime.nonces.size() >= state.nonce_limit)
+            return NonceResult::full;
+        // One key holds three quarters of the memory at most, so that a device that signs without end
+        // cannot leave the others a 429 (the memory as a whole stays bounded, and nothing live is dropped)
+        const std::uint64_t share = (std::uint64_t { state.nonce_limit } * 3 + 3) / 4;
+        std::uint32_t& held       = runtime.nonce_counts[String(keyid, state.allocator)];
+        if (held >= share)
+            return NonceResult::full;
+        ++held;
+    }
     runtime.nonces.insert_or_assign(std::move(key), now + 2 * static_cast<std::int64_t>(state.skew));
     return NonceResult::taken;
 }
@@ -340,6 +358,145 @@ String html_escape(std::string_view text, const Allocator& allocator)
 namespace detail
 {
 
+namespace
+{
+
+// An IPv6 address as text (a zone and brackets are dropped; the last two groups may be dotted), as 16 bytes.
+std::optional<std::array<std::uint8_t, 16>> ipv6_bytes(std::string_view text)
+{
+    if (text.size() > 2 && text.front() == '[' && text.back() == ']')
+        text = text.substr(1, text.size() - 2);
+    if (const auto zone = text.find('%'); zone != std::string_view::npos)
+        text = text.substr(0, zone);
+    if (text.find(':') == std::string_view::npos)
+        return std::nullopt;
+    std::array<std::uint16_t, 8> before {};
+    std::array<std::uint16_t, 8> after {};
+    std::size_t n_before = 0;
+    std::size_t n_after  = 0;
+    bool gap             = false;
+    std::size_t at       = 0;
+    const auto push      = [&](std::uint16_t group)
+    {
+        auto& list = gap ? after : before;
+        auto& size = gap ? n_after : n_before;
+        if (n_before + n_after >= 8)
+            return false;
+        list[size++] = group;
+        return true;
+    };
+    if (text.starts_with("::"))
+    {
+        gap = true;
+        at  = 2;
+    }
+    else if (text.front() == ':')
+        return std::nullopt;
+    while (at < text.size())
+    {
+        std::size_t end = text.find(':', at);
+        if (end == std::string_view::npos)
+            end = text.size();
+        const std::string_view part = text.substr(at, end - at);
+        if (part.empty())
+            return std::nullopt;
+        if (part.find('.') != std::string_view::npos)
+        {
+            // A dotted IPv4 address ends the text
+            if (end != text.size())
+                return std::nullopt;
+            std::array<unsigned, 4> octets {};
+            std::size_t index = 0;
+            std::size_t from  = 0;
+            for (;;)
+            {
+                const std::size_t dot = part.find('.', from);
+                const auto piece      = part.substr(from, dot == std::string_view::npos ? dot : dot - from);
+                unsigned value        = 0;
+                const auto parsed     = std::from_chars(piece.data(), piece.data() + piece.size(), value);
+                if (piece.empty() || piece.size() > 3 || parsed.ec != std::errc {}
+                    || parsed.ptr != piece.data() + piece.size() || value > 255 || index == 4)
+                    return std::nullopt;
+                octets[index++] = value;
+                if (dot == std::string_view::npos)
+                    break;
+                from = dot + 1;
+            }
+            if (index != 4 || !push(static_cast<std::uint16_t>(octets[0] << 8U | octets[1]))
+                || !push(static_cast<std::uint16_t>(octets[2] << 8U | octets[3])))
+                return std::nullopt;
+            at = text.size();
+            break;
+        }
+        unsigned value    = 0;
+        const auto parsed = std::from_chars(part.data(), part.data() + part.size(), value, 16);
+        if (part.size() > 4 || parsed.ec != std::errc {} || parsed.ptr != part.data() + part.size()
+            || !push(static_cast<std::uint16_t>(value)))
+            return std::nullopt;
+        at = end;
+        if (at == text.size())
+            break;
+        ++at; // the colon
+        if (at < text.size() && text[at] == ':')
+        {
+            if (gap)
+                return std::nullopt;
+            gap = true;
+            ++at;
+        }
+        else if (at == text.size())
+            return std::nullopt;
+    }
+    if (gap ? n_before + n_after > 7 : n_before != 8)
+        return std::nullopt;
+    std::array<std::uint16_t, 8> groups {};
+    for (std::size_t i = 0; i < n_before; ++i)
+        groups[i] = before[i];
+    for (std::size_t i = 0; i < n_after; ++i)
+        groups[8 - n_after + i] = after[i];
+    std::array<std::uint8_t, 16> bytes {};
+    for (std::size_t i = 0; i < 8; ++i)
+    {
+        bytes[2 * i]     = static_cast<std::uint8_t>(groups[i] >> 8U);
+        bytes[2 * i + 1] = static_cast<std::uint8_t>(groups[i] & 0xFFU);
+    }
+    return bytes;
+}
+
+} // namespace
+
+String limiter_key(std::string_view remote, const Allocator& allocator)
+{
+    const auto bytes = ipv6_bytes(remote);
+    if (!bytes)
+        return String(remote, allocator);
+    const auto& b     = *bytes;
+    const bool mapped = std::all_of(b.begin(), b.begin() + 10, [](std::uint8_t v) { return v == 0; })
+        && b[10] == 0xFF && b[11] == 0xFF;
+    String key(allocator);
+    if (mapped)
+    {
+        for (std::size_t i = 12; i < 16; ++i)
+        {
+            if (i != 12)
+                key.push_back('.');
+            key.append(std::to_string(b[i]));
+        }
+        return key;
+    }
+    // The /64: the first four groups, in full, so that two writings of one network are one key
+    constexpr std::string_view digits = "0123456789abcdef";
+    for (std::size_t i = 0; i < 8; ++i)
+    {
+        if (i != 0 && i % 2 == 0)
+            key.push_back(':');
+        key.push_back(digits[b[i] >> 4U]);
+        key.push_back(digits[b[i] & 0x0FU]);
+    }
+    key.append("::/64");
+    return key;
+}
+
 bool Caller::has(std::string_view scope) const noexcept
 {
     return std::ranges::any_of(scopes, [&](const String& item) { return item == scope; });
@@ -482,16 +639,17 @@ Answer pairing_start(const ServerState& state, const ServerRequest& request)
     {
         const std::scoped_lock lock(state.runtime.mutex);
         const std::int64_t wait = limit(state.runtime.pairing_hits, state.runtime.pairing_swept,
-            request.remote, state.pairing_requests, state.pairing_window, now, true, state.allocator);
+            limiter_key(request.remote, state.allocator), state.pairing_requests, state.pairing_window, now,
+            true, state.allocator);
         if (wait != 0)
             return std::unexpected(slow_down(state, wait, "Too many pairing requests from this address."));
         // An invitation (§ 5.5) is counted when it is redeemed, even when devices redeem it at once; the
         // attempts that fail are limited per address, as pairing codes are
         if (!doc.invitation.empty())
         {
-            const std::int64_t attempts
-                = limit(state.runtime.invitation_hits, state.runtime.invitation_swept, request.remote,
-                    state.invitation_attempts, state.invitation_window, now, false, state.allocator);
+            const std::int64_t attempts = limit(state.runtime.invitation_hits, state.runtime.invitation_swept,
+                limiter_key(request.remote, state.allocator), state.invitation_attempts,
+                state.invitation_window, now, false, state.allocator);
             if (attempts != 0)
                 return std::unexpected(
                     slow_down(state, attempts, "Too many attempts at invitations from this address."));
@@ -511,9 +669,9 @@ Answer pairing_start(const ServerState& state, const ServerRequest& request)
             }
             if (!account)
             {
-                std::ignore
-                    = limit(state.runtime.invitation_hits, state.runtime.invitation_swept, request.remote,
-                        state.invitation_attempts, state.invitation_window, now, true, state.allocator);
+                std::ignore = limit(state.runtime.invitation_hits, state.runtime.invitation_swept,
+                    limiter_key(request.remote, state.allocator), state.invitation_attempts,
+                    state.invitation_window, now, true, state.allocator);
                 return std::unexpected(make_problem(state, 410, Code::gone,
                     "This invitation is unknown, expired, revoked or used up.", "Invitation gone"));
             }

@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory_resource>
 #include <optional>
 #include <span>
@@ -754,6 +755,58 @@ TEST_CASE("saves: a chunk cut by a lost connection keeps what came, and the uplo
     vouched.stream_length = archive.size();
     CHECK(f.go(vouched).status == 400);
     CHECK(header(f.upload_call("HEAD", second_address), "Upload-Offset") == "0");
+}
+
+// A body that does something before its first bytes, as a request that arrives while this one is read does.
+class HookedBody final : public BodyReader
+{
+  public:
+    HookedBody(std::string_view data, std::function<void()> hook)
+        : inner_(data, data.size())
+        , hook_(std::move(hook))
+    {
+    }
+
+    Result<std::size_t> read(std::span<std::byte> buffer) override
+    {
+        if (hook_)
+            std::exchange(hook_, nullptr)();
+        return inner_.read(buffer);
+    }
+
+  private:
+    SliceBody inner_;
+    std::function<void()> hook_;
+};
+
+TEST_CASE("saves: an upload that expires while its chunk is being written is not abandoned under it")
+{
+    SaveLimits limits;
+    limits.chunk        = 4096;
+    limits.upload_hours = 2;
+    Fixture f(limits);
+    const std::string archive = zip_of(3000, 'z');
+    const std::string address(f.opened(f.open(archive)).upload);
+    // The upload's hours pass while the chunk is read; other requests of the account then come in: one that
+    // opens an upload (it sweeps the expired ones) and one that asks after this upload
+    int head_status = 0;
+    HookedBody body(archive,
+        [&]
+        {
+            f.clock.now += 2 * 3600 + 1;
+            CHECK(f.open(zip_of(10, 'y')).status == 201);
+            head_status = f.upload_call("HEAD", address).status;
+        });
+    Call chunk;
+    chunk.method = "PATCH";
+    chunk.target = address.substr(base.size());
+    chunk.headers.emplace_back("Content-Type", "application/offset+octet-stream");
+    chunk.headers.emplace_back("Upload-Offset", "0");
+    chunk.stream        = &body;
+    chunk.stream_length = archive.size();
+    // The chunk in hand is finished: the writer is neither failed (500) nor does it lose its upload
+    CHECK(f.go(chunk).status == 201);
+    CHECK(head_status == 404);
 }
 
 TEST_CASE("saves: a large body is streamed to the store, never held whole")

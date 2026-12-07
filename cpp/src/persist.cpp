@@ -469,8 +469,19 @@ Result<void> DurableEventLog::append(std::string_view line)
         if (size_ + text.size() > detail::blob_limit)
             return fail(Category::limit, "the event log is full");
     }
+    // An append that failed may have left part of its line: the journal is written whole again before the
+    // next line, or that line would be glued to the cut one and `load` would drop it with everything after
+    if (torn_)
+    {
+        if (auto saved = compact(floor_); !saved)
+            return saved;
+        torn_ = false;
+    }
     if (auto saved = blobs_->append(name_, text); !saved)
+    {
+        torn_ = true;
         return saved;
+    }
     size_ += text.size();
     return {};
 }

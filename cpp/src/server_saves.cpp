@@ -429,7 +429,10 @@ Admission admit_upload(const ServerState& state, const StoredUpload& upload, std
     {
         if (other.expires <= now)
         {
-            if (!state.saves->abandon(other.id))
+            // A chunk being written keeps its upload until it is done: dropped under it, the writer would
+            // fail with a 500 for something that is no fault of its own
+            if (std::ranges::find(state.writing, other.id) == state.writing.end()
+                && !state.saves->abandon(other.id))
                 return Admission::failed;
             continue;
         }
@@ -985,7 +988,9 @@ Answer upload_route(
         std::optional<StoredUpload> held = std::move(*found);
         if (held && held->expires <= state.clock->unix_seconds())
         {
-            if (!state.saves->abandon(upload_id))
+            // Not while a chunk of it is being written (see admit_upload): the next sweep drops it
+            if (std::ranges::find(state.writing, upload_id) == state.writing.end()
+                && !state.saves->abandon(upload_id))
                 return std::unexpected(internal_error(state));
             held.reset();
         }
