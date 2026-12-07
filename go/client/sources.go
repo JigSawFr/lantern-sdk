@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Mirrors and peers (SPEC.md § 19) serve the bytes of a file by its hash, and are untrusted: what

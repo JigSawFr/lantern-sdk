@@ -1,4 +1,4 @@
-module github.com/JigSawFr/lantern-sdk/go
+module github.com/boreale-labs/lantern-sdk/go
 
 go 1.25.0
 

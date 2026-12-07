@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JigSawFr/lantern-sdk/go/discovery"
-	"github.com/JigSawFr/lantern-sdk/go/server"
+	"github.com/boreale-labs/lantern-sdk/go/discovery"
+	"github.com/boreale-labs/lantern-sdk/go/server"
 )
 
 func TestDiscoveryReply(t *testing.T) {

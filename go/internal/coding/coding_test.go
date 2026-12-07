@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/coding"
+	"github.com/boreale-labs/lantern-sdk/go/internal/coding"
 )
 
 func TestRoundTrip(t *testing.T) {

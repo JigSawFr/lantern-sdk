@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JigSawFr/lantern-sdk/go/static"
+	"github.com/boreale-labs/lantern-sdk/go/static"
 )
 
 // A path a document may hold never leaves the root: no scheme, no leading /, no .. part, no \, no query.

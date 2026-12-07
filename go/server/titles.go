@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Changes (SPEC.md § 6.4), titles (§ 7) and sections (§ 6.5).

@@ -14,7 +14,7 @@ import (
 	"regexp"
 	"strconv"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // The save backups of SPEC.md § 9, for a token with the scope saves. Every route that writes a

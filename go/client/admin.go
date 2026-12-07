@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"regexp"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // The routes of SPEC.md § 5.7 and § 11, for an admin app: every one needs a token with the scope

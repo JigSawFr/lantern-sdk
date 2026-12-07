@@ -3,9 +3,9 @@ description: >-
   Client and server library for the Lantern protocol, the open protocol
   between console homebrews and the library servers people run at home.
 version: 0.5.0 # x-release-please-version
-repository: https://github.com/JigSawFr/lantern-sdk
+repository: https://github.com/boreale-labs/lantern-sdk
 homepage: https://lantern.boreale.dev/
-issue_tracker: https://github.com/JigSawFr/lantern-sdk/issues
+issue_tracker: https://github.com/boreale-labs/lantern-sdk/issues
 # Kept from being published by mistake from a checkout: the release builds the
 # package without this line and publishes it to pub.dev (RELEASING.md)
 publish_to: none

@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/client"
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
-	"github.com/JigSawFr/lantern-sdk/go/static"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/client"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
+	"github.com/boreale-labs/lantern-sdk/go/static"
 )
 
 // The tests of this file run the client against every scenario of python/tools/hostile_server.py,

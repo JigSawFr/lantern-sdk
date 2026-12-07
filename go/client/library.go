@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 var formatWord = regexp.MustCompile(`^[a-z0-9]{1,16}$`)

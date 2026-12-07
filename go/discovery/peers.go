@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // PeersRequest is the datagram that also asks the peers of the network (SPEC.md § 19.5). A peer

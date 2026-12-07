@@ -18,7 +18,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // MaxZipFile bounds one file of an archive MakePackage reads, in bytes.

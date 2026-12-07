@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // What a Library may offer beyond the apps and their files (SPEC.md § 4.2): each interface is a family

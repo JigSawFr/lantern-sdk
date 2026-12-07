@@ -6,7 +6,7 @@
 > **A client that pairs and reads the library, not a whole one yet.** The documents, the handshake, discovery, pairing, the pinned key, signed requests, the library with its titles and changes, and verified downloads are there; the contents, the events, the mirrors, the peers, sync and differential updates are there; the server has its `library`, `titles`, `changes`, `sections`, `homebrew`, `cheats`, `saves` (with `encrypted_saves`), `requests`, `admin`, `events`, `peers`, `sync` and `deltas` families, with tokens, `pairing` (and invitations) and `signatures`, so that it reaches the level `+events +peers +sync +deltas` of the conformance suite; the README's table says which family each language has.
 
 ```sh
-go get github.com/JigSawFr/lantern-sdk/go
+go get github.com/boreale-labs/lantern-sdk/go
 ```
 
 Go 1.25 or later. The standard library and three modules: `golang.org/x/crypto` for the XChaCha20-Poly1305 of encrypted saves, `github.com/klauspost/compress` and `github.com/andybalholm/brotli` for the `zstd` and `br` codings of JSON responses (the client asks for `br, zstd, gzip` and reads any; the server answers with the one the client weighs most, `br` then `zstd` then `gzip` on a tie). Their licences: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

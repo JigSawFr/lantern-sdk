@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
 )
 
 // stream is the vectors' bytes: SHA-256(seed ‖ i, i on 8 bytes big-endian) for i = 0, 1, …, cut to size.

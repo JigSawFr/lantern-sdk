@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
-	"github.com/JigSawFr/lantern-sdk/go/schema"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
+	"github.com/boreale-labs/lantern-sdk/go/schema"
 )
 
 func load(t *testing.T, raw []byte) any {

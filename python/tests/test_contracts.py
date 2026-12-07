@@ -4,6 +4,7 @@ stores that break them."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -58,10 +59,13 @@ def test_change_logs(check: Callable[[ChangeLog], None], kind: str, tmp_path: Pa
 @pytest.mark.parametrize("check", SYNC_CONTRACT, ids=lambda c: c.__name__)
 @pytest.mark.parametrize("kind", ["memory", "sqlite"])
 def test_sync_stores(check: Callable[[SyncStore], None], kind: str, tmp_path: Path) -> None:
+    # The contract merges on a fixed day while the stores read the real clock: a long retention keeps
+    # its deletions from ageing out as the real days go by.
+    retention = timedelta(days=36500)
     if kind == "memory":
-        check(MemorySync(limit=3))
+        check(MemorySync(limit=3, retention=retention))
     else:
-        with SqliteSync(tmp_path / "sync.db", limit=3) as store:
+        with SqliteSync(tmp_path / "sync.db", limit=3, retention=retention) as store:
             check(store)
 
 

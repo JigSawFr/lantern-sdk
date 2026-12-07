@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/rnd"
 )
 
 // Pairing (SPEC.md § 5.2), on the server's side: the codes waiting for their user, the poll

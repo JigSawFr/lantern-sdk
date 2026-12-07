@@ -32,8 +32,8 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/coding"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/coding"
 )
 
 // UserAgent is the default User-Agent (SPEC.md § 2: <Name>/<version>).

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/client"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/client"
 )
 
 func stream(w http.ResponseWriter, text string) {

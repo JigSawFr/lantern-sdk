@@ -4,14 +4,14 @@
   "description": "Client and server library for the Lantern protocol, between console homebrews and home game library servers.",
   "license": "MIT",
   "author": "JigSawFr",
-  "homepage": "https://github.com/JigSawFr/lantern-sdk/tree/main/typescript#readme",
+  "homepage": "https://github.com/boreale-labs/lantern-sdk/tree/main/typescript#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/JigSawFr/lantern-sdk.git",
+    "url": "git+https://github.com/boreale-labs/lantern-sdk.git",
     "directory": "typescript"
   },
   "bugs": {
-    "url": "https://github.com/JigSawFr/lantern-sdk/issues"
+    "url": "https://github.com/boreale-labs/lantern-sdk/issues"
   },
   "keywords": [
     "lantern",

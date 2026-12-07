@@ -15,7 +15,7 @@ Python is exposed to timing measurements on the device itself, so a client
 that can install the extra should.
 
 The pure-Python code follows the reference server's server/ed25519.py, in the
-Lantern specification's repository (JigSawFr/lantern, MIT), after RFC 8032's
+Lantern specification's repository (boreale-labs/lantern, MIT), after RFC 8032's
 own reference code (§ 5.1.7).
 """
 

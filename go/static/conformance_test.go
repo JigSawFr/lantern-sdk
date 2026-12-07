@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/demo"
-	"github.com/JigSawFr/lantern-sdk/go/internal/testutil"
-	"github.com/JigSawFr/lantern-sdk/go/static"
+	"github.com/boreale-labs/lantern-sdk/go/internal/demo"
+	"github.com/boreale-labs/lantern-sdk/go/internal/testutil"
+	"github.com/boreale-labs/lantern-sdk/go/static"
 )
 
 // staticLevel is the conformance level a static library the generator wrote reaches (SPEC.md § 17):

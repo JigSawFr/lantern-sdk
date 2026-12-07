@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Requests lists the account's own requests for games, newest first, of the platform named

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // The administration API (SPEC.md § 5.7): accounts, devices, pairings that wait, invitations, and the requests of

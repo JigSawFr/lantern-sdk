@@ -37,13 +37,13 @@ you are checking in its place.
 The files of the GitHub release, with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh release download v0.5.0 -R JigSawFr/lantern-sdk
+gh release download v0.5.0 -R boreale-labs/lantern-sdk
 sha256sum -c SHA256SUMS
 # Built by release.yml of this repository, from the tag
-gh attestation verify lantern-cpp-0.5.0-linux-x86_64.tar.gz -R JigSawFr/lantern-sdk \
-    --signer-workflow JigSawFr/lantern-sdk/.github/workflows/release.yml --source-ref refs/tags/v0.5.0
+gh attestation verify lantern-cpp-0.5.0-linux-x86_64.tar.gz -R boreale-labs/lantern-sdk \
+    --signer-workflow boreale-labs/lantern-sdk/.github/workflows/release.yml --source-ref refs/tags/v0.5.0
 # Its SBOM, and what it lists
-gh attestation verify lantern-cpp-0.5.0-linux-x86_64.tar.gz -R JigSawFr/lantern-sdk \
+gh attestation verify lantern-cpp-0.5.0-linux-x86_64.tar.gz -R boreale-labs/lantern-sdk \
     --predicate-type https://cyclonedx.org/bom --format json --jq '.[0].verificationResult.statement.predicate'
 ```
 
@@ -55,9 +55,9 @@ attested on GitHub:
 ```sh
 pip download lantern-protocol==0.5.0 --no-deps --only-binary :all: -d lantern
 python -m pip install pypi-attestations
-pypi-attestations verify pypi --repository https://github.com/JigSawFr/lantern-sdk \
+pypi-attestations verify pypi --repository https://github.com/boreale-labs/lantern-sdk \
     pypi:lantern_protocol-0.5.0-py3-none-any.whl
-gh attestation verify lantern/lantern_protocol-0.5.0-py3-none-any.whl -R JigSawFr/lantern-sdk
+gh attestation verify lantern/lantern_protocol-0.5.0-py3-none-any.whl -R boreale-labs/lantern-sdk
 ```
 
 The npm package is published with its provenance, which npm checks along
@@ -89,4 +89,4 @@ flaw, as above.
 ## The specification
 
 A flaw in the protocol itself belongs to
-[the specification's repository](https://github.com/JigSawFr/lantern/security).
+[the specification's repository](https://github.com/boreale-labs/lantern/security).

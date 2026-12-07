@@ -6,8 +6,8 @@
     "c_api_version": 20,
     "c_abi_version": 1,
     "release": null,
-    "repository": "https://github.com/JigSawFr/lantern-sdk",
-    "releases": "https://github.com/JigSawFr/lantern-sdk/releases"
+    "repository": "https://github.com/boreale-labs/lantern-sdk",
+    "releases": "https://github.com/boreale-labs/lantern-sdk/releases"
   },
   "languages": [
     {
@@ -78,8 +78,8 @@
       "folder": "go",
       "status": "building",
       "role": "both",
-      "package": "github.com/JigSawFr/lantern-sdk/go",
-      "install": "go get github.com/JigSawFr/lantern-sdk/go",
+      "package": "github.com/boreale-labs/lantern-sdk/go",
+      "install": "go get github.com/boreale-labs/lantern-sdk/go",
       "adapters": [
         "net/http"
       ],

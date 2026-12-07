@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"unicode/utf8"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // CheatOptions filter the cheat sets (SPEC.md § 10). Every field is optional.

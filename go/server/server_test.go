@@ -23,12 +23,12 @@ import (
 	"testing"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/client"
-	"github.com/JigSawFr/lantern-sdk/go/internal/coding"
-	"github.com/JigSawFr/lantern-sdk/go/internal/demo"
-	"github.com/JigSawFr/lantern-sdk/go/schema"
-	"github.com/JigSawFr/lantern-sdk/go/server"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/client"
+	"github.com/boreale-labs/lantern-sdk/go/internal/coding"
+	"github.com/boreale-labs/lantern-sdk/go/internal/demo"
+	"github.com/boreale-labs/lantern-sdk/go/schema"
+	"github.com/boreale-labs/lantern-sdk/go/server"
 )
 
 const uid = "3d5c7e1a-0b2f-4c6d-9e8a-1f2b3c4d5e6f"

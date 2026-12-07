@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.28)
 project(Lantern
     VERSION 0.5.0 # x-release-please-version (the SDK's one version: RELEASING.md)
     DESCRIPTION "Client library of the Lantern protocol"
-    HOMEPAGE_URL "https://github.com/JigSawFr/lantern-sdk"
+    HOMEPAGE_URL "https://github.com/boreale-labs/lantern-sdk"
     LANGUAGES C CXX)
 
 # Tests, examples and the desktop adapter only when Lantern is the project

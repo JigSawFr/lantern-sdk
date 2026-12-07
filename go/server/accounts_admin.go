@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // Accounts' administration and invitations (SPEC.md § 5.5, § 5.7): the family `admin`.

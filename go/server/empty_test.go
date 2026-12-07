@@ -5,7 +5,7 @@ package server
 import (
 	"context"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // emptyLibrary holds nothing: the fuzz targets need a library that is not in the way.

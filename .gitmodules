@@ -1,7 +1,7 @@
 [submodule "spec"]
 	path = spec
-	url = https://github.com/JigSawFr/lantern.git
+	url = https://github.com/boreale-labs/lantern.git
 [submodule "library/boreale-site"]
 	path = library/boreale-site
-	url = https://github.com/JigSawFr/boreale-site.git
+	url = https://github.com/boreale-labs/boreale-site.git
 	branch = main

@@ -650,7 +650,9 @@ const merging = async (s: SyncStore, items: ReturnType<typeof item>[], generatio
     limit: 3,
   });
 
-for (const [kind, make] of syncStores) {
+for (const [kind, build] of syncStores) {
+  // The store's clock is pinned to the test's day: the 30-day retention must not follow the real one.
+  const make = (o: { retentionDays?: number; clock?: () => number } = {}) => build({ clock: () => NOW, ...o });
   describe(`SyncStore (${kind})`, () => {
     test("merges and reads", async () => {
       const store = make();

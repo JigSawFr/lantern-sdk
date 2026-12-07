@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strconv"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
 )
 
 // HomebrewOptions filter the homebrew listing (SPEC.md § 8.5).

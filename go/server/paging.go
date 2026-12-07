@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
+	"github.com/boreale-labs/lantern-sdk/go/internal/rnd"
 )
 
 // sealer seals small JSON payloads with an HMAC, so that they come back unchanged or not at all.

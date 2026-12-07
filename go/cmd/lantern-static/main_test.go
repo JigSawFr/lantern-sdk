@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/static"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/static"
 )
 
 func TestCommand(t *testing.T) {

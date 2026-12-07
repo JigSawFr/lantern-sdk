@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
-	"github.com/JigSawFr/lantern-sdk/go/schema"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/rnd"
+	"github.com/boreale-labs/lantern-sdk/go/schema"
 )
 
 // Sync (SPEC.md § 20): a user's wishes, and what each of their devices has installed, kept by their server so that every

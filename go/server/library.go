@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	lantern "github.com/JigSawFr/lantern-sdk/go"
-	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
-	"github.com/JigSawFr/lantern-sdk/go/schema"
+	lantern "github.com/boreale-labs/lantern-sdk/go"
+	"github.com/boreale-labs/lantern-sdk/go/internal/rnd"
+	"github.com/boreale-labs/lantern-sdk/go/schema"
 )
 
 // Library is what an application implements to be served: the apps it holds (SPEC.md § 6.1) and

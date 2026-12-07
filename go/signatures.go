@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JigSawFr/lantern-sdk/go/internal/rnd"
+	"github.com/boreale-labs/lantern-sdk/go/internal/rnd"
 )
 
 // Signed requests (SPEC.md § 5.4, RFC 9421 HTTP Message Signatures).
