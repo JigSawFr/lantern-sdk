@@ -5,7 +5,7 @@ import { UnexpectedResponse } from "../errors.ts";
 import type { Save, Saves, Upload } from "../generated/models.ts";
 import * as models from "../generated/models.ts";
 import { quote } from "../http.ts";
-import { NOTE, PROFILE } from "../limits.ts";
+import { NOTE, PROFILE, UPLOAD_CHUNK } from "../limits.ts";
 import { CORE_ID } from "../vocabulary.ts";
 import {
   asciiWord,
@@ -133,7 +133,8 @@ export abstract class ClientSaves extends ClientPairing {
       // The upload's own chunk_size, which HEAD gives (L-9.3-3): chunks the server takes; 1 MiB for a server that does not say.
       chunkSize = kept ?? 1 << 20;
     }
-    if (chunkSize < 1) throw new UnexpectedResponse("upload: a chunk_size under 1");
+    if (!(chunkSize >= 1)) throw new UnexpectedResponse("upload: a chunk_size under 1");
+    if (chunkSize > UPLOAD_CHUNK) throw new UnexpectedResponse(`upload: a chunk_size over ${UPLOAD_CHUNK} bytes`);
     this.lastUpload = address;
     for (;;) {
       const chunk = await source.read(offset, Math.min(chunkSize, source.size - offset));

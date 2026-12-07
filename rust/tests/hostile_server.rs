@@ -53,6 +53,8 @@ impl Entropy for Counter {
 /// A request the server read: its logged line.
 #[derive(Debug, Clone, Deserialize)]
 struct Seen {
+    #[serde(default)]
+    method: String,
     path: String,
     authorization: Option<String>,
     #[serde(default)]
@@ -236,6 +238,7 @@ fn case(name: &str) -> Option<fn(&str)> {
         "file-url-injection" => file_url_injection,
         "public-peer" => public_peer,
         "static-newer-schema" => static_newer_schema,
+        "upload-chunk-size" => upload_chunk_size,
         _ => return None,
     })
 }
@@ -439,6 +442,35 @@ fn pairing_elsewhere(name: &str) {
             r.authorization
         );
     }
+}
+
+fn upload_chunk_size(name: &str) {
+    let h = Hostile::start(name);
+    let mut c = h.client();
+    let meta = lantern_protocol::client::SaveMeta {
+        kind: Some("account".to_owned()),
+        ..Default::default()
+    };
+    let started = c.upload_start("0100ABCD00010000", &[0; 10], &meta, None);
+    assert!(
+        started.is_err(),
+        "a chunk_size of 1 TiB was taken: {}",
+        h.expect()
+    );
+    let address = format!("{}api/lantern/v1/uploads/u_hostile", h.scenario.url);
+    let state = c.upload_state(&address);
+    assert!(
+        matches!(state, Err(Error::UnexpectedResponse { .. })),
+        "{state:?}: {}",
+        h.expect()
+    );
+    let resumed = c.save_upload_resumable("0100ABCD00010000", &[0; 10], &meta, None, 1);
+    assert!(resumed.is_err(), "{resumed:?}: {}", h.expect());
+    let got = h.wait_for(1);
+    assert!(
+        got.iter().all(|r| r.method != "PATCH"),
+        "a chunk was sent: {got:?}"
+    );
 }
 
 fn redirect(name: &str) {

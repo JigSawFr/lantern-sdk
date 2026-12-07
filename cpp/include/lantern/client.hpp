@@ -182,6 +182,10 @@ struct UploadProgress
     void reset() noexcept { *this = UploadProgress {}; }
 };
 
+// An upload's chunk_size, in bytes, at most: the largest chunk SPEC.md § 13
+// allows anywhere. A server that announces more is refused where it is read.
+inline constexpr std::uint64_t max_upload_chunk = std::uint64_t { 16 } << 20U;
+
 // What a HEAD of an upload says (§ 9.3, L-9.3-3).
 struct UploadHead
 {

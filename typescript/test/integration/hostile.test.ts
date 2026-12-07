@@ -261,6 +261,24 @@ describe("the malicious test server", () => {
     });
   });
 
+  covers("upload-chunk-size");
+  test("a chunk_size of 1 TiB is refused where it is read, and no chunk is sent", async () => {
+    await scenario("upload-chunk-size", async (server) => {
+      const c = client(server);
+      const source = { size: 10, read: async (_offset: number, length: number) => new Uint8Array(length) };
+      await assert.rejects(
+        c.uploadSave("0100ABCD00010000", source, { kind: "account", platform: "switch" }),
+        UnexpectedResponse,
+      );
+      await assert.rejects(
+        c.uploadSave("0100ABCD00010000", source, { resume: `${server.info.url}api/lantern/v1/uploads/u_hostile` }),
+        UnexpectedResponse,
+      );
+      await c.close();
+      assert.ok(requestsOf(server.log).every((r) => r.method !== "PATCH"));
+    });
+  });
+
   covers("redirect");
   test("a redirect is never followed", async () => {
     await scenario("redirect", async (server) => {

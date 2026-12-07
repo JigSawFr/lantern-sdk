@@ -264,6 +264,10 @@ extension ClientSaves on Client {
     );
     // The upload's address is on the server's origin, or it is refused.
     _onOriginUrl(upload.upload, 'upload start');
+    // The chunks are bounded where `chunk_size` is read: never one of the server's choosing.
+    if (upload.chunkSize < 1 || upload.chunkSize > uploadChunkBytes) {
+      throw const DocumentException('chunk_size', 'upload start');
+    }
     return upload;
   }
 
@@ -289,10 +293,17 @@ extension ClientSaves on Client {
       return value;
     }
 
+    final chunkSize = number('Lantern-Chunk-Size');
+    if (chunkSize < 1 || chunkSize > uploadChunkBytes) {
+      throw UnexpectedResponseException(
+        'upload state: a Lantern-Chunk-Size of $chunkSize',
+        reply.status,
+      );
+    }
     return UploadState(
       number('Upload-Offset'),
       number('Upload-Length'),
-      number('Lantern-Chunk-Size'),
+      chunkSize,
     );
   }
 
@@ -376,9 +387,6 @@ extension ClientSaves on Client {
       platform,
       keyId,
     );
-    if (started.chunkSize <= 0) {
-      throw const DocumentException('chunk_size', 'upload start');
-    }
     var offset = started.offset < 0 ? 0 : started.offset;
     var failures = 0;
     while (true) {

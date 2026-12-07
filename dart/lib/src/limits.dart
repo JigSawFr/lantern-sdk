@@ -67,6 +67,10 @@ const int datagram = 1200;
 /// Pages a client follows in one listing before it gives up.
 const int pages = 10000;
 
+/// An upload's `chunk_size`, in bytes: the largest chunk SPEC.md § 13 allows
+/// anywhere.
+const int uploadChunkBytes = 16 << 20;
+
 /// A signature header, in bytes.
 const int signatureHeader = 1024;
 

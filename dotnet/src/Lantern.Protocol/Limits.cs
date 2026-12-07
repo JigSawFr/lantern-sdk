@@ -79,6 +79,9 @@ public static class Limits
     /// <summary>A cheat set's text, in bytes.</summary>
     public const int MaxCheatSet = 1 << 20;
 
+    /// <summary>An upload's <c>chunk_size</c>, in bytes: the largest chunk SPEC.md § 13 allows anywhere.</summary>
+    public const int MaxUploadChunk = 16 << 20;
+
     /// <summary>A discovery datagram, in bytes.</summary>
     public const int MaxDatagram = 1200;
 

@@ -4,6 +4,7 @@ package client_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -401,6 +402,28 @@ func TestReferenceHostilePairingElsewhere(t *testing.T) {
 	for _, r := range got {
 		if r.Authorization != nil {
 			t.Fatalf("a request carried %q", *r.Authorization)
+		}
+	}
+}
+
+func TestReferenceHostileUploadChunkSize(t *testing.T) {
+	covers("upload-chunk-size")
+	c, h := hostileClient(t, "upload-chunk-size")
+	ctx := ctx30(t)
+	meta := client.SaveMeta{Kind: "account"}
+	if _, err := c.StartSaveUpload(ctx, "0100000000000000", meta, 10, lantern.SHA256Hex(make([]byte, 10))); err == nil {
+		t.Fatalf("a chunk_size of 1 TiB was taken: %s", h.Expect)
+	}
+	upload := h.URL + "api/lantern/v1/uploads/u_hostile"
+	if _, err := c.SaveUploadState(ctx, upload); !errors.Is(err, lantern.ErrUnexpectedResponse) {
+		t.Fatalf("Lantern-Chunk-Size of 1 TiB: %v", err)
+	}
+	if _, err := c.ContinueSaveUpload(ctx, upload, bytes.NewReader(make([]byte, 10)), nil); err == nil {
+		t.Fatal("an upload with chunks of 1 TiB went on")
+	}
+	for _, r := range h.log() {
+		if r.Method == "PATCH" {
+			t.Fatalf("a chunk was sent: %+v", r)
 		}
 	}
 }

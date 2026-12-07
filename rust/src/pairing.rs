@@ -122,9 +122,9 @@ pub fn check_pairing_code(doc: &PairingCode, root: &str) -> Result<()> {
             ));
         }
     }
-    if !(1..=600).contains(&doc.expires) || doc.interval < 1 {
+    if !(1..=600).contains(&doc.expires) || !(1..=60).contains(&doc.interval) {
         return Err(Error::field(
-            "expires is 1 to 600 seconds, interval 1 or more",
+            "expires is 1 to 600 seconds, interval 1 to 60",
             where_,
         ));
     }

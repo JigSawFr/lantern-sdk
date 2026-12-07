@@ -24,6 +24,7 @@ from lantern.errors import (
 )
 from lantern.grants import is_private, plain_http_to
 from lantern.http import Headers
+from lantern.limits import UPLOAD_CHUNK
 
 # A source that fails with one of these is left for the next (L-19.1-3, L-22.3-4).
 SOURCE_FAILURES = (IntegrityError, TransportError, UnexpectedResponse, DocumentError, ProblemError)
@@ -152,6 +153,8 @@ def upload_request(
 def _chunk_size(chunk_size: int) -> int:
     if chunk_size < 1:
         raise UnexpectedResponse("upload: a chunk_size under 1")
+    if chunk_size > UPLOAD_CHUNK:
+        raise UnexpectedResponse(f"upload: a chunk_size over {UPLOAD_CHUNK} bytes")
     return chunk_size
 
 

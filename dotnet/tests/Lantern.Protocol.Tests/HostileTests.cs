@@ -227,6 +227,18 @@ public sealed class HostileTests : IDisposable
     }
 
     [Fact]
+    public async Task AChunkSizeBeyondTheBoundIsRefusedWhereItIsReadAndNoChunkIsSent()
+    {
+        // SPEC.md § 13: 16 MiB at most; the server announces 1 TiB, in the start and in the HEAD.
+        var h = await Scenario("upload-chunk-size");
+        var client = ClientOf(h);
+        await Assert.ThrowsAsync<DocumentException>(() => client.SaveUploadResumableAsync("0100ABCD00010000", new byte[10]));
+        await Assert.ThrowsAsync<UnexpectedResponseException>(() => client.UploadStateAsync(h.Url + "api/lantern/v1/uploads/u_hostile"));
+        var seen = await h.WaitForAsync(2);
+        Assert.DoesNotContain(seen, r => r.Method == "PATCH");
+    }
+
+    [Fact]
     public async Task StaticNewerSchemaTheLibraryIsAbsentAndNoCredentialIsSent()
     {
         // SPEC.md § 21: a static library of schema 2 is absent to a reader of schema 1, not an error of the server.
@@ -385,7 +397,7 @@ public sealed class HostileTests : IDisposable
             "redirect", "bad-digest", "wrong-bytes", "extra-bytes", "truncated", "wrong-content-range", "expired-challenge",
             "replayed-challenge", "manifest-dotdot", "manifest-relative", "manifest-outside", "manifest-too-long",
             "small-order-key", "pairing-elsewhere", "oversized-event", "forged-grant", "expired-grant", "mirror-wrong-bytes",
-            "mirror-url-injection", "file-url-injection", "static-newer-schema", "public-peer",
+            "mirror-url-injection", "file-url-injection", "static-newer-schema", "public-peer", "upload-chunk-size",
         ];
         var missing = listed.Where(n => !tested.Contains(n) && !Later.ContainsKey(n)).ToList();
         Assert.True(missing.Count == 0, "a scenario without a test: " + string.Join(", ", missing));

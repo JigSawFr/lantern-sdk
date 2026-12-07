@@ -9,6 +9,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:lantern_protocol/io.dart';
 import 'package:lantern_protocol/lantern_protocol.dart';
@@ -279,6 +280,25 @@ void main() {
         'GET /.well-known/lantern',
         'POST /api/lantern/v1/pairing',
       ]);
+    });
+  }, skip: skipWithoutPython);
+
+  group('a chunk_size beyond the bound', () {
+    test('upload-chunk-size: refused where read, no chunk sent', () async {
+      final h = await scenario('upload-chunk-size');
+      final (client, _) = await clientOf(h);
+      final archive = Uint8List(10);
+      await expectLater(
+        client.saveUploadResumable('0100ABCD00010000', archive),
+        throwsA(isA<DocumentException>()),
+        reason: h.expect,
+      );
+      await expectLater(
+        client.uploadState('${h.url}api/lantern/v1/uploads/u_hostile'),
+        throwsA(isA<UnexpectedResponseException>()),
+        reason: h.expect,
+      );
+      expect(h.requests.where((r) => r.method == 'PATCH'), isEmpty);
     });
   }, skip: skipWithoutPython);
 

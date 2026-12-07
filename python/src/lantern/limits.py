@@ -28,6 +28,7 @@ REQUIRES = 8  #: the tokens of an app's `requires` (SPEC.md § 6.1)
 INCLUDES = 16  #: the versions an app `includes` (SPEC.md § 6.1)
 WORDS = 16  #: the words of a missing request's `formats` and of its `satisfies` (SPEC.md § 6.3)
 CHEAT_SET = 1 << 20  #: a cheat set's text, in bytes
+UPLOAD_CHUNK = 16 << 20  #: an upload's `chunk_size`, in bytes (the largest chunk SPEC.md § 13 allows anywhere)
 DATAGRAM = 1200  #: a discovery datagram, in bytes
 
 #: The string fields whose bound is not STRING, by name.

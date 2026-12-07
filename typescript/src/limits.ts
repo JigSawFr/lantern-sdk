@@ -23,6 +23,7 @@ export const TAG = 64;
 export const REQUIRED_DATA = 256;
 export const ACCEPT = 32;
 export const CHEAT_SET = 1 << 20;
+export const UPLOAD_CHUNK = 16 << 20; // an upload's `chunk_size`, in bytes (the largest chunk SPEC.md § 13 allows anywhere)
 export const DATAGRAM = 1200;
 export const SIGNATURE_HEADER = 1024;
 
