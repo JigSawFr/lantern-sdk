@@ -1322,8 +1322,11 @@ fn dns_sd_serves_a_socket_over_ipv6_loopback() {
     );
 }
 
+// A connected socket is how a failed read is provoked; it is Linux that answers `send_to` on one
+// (macOS refuses it, Windows reports the reset differently).
 /// Runs `serve` on a socket connected to a client that then goes away, so its next read fails
 /// (a refused connection), and checks that a fresh query is still answered afterwards (B17).
+#[cfg(target_os = "linux")]
 fn serves_through_a_failed_read(
     serve: impl FnOnce(std::net::UdpSocket) + Send + 'static,
     query: &[u8],
@@ -1351,6 +1354,7 @@ fn serves_through_a_failed_read(
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn dns_sd_keeps_answering_after_a_failed_read() {
     let r = rig();
     let responder = Responder::for_server(&r.server, 443);
@@ -1364,6 +1368,7 @@ fn dns_sd_keeps_answering_after_a_failed_read() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn discovery_keeps_answering_after_a_failed_read() {
     let r = rig();
     let discovery = Discovery::new(Arc::new(r.server), 443);
