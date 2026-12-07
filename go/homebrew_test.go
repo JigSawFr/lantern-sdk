@@ -219,3 +219,23 @@ func TestKeyPinning(t *testing.T) {
 	}
 	_ = base64.StdEncoding
 }
+
+// GO-4: a part too large for a number is compared as digits, never read as 0.
+func TestCompareDottedHugeParts(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"99999999999999999999", "99999999999999999998", 1},
+		{"99999999999999999998", "99999999999999999999", -1},
+		{"99999999999999999999", "1", 1},
+		{"1", "99999999999999999999", -1},
+		{"99999999999999999999.1", "99999999999999999999.1", 0},
+		{"00012", "12", 0},
+		{"1.0", "1", 0},
+	} {
+		if got := lantern.CompareDotted(c.a, c.b); got != c.want {
+			t.Errorf("CompareDotted(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}

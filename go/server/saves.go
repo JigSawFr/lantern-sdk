@@ -62,8 +62,8 @@ func (l SaveLimits) withDefaults() (SaveLimits, error) {
 	if l.Upload == 0 {
 		l.Upload = 24 * time.Hour
 	}
-	if l.Body < 1 || l.Body > l.Size || l.Kept < 1 || l.Chunk < 1 || l.Chunk > l.Size || l.Upload < 0 {
-		return l, errors.New("lantern: SaveLimits: 1 <= Body <= Size, Kept and Chunk 1 or more (a Chunk within Size)")
+	if l.Body < 1 || l.Body > l.Size || l.Kept < 1 || l.Chunk < 1 || l.Chunk > l.Size || l.Chunk > lantern.MaxUploadChunk || l.Upload < 0 {
+		return l, errors.New("lantern: SaveLimits: 1 <= Body <= Size, Kept and Chunk 1 or more (a Chunk within Size and lantern.MaxUploadChunk, 16 MiB)")
 	}
 	return l, nil
 }
@@ -633,19 +633,15 @@ func (s *Server) handleUploadOpen(w http.ResponseWriter, r *http.Request) *Probl
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) *Problem {
 	id, owner := argsOf(r)[0], callerOf(r).name
 	s.savesMu.Lock()
-	defer s.savesMu.Unlock()
-	session, err := s.saves.Upload(r.Context(), id)
-	if err != nil {
-		return s.fail(r, err)
-	}
-	if session != nil && !session.Expires.After(s.now()) {
-		if err := s.saves.Abandon(r.Context(), id); err != nil {
-			return s.fail(r, err)
+	locked := true
+	defer func() {
+		if locked {
+			s.savesMu.Unlock()
 		}
-		session = nil
-	}
-	if session == nil || session.User != owner {
-		return NotFound("No such upload: it finished, expired or was abandoned.")
+	}()
+	session, p := s.uploadOf(r, id, owner)
+	if p != nil {
+		return p
 	}
 	switch r.Method {
 	case http.MethodDelete:
@@ -661,28 +657,66 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) *Problem {
 		h.Set("Cache-Control", "no-store")
 		return noContent(w, r)
 	}
-	return s.uploadChunk(w, r, session)
-}
-
-func (s *Server) uploadChunk(w http.ResponseWriter, r *http.Request, session *UploadSession) *Problem {
-	if _, p := query(r); p != nil {
+	// A chunk is read, and its digest checked, without the lock: a body that comes slowly holds up this
+	// upload only. The upload is then looked at again, for it may have moved while the body came.
+	s.savesMu.Unlock()
+	locked = false
+	at, chunk, p := s.readChunk(r)
+	if p != nil {
 		return p
 	}
+	s.savesMu.Lock()
+	locked = true
+	if session, p = s.uploadOf(r, id, owner); p != nil {
+		return p
+	}
+	return s.uploadChunk(w, r, session, at, chunk)
+}
+
+// uploadOf is the upload id of owner, under the saves' lock: an expired one is dropped, and one that is not
+// owner's is not found.
+func (s *Server) uploadOf(r *http.Request, id, owner string) (*UploadSession, *Problem) {
+	session, err := s.saves.Upload(r.Context(), id)
+	if err != nil {
+		return nil, s.fail(r, err)
+	}
+	if session != nil && !session.Expires.After(s.now()) {
+		if err := s.saves.Abandon(r.Context(), id); err != nil {
+			return nil, s.fail(r, err)
+		}
+		session = nil
+	}
+	if session == nil || session.User != owner {
+		return nil, NotFound("No such upload: it finished, expired or was abandoned.")
+	}
+	return session, nil
+}
+
+// readChunk is a chunk's offset and bytes, checked against its own Content-Digest.
+func (s *Server) readChunk(r *http.Request) (int64, []byte, *Problem) {
+	if _, p := query(r); p != nil {
+		return 0, nil, p
+	}
 	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/offset+octet-stream" {
-		return badRequest("A chunk is application/offset+octet-stream (SPEC.md § 9.3).")
+		return 0, nil, badRequest("A chunk is application/offset+octet-stream (SPEC.md § 9.3).")
 	}
 	offset := strings.TrimSpace(r.Header.Get("Upload-Offset"))
 	at, err := strconv.ParseInt(offset, 10, 64)
 	if err != nil || at < 0 || strings.TrimLeft(offset, "0123456789") != "" {
-		return badRequest("Upload-Offset is the chunk's offset, an integer.")
+		return 0, nil, badRequest("Upload-Offset is the chunk's offset, an integer.")
 	}
 	chunk, p := readBytes(r, s.saveLimits.Chunk, "A chunk is "+strconv.FormatInt(s.saveLimits.Chunk, 10)+" bytes at most here.")
 	if p != nil {
-		return p
+		return 0, nil, p
 	}
 	if p := checkDigest(r, chunk); p != nil {
-		return p
+		return 0, nil, p
 	}
+	return at, chunk, nil
+}
+
+// uploadChunk keeps a chunk read by readChunk, under the saves' lock.
+func (s *Server) uploadChunk(w http.ResponseWriter, r *http.Request, session *UploadSession, at int64, chunk []byte) *Problem {
 	if at != session.Offset {
 		p := NewProblem(409, "conflict", "This upload is at "+strconv.FormatInt(session.Offset, 10)+": resume from there.")
 		p.Header = http.Header{"Upload-Offset": {strconv.FormatInt(session.Offset, 10)}}

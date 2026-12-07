@@ -230,7 +230,7 @@ func (c *Client) StartSaveUpload(ctx context.Context, titleID string, meta SaveM
 	if err != nil {
 		return nil, err
 	}
-	if up.ChunkSize < 1 || up.Offset < 0 || up.Offset > size {
+	if up.ChunkSize < 1 || up.ChunkSize > lantern.MaxUploadChunk || up.Offset < 0 || up.Offset > size {
 		return nil, &lantern.DocumentError{Where: "upload", Reason: "a chunk size or an offset that makes no sense"}
 	}
 	if _, err := c.onOrigin(up.Upload, "an upload's address"); err != nil {
@@ -267,7 +267,7 @@ func (c *Client) SaveUploadState(ctx context.Context, upload string) (*UploadSta
 		}
 		*p = n
 	}
-	if st.ChunkSize < 1 || st.Offset > st.Length {
+	if st.ChunkSize < 1 || st.ChunkSize > lantern.MaxUploadChunk || st.Offset > st.Length {
 		return nil, fmt.Errorf("%w: upload: an offset or a chunk size that makes no sense", lantern.ErrUnexpectedResponse)
 	}
 	return st, nil
@@ -288,7 +288,7 @@ func (c *Client) ContinueSaveUpload(ctx context.Context, upload string, data io.
 	if err != nil {
 		return nil, err
 	}
-	buf := make([]byte, st.ChunkSize)
+	var buf []byte // grown to the chunk about to be sent, never to the size the server announced
 	realigned := 0
 	for {
 		if err := ctx.Err(); err != nil {
@@ -303,6 +303,9 @@ func (c *Client) ContinueSaveUpload(ctx context.Context, upload string, data io.
 		}
 		if n == 0 && st.Offset != st.Length {
 			return nil, errors.New("lantern: an upload that makes no progress")
+		}
+		if int64(len(buf)) < n {
+			buf = make([]byte, n)
 		}
 		got, rerr := data.ReadAt(buf[:n], st.Offset)
 		if int64(got) != n {

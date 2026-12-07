@@ -1010,3 +1010,20 @@ func TestDeletingAnAccountErasesItsSyncData(t *testing.T) {
 		t.Errorf("%+v %v", collections, err)
 	}
 }
+
+// GO-3: the slots are counted against the token, however its Authorization header is spelled (the
+// authentication reads `Bearer T`, `bearer T` and `Bearer  T` alike).
+func TestEventsStreamSlotsAreByTokenNotByHeader(t *testing.T) {
+	w := newWatch(t, server.Options{Events: &server.EventOptions{Heartbeat: 5, Wait: 30, Streams: 2}})
+	for _, spelled := range []string{"Bearer et_sam", "bearer et_sam"} {
+		s, res := w.open("et_sam", "/events", "Authorization", spelled)
+		if s == nil {
+			t.Fatalf("%q: %d", spelled, res.StatusCode)
+		}
+		defer s.res.Body.Close()
+	}
+	_, res := w.open("et_sam", "/events", "Authorization", "Bearer  et_sam")
+	if res.StatusCode != 429 {
+		t.Fatalf("a third spelling of the same token got its own slot: %d", res.StatusCode)
+	}
+}
