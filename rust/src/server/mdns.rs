@@ -57,6 +57,27 @@ const LEGACY_TTL: u32 = 10;
 const SERVICES: &str = "_services._dns-sd._udp.local";
 /// A datagram of mDNS is read to this size.
 const DATAGRAM: usize = 9000;
+/// How many answers one address gets in a second.
+const MAX_ANSWERS_PER_SECOND: usize = 10;
+
+/// `text` cut to at most `max` bytes, at a letter's end.
+fn cut(text: &str, max: usize) -> &str {
+    let mut end = max.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.get(..end).unwrap_or_default()
+}
+
+/// An instance's label (its dots escaped as `\.`) within the 63 bytes a label
+/// holds, cut at a letter's end and not between an escape and its dot.
+fn label_of(escaped: &str) -> String {
+    let mut label = cut(escaped, 63);
+    while label.ends_with('\\') && !label.ends_with("\\\\") {
+        label = cut(label, label.len() - 1);
+    }
+    label.to_owned()
+}
 
 /// A name's wire form, uncompressed; a label may hold a dot escaped as `\.`.
 fn encode_name(name: &str) -> Vec<u8> {
@@ -215,12 +236,7 @@ impl Responder {
     #[must_use]
     pub fn new(service: &str, instance: &str, port: u16, txt: &[(&str, &str)], host: &str) -> Self {
         let service = format!("{}.local", service.trim_end_matches('.'));
-        let label: String = instance
-            .replace('\\', "")
-            .replace('.', "\\.")
-            .chars()
-            .take(63)
-            .collect();
+        let label = label_of(&instance.replace('\\', "").replace('.', "\\."));
         Self {
             instance: format!("{label}.{service}"),
             service,
@@ -229,7 +245,7 @@ impl Responder {
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
-            host: format!("{}.local", host.chars().take(63).collect::<String>()),
+            host: format!("{}.local", cut(host, 63)),
         }
     }
 
@@ -419,7 +435,10 @@ impl Responder {
         }
     }
 
-    /// Answers on `socket` until a read fails, and announces the service once.
+    /// Answers on `socket` until a read fails for good, and announces the
+    /// service once. A failed read that leaves the socket usable (a peer that
+    /// went away) is skipped, and an address is answered ten times a second
+    /// at most.
     /// The application bound it (to [`PORT`], reusable, `0.0.0.0` for IPv4 or
     /// `::` for IPv6, with `IPV6_V6ONLY` set on an IPv6 one when it also runs
     /// an IPv4 socket); `addresses` are the A and AAAA records, or by default
@@ -450,10 +469,20 @@ impl Responder {
             let _ = socket.send_to(&message, group);
         }
         let mut buffer = vec![0u8; DATAGRAM];
+        let limit = super::discovery::RateLimit::new(MAX_ANSWERS_PER_SECOND);
         loop {
-            let (n, from) = socket.recv_from(&mut buffer)?;
+            let (n, from) = match socket.recv_from(&mut buffer) {
+                Ok(read) => read,
+                Err(e) if super::discovery::transient(&e) => continue,
+                Err(e) => return Err(e),
+            };
             let data = buffer.get(..n).unwrap_or_default();
             if let Some(answer) = self.reply(data, from, &own(from), multicast) {
+                // A few answers a second to one address, as discovery does
+                // (L-4.1-3): a flood of queries is not a flood of answers.
+                if !limit.allow(from.ip().to_canonical()) {
+                    continue;
+                }
                 let to = match answer.to {
                     Destination::Unicast(to) => to,
                     Destination::Multicast => group,
