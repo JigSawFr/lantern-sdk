@@ -15,10 +15,18 @@ import { createReadStream } from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
 import type { AddressInfo } from "node:net";
-import { Readable } from "node:stream";
+import { pipeline, Readable } from "node:stream";
 import type { SecureContextOptions, TLSSocket } from "node:tls";
 import type { LanternApp } from "./app.ts";
-import { HSTS, HttpProblem, isStream, problemResponse, ServerRequest, type ServerResponse } from "./http.ts";
+import {
+  type FileBody,
+  HSTS,
+  HttpProblem,
+  isStream,
+  problemResponse,
+  ServerRequest,
+  type ServerResponse,
+} from "./http.ts";
 
 export interface AdapterOptions {
   /** The largest body read; above it the request is answered 413 (its body not read further). */
@@ -174,9 +182,24 @@ function send(res: http.ServerResponse, response: ServerResponse): void {
     })().catch(() => res.destroy());
     return;
   }
+  sendFile(res, body);
+}
+
+/**
+ * Sends `length` bytes of a file from `start`. The file is closed when the client goes (a pipeline destroys
+ * the stream with its destination, which `pipe()` does not), and `release()` runs once the response is over,
+ * even one already closed when this is called (its "close" event is then past).
+ */
+export function sendFile(res: http.ServerResponse, body: FileBody, release?: () => void): void {
+  if (release !== undefined) {
+    if (res.destroyed) release();
+    else res.once("close", release);
+  }
+  if (res.destroyed) return;
   const stream = createReadStream(body.path, { start: body.start, end: body.start + body.length - 1 });
-  stream.on("error", () => res.destroy());
-  stream.pipe(res);
+  pipeline(stream, res, () => {
+    if (!res.destroyed && !res.writableEnded) res.destroy();
+  });
 }
 
 /** Serves `app` alone on node:http, on loopback by default; resolves once it listens, with its URL and a close(). */
@@ -233,6 +256,12 @@ export function fetchHandler(
   options: AdapterOptions & { remote?: (request: Request) => string | undefined } = {},
 ): (request: Request) => Promise<Response> {
   const limit = options.bodyLimit ?? app.bodyLimit;
+  // Without it every caller has the address "", and the limits of pairing are shared by all of them.
+  if (options.remote === undefined)
+    process.emitWarning(
+      "fetchHandler() without `remote`: callers cannot be told apart, so they share the limits of pairing; give it the caller's address.",
+      { type: "LanternWarning", code: "LANTERN_NO_REMOTE" },
+    );
   return async (request) => {
     const url = new URL(request.url);
     const target = url.pathname + url.search;

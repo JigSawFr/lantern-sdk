@@ -608,6 +608,10 @@ const lantern = fetchHandler(app, { remote: (request) => addressOf(request) });
 hono.all("*", (c) => lantern(c.req.raw));
 ```
 
+Give `remote`: without it every caller has the same address and shares the
+limits of pairing (a `LanternWarning` says so once). Limits count an IPv6
+address by its /64.
+
 What `LanternApp` serves, with `accounts`:
 
 - pairing (§ 5.2): codes of the unambiguous alphabet that expire within 10

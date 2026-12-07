@@ -13,7 +13,7 @@
 import { createHash, type X509Certificate } from "node:crypto";
 import * as http from "node:http";
 import * as https from "node:https";
-import { isIP } from "node:net";
+import * as net from "node:net";
 import type { Duplex } from "node:stream";
 import * as tls from "node:tls";
 import {
@@ -47,6 +47,8 @@ export interface NodeTransportOptions {
   ca?: string | Buffer | (string | Buffer)[];
   /** Keep connections open between requests (true by default). */
   keepAlive?: boolean;
+  /** Milliseconds to open a connection, TLS handshake included (10 000 by default): a host that never answers is given up. */
+  connectTimeout?: number;
 }
 
 /** Sends requests with node:http and node:https; pins a LAN server's key. */
@@ -65,7 +67,20 @@ export class NodeTransport implements Transport {
     this.verify = options.verify ?? true;
     this.pin = options.pin?.toLowerCase();
     const keepAlive = options.keepAlive ?? true;
-    this.#http = new http.Agent({ keepAlive });
+    const connectMs = options.connectTimeout ?? 10_000;
+    /** Cuts a socket that has not connected within `connectMs`; once it has, the request's own timeout rules. */
+    const bound = <S extends net.Socket>(socket: S, ready: string, fail: (e: Error) => void): S => {
+      socket.setTimeout(connectMs, () => fail(new TransportError(`no connection within ${connectMs / 1000} s`)));
+      socket.once(ready, () => socket.setTimeout(0));
+      return socket;
+    };
+    class BoundedAgent extends http.Agent {
+      override createConnection(connect: net.NetConnectOpts): Duplex {
+        const socket = net.createConnection(connect);
+        return bound(socket, "connect", (e) => socket.destroy(e));
+      }
+    }
+    this.#http = new BoundedAgent({ keepAlive });
     const transport = this;
     // No protocol older than TLS 1.2 (SPEC.md § 2, L-2-9, RFC 8996). A browser sets this floor itself.
     const base: https.AgentOptions = { keepAlive, maxCachedSessions: 0, minVersion: "TLSv1.2" };
@@ -78,10 +93,14 @@ export class NodeTransport implements Transport {
         const pinned = transport.pin;
         const strict = transport.verify && pinned === undefined;
         const tlsOptions: tls.ConnectionOptions = { ...connect, rejectUnauthorized: strict, minVersion: "TLSv1.2" };
-        if (typeof tlsOptions.servername !== "string" || tlsOptions.servername === "" || isIP(tlsOptions.servername)) {
+        if (
+          typeof tlsOptions.servername !== "string" ||
+          tlsOptions.servername === "" ||
+          net.isIP(tlsOptions.servername)
+        ) {
           delete tlsOptions.servername;
         }
-        if (typeof connect.host === "string" && isIP(connect.host) === 0 && tlsOptions.servername === undefined) {
+        if (typeof connect.host === "string" && net.isIP(connect.host) === 0 && tlsOptions.servername === undefined) {
           tlsOptions.servername = connect.host;
         }
         const socket: PinnedSocket = tls.connect(tlsOptions);
@@ -89,11 +108,13 @@ export class NodeTransport implements Transport {
         const finish = (err: Error | null): void => {
           if (done) return;
           done = true;
+          socket.setTimeout(0);
           if (err !== null) {
             socket.destroy();
             callback?.(err, socket);
           } else callback?.(null, socket);
         };
+        bound(socket, "secureConnect", (e) => finish(e));
         socket.once("secureConnect", () => {
           const seen = socketSpki(socket);
           if (seen !== undefined) socket[SPKI] = seen;

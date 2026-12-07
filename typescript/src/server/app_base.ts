@@ -136,7 +136,7 @@ export abstract class AppBase {
     this.scheme = options.scheme;
     this.hsts = options.hsts ?? options.scheme === "https";
     this.pairPage = options.pairPage;
-    this.nonces = new sig.NonceCache(2 * skew);
+    this.nonces = new sig.NonceCache(2 * skew, 200_000, undefined, 20_000);
     this.desk =
       options.accounts !== undefined
         ? new PairingDesk(

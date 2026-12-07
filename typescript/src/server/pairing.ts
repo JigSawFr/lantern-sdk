@@ -22,40 +22,82 @@ export function slowDown(wait: number, detail: string): HttpProblem {
   });
 }
 
-/** At most `count` events per `window` seconds per key (an address). */
+/**
+ * The key a limiter keeps an address under: an IPv6 address by its /64 (a host owns the whole of it, and
+ * a client would otherwise draw a fresh key at every request), an IPv4-mapped one as the IPv4 address.
+ * Anything else (an IPv4 address, "") is kept as it is.
+ */
+export function limiterKey(address: string): string {
+  if (!address.includes(":")) return address;
+  let text = address.split("%")[0]?.toLowerCase() ?? "";
+  const mapped = /^(?:0*:)*:?ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (mapped !== null) return mapped[1] as string;
+  const tail = /^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text); // 64:ff9b::1.2.3.4
+  if (tail !== null) {
+    const [, head, a, b, c, d] = tail;
+    text = `${head}${((Number(a) << 8) | Number(b)).toString(16)}:${((Number(c) << 8) | Number(d)).toString(16)}`;
+  }
+  const [left = "", right] = text.split("::");
+  const groups = left === "" ? [] : left.split(":");
+  const after = right === undefined || right === "" ? [] : right.split(":");
+  if (right !== undefined) while (groups.length + after.length < 8) groups.push("0");
+  const all = [...groups, ...after];
+  if (all.length !== 8) return address; // not an address: kept as it came
+  return all
+    .slice(0, 4)
+    .map((g) => Number.parseInt(g, 16).toString(16))
+    .join(":");
+}
+
+/** At most `count` events per `window` seconds per key (an address, IPv6 by its /64), over `maxKeys` keys at most. */
 export class Limiter {
   readonly count: number;
   readonly window: number;
   readonly clock: () => number;
+  readonly maxKeys: number;
   #hits = new Map<string, number[]>();
 
-  constructor(count: number, window: number, clock: () => number = () => performance.now() / 1000) {
+  constructor(count: number, window: number, clock: () => number = () => performance.now() / 1000, maxKeys = 10_000) {
     this.count = count;
     this.window = window;
     this.clock = clock;
+    this.maxKeys = maxKeys;
+  }
+
+  /** The keys held now. */
+  get size(): number {
+    return this.#hits.size;
   }
 
   /** Seconds to wait before the next event of `key`; 0 when it may happen now. */
-  wait(key: string): number {
+  wait(address: string): number {
+    const key = limiterKey(address);
     const now = this.clock();
     const hits = (this.#hits.get(key) ?? []).filter((t) => t > now - this.window);
+    this.#hits.delete(key); // re-set below: the keys stay in the order of their last event
     this.#hits.set(key, hits);
-    if (this.#hits.size > 10000) {
+    if (this.#hits.size > this.maxKeys) {
       for (const [k, v] of this.#hits) if ((v.at(-1) ?? 0) <= now - this.window) this.#hits.delete(k);
+      // All of them live: the least recently seen go, so the memory stays bounded whoever the caller is.
+      for (const k of this.#hits.keys()) {
+        if (this.#hits.size <= this.maxKeys) break;
+        this.#hits.delete(k);
+      }
     }
     return hits.length < this.count ? 0 : (hits[0] ?? now) + this.window - now;
   }
 
-  record(key: string): void {
+  record(address: string): void {
+    const key = limiterKey(address);
     const hits = this.#hits.get(key) ?? [];
     hits.push(this.clock());
     this.#hits.set(key, hits);
   }
 
   /** wait(), and the event recorded when it may happen. */
-  hit(key: string): number {
-    const wait = this.wait(key);
-    if (wait === 0) this.record(key);
+  hit(address: string): number {
+    const wait = this.wait(address);
+    if (wait === 0) this.record(address);
     return wait;
   }
 }
