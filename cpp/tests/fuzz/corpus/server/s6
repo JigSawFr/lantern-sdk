@@ -1,0 +1,7 @@
+
+PUT
+/sync/wishes
+Content-Type: application/json
+Host: shelf.example.org
+
+{"items":[{"key":"switch/0100AA0000010000","value":"{}","updated":"2026-10-01T10:00:00.000Z"}]}

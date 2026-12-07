@@ -66,6 +66,21 @@
       }
     },
     {
+      "name": "fuzz",
+      "displayName": "libFuzzer",
+      "description": "The fuzz targets under ASan and UBSan; Clang only (CC=clang CXX=clang++)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "LANTERN_C_BUILD_TESTS": "OFF",
+        "LANTERN_C_BUILD_EXAMPLES": "OFF",
+        "LANTERN_C_BUILD_FUZZERS": "ON",
+        "LANTERN_C_SHARED": "OFF",
+        "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+      }
+    },
+    {
       "name": "ubsan",
       "displayName": "UndefinedBehaviorSanitizer",
       "description": "Debug with UBSan alone, every report fatal; GCC or Clang",
@@ -84,7 +99,8 @@
     { "name": "release", "configurePreset": "release" },
     { "name": "noexcept", "configurePreset": "noexcept" },
     { "name": "asan", "configurePreset": "asan" },
-    { "name": "ubsan", "configurePreset": "ubsan" }
+    { "name": "ubsan", "configurePreset": "ubsan" },
+    { "name": "fuzz", "configurePreset": "fuzz" }
   ],
   "testPresets": [
     { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true } },

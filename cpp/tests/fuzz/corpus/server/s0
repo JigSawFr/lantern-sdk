@@ -1,0 +1,4 @@
+GET
+/.well-known/lantern
+Host: shelf.example.org
+

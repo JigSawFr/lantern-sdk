@@ -1,0 +1,5 @@
+	POST
+/requests
+Content-Type: application/json
+
+{"platform":"switch","title_id":"0100AA0000010000"}

@@ -1,0 +1,5 @@
+	POST
+/pair
+Content-Type: application/json
+
+{"name":"console"}

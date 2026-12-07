@@ -50,6 +50,7 @@ cmake --workflow --preset dev        # configure, build, run the tests
 | `noexcept` | The C++ inside with `-fno-exceptions -fno-rtti`, as on a console |
 | `asan` | AddressSanitizer and UndefinedBehaviorSanitizer |
 | `ubsan` | UndefinedBehaviorSanitizer alone, every report fatal |
+| `fuzz` | The libFuzzer target of `tests/fuzz/` under ASan and UBSan (clang: `CC=clang CXX=clang++`), no tests |
 
 Built on its own, `c/` adds `../cpp` as a subdirectory, with its libcurl
 and mbedTLS transports when it finds them (`LANTERN_CURL`,
@@ -894,6 +895,13 @@ the reference server.
   `tools/abi_compare.py` against the base's build).
 - **The bindings**: the Kotlin file compiled and its JVM tests run through
   the JNI library, the Swift package's tests on macOS, the XCFramework built.
+- **Fuzzing** (`tests/fuzz/`, libFuzzer, the `fuzz` preset): one target,
+  `lantern_c_fuzz_readers`, gives the C functions that read bytes they did
+  not write (a digest field, an invitation link, a date, discovery and peer
+  datagrams, the six events, a chunk index, a sync time, a wish and an
+  installed record) any input; what is read is freed and a chunk index adds
+  up. Seeds in `tests/fuzz/corpus/readers`; the `fuzz` job of `c.yml` runs it
+  for three minutes. The C++ library's own targets are `cpp/tests/fuzz`.
 - ASan and UBSan builds (`asan`, `ubsan` presets), and clang-tidy with
   `.clang-tidy` (`cpp/.clang-tidy`'s checks, the C ABI's arrays aside).
 
@@ -913,6 +921,6 @@ the reference server.
 | `src/` | The library, C++ over `cpp/`; `src/generated/` from `tools/gen_c.py` |
 | `abi/lantern.abi` | The ABI as kept, from `tools/abi_dump.py` |
 | `examples/` | The example above, and `demo_server.c`, the server over a library of callbacks, which also writes it as a static library (`--export`) |
-| `tests/` | Unit, integration and conformance tests, in C (and the Python that runs the suite) |
+| `tests/` | Unit, integration and conformance tests, in C (and the Python that runs the suite), and the fuzz target |
 | `bindings/swift`, `bindings/kotlin` | The bindings' examples (handshake, a page of apps), tested in CI |
 | `tools/abi_compare.py`, `tools/xcframework.sh` | The binary-interface check against the base; the XCFramework's build |

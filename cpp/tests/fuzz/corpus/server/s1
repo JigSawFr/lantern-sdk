@@ -1,0 +1,5 @@
+	GET
+/apps?limit=1&sort=name
+Host: shelf.example.org
+Lantern-Platform: switch
+

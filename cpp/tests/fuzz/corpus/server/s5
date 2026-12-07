@@ -1,0 +1,5 @@
+
+GET
+/sync/wishes
+Host: shelf.example.org
+
