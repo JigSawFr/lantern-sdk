@@ -100,6 +100,9 @@ jobs:
         run: npm ci
       - name: node --test
         run: npm test
+      - name: Coverage of the unit tests (Node's own, no dependency)
+        if: matrix.node == '26'
+        run: npm run test:coverage 2>&1 | tail -n 80 | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The unit tests on the other systems a console's tools run on; the
   # integration suites need the Python and the openssl of Linux runners.

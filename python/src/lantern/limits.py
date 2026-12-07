@@ -93,6 +93,14 @@ def _integer(text: str) -> int:
     return value
 
 
+def _float(text: str) -> float:
+    """A number with a fraction or an exponent: finite, as RFC 8259 and I-JSON have no infinity (1e400 reads as one)."""
+    value = float(text)
+    if value in (float("inf"), float("-inf")):
+        raise ValueError(f"the number {text[:20]} is beyond a double's range")
+    return value
+
+
 def _object(pairs: list[tuple[str, JSONValue]]) -> dict[str, JSONValue]:
     """An object of an I-JSON document: a member name only once (RFC 7493 § 2.3)."""
     found = dict(pairs)
@@ -111,7 +119,9 @@ def load_json(
         raise DocumentError(f"{len(raw)} bytes, above {limit}", where)
     try:
         text = raw.decode("utf-8")
-        document: JSONValue = json.loads(text, parse_constant=_constant, parse_int=_integer, object_pairs_hook=_object)
+        document: JSONValue = json.loads(
+            text, parse_constant=_constant, parse_int=_integer, parse_float=_float, object_pairs_hook=_object
+        )
         if "\\ud" in text.lower():  # an escaped surrogate: I-JSON allows no lone one (RFC 7493 § 2.1)
             json.dumps(document, ensure_ascii=False).encode("utf-8")
     except RecursionError:

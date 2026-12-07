@@ -65,6 +65,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json",
     "test": "node --test --test-reporter=spec test/unit/*.test.ts",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/**/*.ts --test-coverage-exclude=src/generated/** test/unit/*.test.ts",
     "test:integration": "node --test --test-concurrency=1 --test-reporter=spec test/integration/*.test.ts",
     "test:browser": "tsc -p tsconfig.build.json && node test/browser/smoke.ts",
     "check": "node tools/generate.ts --check && biome ci . && tsc -p tsconfig.json && npm test"
