@@ -201,6 +201,7 @@ func FromFolder(folder string, m *Metadata) (Source, error) {
 	fail := func(format string, args ...any) (Source, error) {
 		return Source{}, fmt.Errorf("%w: %s", ErrMetadata, fmt.Sprintf(format, args...))
 	}
+	rels := map[string]string{} // the path each file was checked at, below the root: read through it, never by its full path
 	fileOf := func(rel any, what string) (string, error) {
 		s, _ := rel.(string)
 		if !RelativeOK(s) {
@@ -210,7 +211,9 @@ func FromFolder(folder string, m *Metadata) (Source, error) {
 		if err != nil || !info.Mode().IsRegular() {
 			return "", fmt.Errorf("%s: %s is not a file", what, filepath.Join(absolute, filepath.FromSlash(s)))
 		}
-		return filepath.Join(absolute, filepath.FromSlash(s)), nil
+		full := filepath.Join(absolute, filepath.FromSlash(s))
+		rels[full] = filepath.FromSlash(s)
+		return full, nil
 	}
 	src := Source{Titles: m.Titles}
 	files := map[string]File{}
@@ -222,7 +225,7 @@ func FromFolder(folder string, m *Metadata) (Source, error) {
 		if err != nil {
 			return fail("%v", err)
 		}
-		f, err := FileOfPath(full)
+		f, err := fileInRoot(root, folder, filepath.ToSlash(rels[full]))
 		if err != nil {
 			return Source{}, err
 		}
@@ -251,7 +254,7 @@ func FromFolder(folder string, m *Metadata) (Source, error) {
 		if err != nil {
 			return fail("%v", err)
 		}
-		data, err := os.ReadFile(full)
+		data, err := readInRoot(root, rels[full])
 		if err != nil {
 			return Source{}, err
 		}
@@ -288,7 +291,7 @@ func FromFolder(folder string, m *Metadata) (Source, error) {
 		if err != nil {
 			return fail("%v", err)
 		}
-		data, err := os.ReadFile(full)
+		data, err := readInRoot(root, rels[full])
 		if err != nil {
 			return Source{}, err
 		}
@@ -321,4 +324,39 @@ func FromFolder(folder string, m *Metadata) (Source, error) {
 func opaque(n int, parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return base64.RawURLEncoding.EncodeToString(sum[:n])
+}
+
+// fileInRoot is the file at rel below root, hashed through the root: a link that was planted since it was
+// checked does not lead out of the folder. Its Open goes through a new root over folder, for the same reason
+// when the export copies it.
+func fileInRoot(root *os.Root, folder, rel string) (File, error) {
+	rel = filepath.FromSlash(rel)
+	in, err := root.Open(rel)
+	if err != nil {
+		return File{}, err
+	}
+	defer in.Close()
+	h, err := lantern.SHA256Reader(in)
+	if err != nil {
+		return File{}, err
+	}
+	open := func() (io.ReadCloser, error) {
+		r, err := os.OpenRoot(folder)
+		if err != nil {
+			return nil, err
+		}
+		defer r.Close()
+		return r.Open(rel)
+	}
+	return File{Size: h.Size(), SHA256: h.Hex(), Open: open}, nil
+}
+
+// readInRoot is the whole file at rel below root, read through the root.
+func readInRoot(root *os.Root, rel string) ([]byte, error) {
+	in, err := root.Open(filepath.FromSlash(rel))
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	return io.ReadAll(in)
 }
