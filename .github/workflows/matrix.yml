@@ -62,6 +62,8 @@ jobs:
           (cd dotnet && dotnet build src/Lantern.Demo)
       - name: The table agrees with the servers
         run: python3 tools/check_matrix.py
+      - name: The tests cite requirements the specification has, and no fewer than before
+        run: python3 tools/check_parity.py --table >> "$GITHUB_STEP_SUMMARY"
       - name: sdk.json is what the sources say
         run: |
           python3 tools/site_data.py --check

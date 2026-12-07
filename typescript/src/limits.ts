@@ -111,7 +111,7 @@ export const IJSON_INTEGER = 9007199254740991n;
 
 /**
  * Why `text`, which JSON.parse read as `document`, is not I-JSON (RFC 7493; SPEC.md § 2.3): a member name given
- * twice in an object, an integer beyond 2**53 - 1, or a lone surrogate in a string. Undefined when it is.
+ * twice in an object, an integer beyond 2**53 - 1, a number beyond a double (1e400), or a lone surrogate in a string. Undefined when it is.
  */
 export function ijsonProblem(text: string, document: unknown): string | undefined {
   const names: (Set<string> | null)[] = [];
@@ -152,6 +152,8 @@ export function ijsonProblem(text: string, document: unknown): string | undefine
       if (/^-?\d+$/.test(token)) {
         const n = BigInt(token);
         if ((n < 0n ? -n : n) > IJSON_INTEGER) return `the integer ${token.slice(0, 20)} is beyond 2**53 - 1`;
+      } else if (!Number.isFinite(Number(token))) {
+        return `the number ${token.slice(0, 20)} is beyond a double's range`;
       }
       i = j;
     } else {

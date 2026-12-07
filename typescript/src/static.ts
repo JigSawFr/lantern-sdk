@@ -102,7 +102,8 @@ export function layoutPath(kind: LayoutKind, options: { platform?: string; id?: 
   }
 }
 
-const RELATIVE = /^(?![a-zA-Z][a-zA-Z0-9+.-]*:)(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\\?#]+$/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a control character is what the class refuses (L-21.1-2)
+const RELATIVE = /^(?![a-zA-Z][a-zA-Z0-9+.-]*:)(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\\?#\x00-\x1f\x7f]+$/;
 
 /**
  * Whether a document's `file` or image `url` is a path relative to the root
