@@ -22,10 +22,12 @@ use common::demo;
 use lantern_protocol::client::{AppsOptions, Client, ClientOptions, Entropy};
 use lantern_protocol::error::Result;
 use lantern_protocol::generated::models::{Handshake, PairingCode, PairingToken};
+#[cfg(target_os = "linux")]
+use lantern_protocol::server::Discovery;
 use lantern_protocol::server::mdns::{Destination, Responder};
 use lantern_protocol::server::{
-    AccountInfo, Auth, Discovery, MemoryAccounts, MemoryTokens, Options, Reply, Request, Server,
-    Tokens, token_hash,
+    AccountInfo, Auth, MemoryAccounts, MemoryTokens, Options, Reply, Request, Server, Tokens,
+    token_hash,
 };
 use lantern_protocol::signatures::{DeviceKey, new_nonce};
 use lantern_protocol::transport::{Headers, Request as ClientRequest, Response, Transport};
