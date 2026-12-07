@@ -282,10 +282,11 @@ TEST_CASE("client: an untrusted mirror's 401 does not change what the server is 
     const Digest sha = Sha256::of(std::string_view("abc"));
     DownloadState state;
     MemorySink sink(16);
-    CHECK_FALSE(s.client->download_from_mirror("https://mirror.example.org/f/abc", { "/x", 3, sha }, state, sink));
+    CHECK_FALSE(
+        s.client->download_from_mirror("https://mirror.example.org/f/abc", { "/x", 3, sha }, state, sink));
     // The server then refuses a signature: its detail must not echo the mirror's key or algorithm
     s.transport.respond = [](const Recorded&) { return problem_answer(401, "signature_invalid"); };
-    const auto page = s.client->apps();
+    const auto page     = s.client->apps();
     REQUIRE_FALSE(page);
     CHECK(page.error().detail().find("another device key") == std::string_view::npos);
     CHECK(page.error().detail().find("algorithm") == std::string_view::npos);

@@ -69,7 +69,8 @@ constexpr std::string_view head = "HTTP/1.1 200 OK\r\n";
 TEST_CASE("http1: chunked as the last coding of a list is chunked")
 {
     Collect out;
-    const std::string answer = std::string(head) + "Transfer-Encoding: gzip, chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n";
+    const std::string answer
+        = std::string(head) + "Transfer-Encoding: gzip, chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n";
     CHECK(run(answer, out));
     CHECK(out.body == "abc");
 }
