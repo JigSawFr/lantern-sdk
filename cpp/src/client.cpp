@@ -266,10 +266,11 @@ class Client::Collector final : public ResponseHandler
 class Client::Retry final : public ResponseHandler
 {
   public:
-    Retry(Client& client, ResponseHandler& inner, bool hold_401, std::size_t max_body)
+    Retry(Client& client, ResponseHandler& inner, bool hold_401, std::size_t max_body, bool untrusted)
         : client_(client)
         , inner_(inner)
         , hold_401_(hold_401)
+        , untrusted_(untrusted)
         , max_body_(max_body)
         , date_(client.allocator_)
         , deprecation_(client.allocator_)
@@ -296,7 +297,7 @@ class Client::Retry final : public ResponseHandler
                 deprecation_.assign(value);
             else if (equal_ignoring_case(name, "Sunset"))
                 sunset_.assign(value);
-            else if (status_ == 401 && equal_ignoring_case(name, "Accept-Signature"))
+            else if (!untrusted_ && status_ == 401 && equal_ignoring_case(name, "Accept-Signature"))
                 client_.accept_signature_.assign(value);
         }
         if (!holding_)
@@ -371,6 +372,8 @@ class Client::Retry final : public ResponseHandler
     Client& client_;
     ResponseHandler& inner_;
     bool hold_401_;
+    // A mirror or a peer: what it says about the signature the server wants is not the server's
+    bool untrusted_;
     std::size_t max_body_;
     std::uint16_t status_ = 0;
     bool holding_         = false;
@@ -617,6 +620,15 @@ Result<void> Client::send_once(const Call& call, ResponseHandler& handler)
         return fail(Category::refused,
             "the server's key is not verified: pin it before sending a secret (SPEC.md 5.3)");
     String authorization(allocator_);
+    // The `Bearer …` copy is a secret too: wiped whatever way this call ends
+    struct Wipe
+    {
+        String& text;
+        ~Wipe()
+        {
+            secure_wipe(std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(text.data()), text.size()));
+        }
+    } wipe_authorization { authorization };
     if (with_token)
     {
         authorization.append("Bearer ");
@@ -677,7 +689,7 @@ Result<void> Client::exchange(const Call& call, ResponseHandler& handler)
 {
     const bool signed_request
         = !call.untrusted && (call.poll_signer != nullptr || (signer_ && !token_.empty() && !call.anonymous));
-    Retry first(*this, handler, signed_request, max_error_body_);
+    Retry first(*this, handler, signed_request, max_error_body_, call.untrusted);
     auto sent                   = send_once(call, first);
     const std::string_view date = first.date();
     if (call.take_date && !date.empty())
@@ -700,7 +712,7 @@ Result<void> Client::exchange(const Call& call, ResponseHandler& handler)
         if (call.poll_signer != nullptr)
             call.poll_signer->set_clock_offset(clock_offset_);
     }
-    Retry second(*this, handler, false, max_error_body_);
+    Retry second(*this, handler, false, max_error_body_, call.untrusted);
     return send_once(call, second);
 }
 

@@ -74,6 +74,7 @@ typedef struct store_state
     int released;
     uint8_t kim_hash[32]; /* the token of Kim's tablet */
     lantern_status failing; /* what account() answers when it is not OK */
+    bool unterminated; /* account() fails with a detail that fills the field, no NUL (a hostile callback) */
     bool add_twice; /* account() adds Kim twice: the second add is refused */
     lantern_status second_add;
     lantern_pairing_poll_kind poll_kind;
@@ -90,7 +91,13 @@ static lantern_status store_account(
     ++state->account_calls;
     if (state->failing != LANTERN_OK)
     {
-        lantern_error_set(error, state->failing, "the database is down");
+        if (state->unterminated && error != NULL && error->struct_size != 0)
+        {
+            error->status = state->failing;
+            memset(error->detail, 'x', sizeof error->detail);
+        }
+        else
+            lantern_error_set(error, state->failing, "the database is down");
         return state->failing;
     }
     if (!STR_EQ(name, "kim"))
@@ -747,6 +754,17 @@ static void a_failing_store_is_a_500(void)
     rig_close(&r);
 }
 
+static void a_detail_without_its_nul_is_read_no_further(void)
+{
+    /* Under the sanitizers this reads past the struct if the library trusts the NUL */
+    rig r;
+    REQUIRE(rig_open(&r, (rig_kind) { .memory = false }));
+    r.state.failing      = LANTERN_ERROR_STORAGE;
+    r.state.unterminated = true;
+    CHECK(status_of(&r, "GET", BASE "/v1/apps", KIM_TOKEN, NULL) == 500);
+    rig_close(&r);
+}
+
 static void a_store_that_answers_twice_is_told(void)
 {
     rig r;
@@ -855,6 +873,7 @@ const test_case accounts_tests[] = {
     { "accounts: the app's store knows the tokens", the_app_s_store_knows_the_tokens },
     { "accounts: the app's store keeps the pairings and polls them", the_app_s_store_keeps_the_pairings },
     { "accounts: a failing store is a 500", a_failing_store_is_a_500 },
+    { "accounts: a detail without its NUL is read no further", a_detail_without_its_nul_is_read_no_further },
     { "accounts: a store that answers twice is told", a_store_that_answers_twice_is_told },
     { "accounts: what a misuse says", what_a_misuse_says },
 };

@@ -322,7 +322,8 @@ lantern::Error from_callback(
 {
     const lantern::Category category = status < 0 ? category_of(status) : fallback;
     if (reported != nullptr && reported->detail[0] != '\0')
-        return lantern::Error::make(category, std::string_view(reported->detail));
+        return lantern::Error::make(
+            category, std::string_view(reported->detail, ::strnlen(reported->detail, sizeof reported->detail)));
     return lantern::Error::make(category, detail);
 }
 

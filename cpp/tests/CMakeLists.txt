@@ -96,7 +96,7 @@ if (LANTERN_BUILD_TESTS)
     find_package(Threads)
     if (TARGET lantern_posix_server AND Threads_FOUND)
         add_executable(lantern_server_tests integration/main.cpp integration/server_tests.cpp integration/blobs_tests.cpp
-            integration/announce_tests.cpp)
+            integration/announce_tests.cpp integration/http1_tests.cpp)
         target_include_directories(lantern_server_tests PRIVATE ${PROJECT_SOURCE_DIR}/examples)
         target_link_libraries(lantern_server_tests PRIVATE Lantern::lantern Lantern::posix_http Lantern::posix_server
             lantern_doctest Threads::Threads)
@@ -132,6 +132,10 @@ if (LANTERN_BUILD_TESTS)
                 add_executable(lantern_tls_${adapter}_tests integration/main.cpp integration/tls_tests.cpp
                     integration/tls_${adapter}.cpp integration/hostile_tests.cpp)
                 target_compile_definitions(lantern_tls_${adapter}_tests PRIVATE LANTERN_HOSTILE_TLS)
+                if (adapter STREQUAL "mbedtls")
+                    # A server that stops reading: the send's timeout (tls_stall_server.py)
+                    target_sources(lantern_tls_mbedtls_tests PRIVATE integration/tls_stall_tests.cpp)
+                endif ()
                 target_link_libraries(lantern_tls_${adapter}_tests PRIVATE
                     Lantern::lantern Lantern::${adapter} Lantern::posix_http lantern_doctest)
                 if (adapter STREQUAL "curl")
@@ -149,6 +153,10 @@ if (LANTERN_BUILD_TESTS)
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration/run_server.py
                         --spec ${LANTERN_SPEC_DIR} --tls ${LANTERN_HOSTILE_ARGS} -- $<TARGET_FILE:lantern_tls_${adapter}_tests>)
                 set_tests_properties(tls_${adapter} PROPERTIES TIMEOUT 600)
+                if (adapter STREQUAL "mbedtls")
+                    set_property(TEST tls_mbedtls APPEND PROPERTY ENVIRONMENT
+                        "LANTERN_TEST_STALL_SERVER=${CMAKE_CURRENT_SOURCE_DIR}/integration/tls_stall_server.py")
+                endif ()
             endif ()
         endforeach ()
     endif ()
