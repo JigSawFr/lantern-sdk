@@ -51,7 +51,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go/go.mod
+          # The latest, as go.yml: the standard library of the oldest Go carries advisories already fixed,
+          # and govulncheck itself needs a recent one
+          go-version: stable
           cache-dependency-path: go/go.mod
       - name: govulncheck ${{ env.GOVULNCHECK_VERSION }}
         working-directory: go
