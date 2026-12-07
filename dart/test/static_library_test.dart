@@ -172,6 +172,10 @@ void main() {
       expect(relativeOk('a' * 4097), isFalse);
       expect(relativeOk('v1/a:b'), isTrue);
       expect(relativeOk('1ab:c'), isTrue);
+      // Control characters, as Python refuses them (N13)
+      for (final bad in ['a\nb', 'a\u0000b', 'a\x7fb', 'a/b\n', 'a\tb']) {
+        expect(relativeOk(bad), isFalse, reason: bad.codeUnits.toString());
+      }
       expect(relativeOk('a/..'), isFalse);
       expect(relativeOk('a..b/c'), isTrue);
     });
@@ -568,6 +572,34 @@ void main() {
         );
       },
     );
+
+    test('a listing above the cap on items is refused (N12)', () async {
+      final dir = folder();
+      put(dir, 'lantern.json', handshake());
+      for (var n = 1; n <= 3; n++) {
+        put(dir, 'v1/apps/switch/pages/$n.json', {
+          'schema': 1,
+          'items': [
+            appDoc('a_${n}1', 'v1/blobs/sha256/$sha'),
+            appDoc('a_${n}2', 'v1/blobs/sha256/$sha'),
+          ],
+          'next': n < 3 ? '${n + 1}' : null,
+        });
+      }
+      final capped = await StaticLibrary.open(
+        FolderSource(dir.path),
+        itemsMax: 5,
+      );
+      await expectLater(
+        capped.apps('switch'),
+        throwsA(isA<DocumentException>()),
+      );
+      final roomy = await StaticLibrary.open(
+        FolderSource(dir.path),
+        itemsMax: 6,
+      );
+      expect(await roomy.apps('switch'), hasLength(6));
+    });
 
     test('a page chain that is not one is refused', () async {
       final dir = folder();

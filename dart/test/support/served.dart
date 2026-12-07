@@ -105,7 +105,9 @@ Future<Running> start({
           ? SaveOptions(MemorySaves(), limits: saveLimits, encrypted: encrypted)
           : null,
       requests: backups && pairs ? MemoryRequests() : null,
-      sync: sync && backups && pairs ? MemorySyncStore() : null,
+      sync: sync && backups && pairs
+          ? MemorySyncStore(clock: clock == null ? null : () => clock() * 1000)
+          : null,
       events: events,
       peers: peers,
       clock: clock,

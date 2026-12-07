@@ -8,7 +8,8 @@ import 'dart:io';
 
 import 'package:lantern_protocol/io.dart';
 import 'package:lantern_protocol/lantern_protocol.dart' show TransportException;
-import 'package:lantern_protocol/src/safe_files.dart' show writeAtomic;
+import 'package:lantern_protocol/src/safe_files.dart'
+    show createReplacing, writeAtomic;
 import 'package:test/test.dart';
 
 void main() {
@@ -78,5 +79,24 @@ void main() {
     expect(victim.readAsStringSync(), 'keep');
     expect(target.readAsStringSync(), 'new');
     expect(target.parent.listSync().map((e) => e.path), [target.path]);
+  });
+
+  test('createReplacing starts from nothing: not through a link, not onto old '
+      'bytes (N11)', () async {
+    final victim = File('${dir.path}/victim')..writeAsStringSync('keep');
+    final viaLink = File('${dir.path}/link');
+    Link(viaLink.path).createSync(victim.path);
+    var sink = await createReplacing(viaLink);
+    sink.add([1, 2]);
+    await sink.close();
+    expect(victim.readAsStringSync(), 'keep');
+    expect(viaLink.readAsBytesSync(), [1, 2]);
+    expect(FileSystemEntity.isLinkSync(viaLink.path), isFalse);
+
+    final old = File('${dir.path}/old')..writeAsStringSync('long old content');
+    sink = await createReplacing(old);
+    sink.add([9]);
+    await sink.close();
+    expect(old.readAsBytesSync(), [9]);
   });
 }

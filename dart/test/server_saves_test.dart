@@ -529,6 +529,36 @@ void main() {
       );
     });
 
+    test('an account holds 16 open at most, then slows down (N1)', () async {
+      final data = zip(2, size: 600);
+      Future<Raw> open() => raw(
+        running,
+        'POST',
+        '$api/saves/$title/uploads',
+        headers: {...auth(token), 'Lantern-Platform': 'switch'},
+        json: {'schema': 1, 'size': 600, 'sha256': sha256Hex(data)},
+      );
+      Raw? first;
+      for (var i = 0; i < 16; i++) {
+        final r = await open();
+        expect(r.status, 201, reason: 'upload $i: ${r.text}');
+        first ??= r;
+      }
+      final over = await open();
+      expect(over.status, 429, reason: over.text);
+      expect(over.json['code'], 'slow_down');
+      expect(over.headers['retry-after'], isNotNull);
+      // Abandoning one makes room
+      final gone = await raw(
+        running,
+        'DELETE',
+        first!.json['upload']! as String,
+        headers: auth(token),
+      );
+      expect(gone.status, 204, reason: gone.text);
+      expect((await open()).status, 201);
+    });
+
     test('is refused for what is wrong with it', () async {
       final data = zip(1, size: 600);
       final tooBig = await raw(

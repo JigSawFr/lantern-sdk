@@ -145,7 +145,7 @@ bool _schemeChar(int c) =>
 
 /// Whether a document's `file` or image `url` is a path relative to the root
 /// (SPEC.md § 21.1, L-21.1-2): no scheme, no leading `/`, no `..` part, no `\`,
-/// no query.
+/// no control character, no query.
 bool relativeOk(String path) {
   if (path.isEmpty ||
       path.runes.length > _pathMax ||
@@ -156,6 +156,9 @@ bool relativeOk(String path) {
     return false;
   }
   final chars = path.runes.toList();
+  if (chars.any((c) => c < 0x20 || c == 0x7f)) {
+    return false;
+  }
   if (_asciiAlpha(chars.first)) {
     for (final c in chars.skip(1)) {
       if (!_schemeChar(c)) {
@@ -383,6 +386,9 @@ Future<T?> readStaticDocument<T>(
   }
 }
 
+/// The most items a listing holds by default, over all its pages.
+const int staticItemsMax = 1000000;
+
 /// One page of a listing: its items, and the cursor of the next page.
 typedef _Page<I> = (List<I>, String?);
 
@@ -396,14 +402,24 @@ final class StaticLibrary<S extends StaticSource> {
   /// Its handshake.
   final Handshake handshake;
 
-  StaticLibrary._(this.source, this.handshake);
+  /// The most items a listing holds, over all its pages: 10 000 pages are
+  /// allowed, and a hostile library would fill each of them.
+  final int itemsMax;
+
+  StaticLibrary._(this.source, this.handshake, this.itemsMax);
 
   /// Reads a static library's `lantern.json`.
   ///
   /// Throws an [UnexpectedResponseException] (404) when there is none; a
   /// [DocumentException] for a handshake without `static` or that does not
   /// follow version 1; a [NewerSchemaException] for a newer one.
-  static Future<StaticLibrary<S>> open<S extends StaticSource>(S source) async {
+  ///
+  /// A listing of more than [itemsMax] items, over all its pages, is refused
+  /// with a [DocumentException].
+  static Future<StaticLibrary<S>> open<S extends StaticSource>(
+    S source, {
+    int itemsMax = staticItemsMax,
+  }) async {
     final hello = await readStaticDocument(
       source,
       staticHandshake,
@@ -426,7 +442,7 @@ final class StaticLibrary<S extends StaticSource> {
         'the library does not follow version 1 of the protocol',
       );
     }
-    return StaticLibrary._(source, hello);
+    return StaticLibrary._(source, hello, itemsMax);
   }
 
   /// When its files were written: a client reads its pages again when this
@@ -472,6 +488,9 @@ final class StaticLibrary<S extends StaticSource> {
       }
       final (items, next) = split(page);
       out.addAll(items);
+      if (out.length > itemsMax) {
+        throw DocumentException('more than $itemsMax items', name);
+      }
       if (next == null) {
         return out;
       }

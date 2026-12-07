@@ -346,7 +346,8 @@ extension _Admin on LanternServer {
     if (gate == null) {
       return;
     }
-    for (final entry in gate.pairings.entries.values) {
+    // A copy: the table changes while the loop waits for the store
+    for (final entry in gate.pairings.entries.values.toList()) {
       final phase = entry.phase;
       if (phase is _Approved) {
         final hash = tokenHash(phase.token);
