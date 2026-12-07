@@ -27,7 +27,7 @@ const MAX_PER_SECOND: usize = 5;
 pub struct Discovery {
     server: Arc<Server>,
     https_port: u16,
-    hits: Mutex<HashMap<IpAddr, Vec<Instant>>>,
+    hits: RateLimit,
 }
 
 /// Whether `ip` is an address of a local network: loopback, private (RFC 1918,
@@ -49,6 +49,59 @@ pub(super) fn is_local(ip: IpAddr) -> bool {
     }
 }
 
+/// Whether a failed read leaves the socket usable: a signal, or the error that a
+/// datagram answered to a gone peer leaves behind (a refused or reset connection,
+/// reported on the next read of some systems). The loops that answer go on after
+/// it; any other error (a closed socket, a read timeout the application set to
+/// stop them) ends them.
+pub(super) fn transient(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::Interrupted
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionAborted
+    )
+}
+
+/// How many datagrams of one address are let through in a second.
+pub(super) struct RateLimit {
+    max: usize,
+    hits: Mutex<HashMap<IpAddr, Vec<Instant>>>,
+}
+
+impl RateLimit {
+    pub(super) fn new(max: usize) -> Self {
+        Self {
+            max,
+            hits: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Counts a datagram of `ip`; false when it is past the limit.
+    pub(super) fn allow(&self, ip: IpAddr) -> bool {
+        let Ok(mut hits) = self.hits.lock() else {
+            return false;
+        };
+        let now = Instant::now();
+        let recent = hits.entry(ip).or_default();
+        recent.retain(|t| now.duration_since(*t) < Duration::from_secs(1));
+        if recent.len() >= self.max {
+            return false;
+        }
+        recent.push(now);
+        if hits.len() > 4096 {
+            // Keep the table small: forget the addresses that stopped.
+            hits.retain(|_, times| {
+                times
+                    .last()
+                    .is_some_and(|t| now.duration_since(*t) < Duration::from_secs(1))
+            });
+        }
+        true
+    }
+}
+
 fn unmap(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
@@ -63,30 +116,12 @@ impl Discovery {
         Self {
             server,
             https_port,
-            hits: Mutex::new(HashMap::new()),
+            hits: RateLimit::new(MAX_PER_SECOND),
         }
     }
 
     fn limited(&self, ip: IpAddr) -> bool {
-        let Ok(mut hits) = self.hits.lock() else {
-            return true;
-        };
-        let now = Instant::now();
-        let recent = hits.entry(ip).or_default();
-        recent.retain(|t| now.duration_since(*t) < Duration::from_secs(1));
-        if recent.len() >= MAX_PER_SECOND {
-            return true;
-        }
-        recent.push(now);
-        if hits.len() > 4096 {
-            // Keep the table small: forget the addresses that stopped.
-            hits.retain(|_, times| {
-                times
-                    .last()
-                    .is_some_and(|t| now.duration_since(*t) < Duration::from_secs(1))
-            });
-        }
-        false
+        !self.hits.allow(unmap(ip))
     }
 
     /// The answer to one datagram from `ip`, or `None` to stay silent.
@@ -120,7 +155,8 @@ impl Discovery {
         (reply.len() <= DATAGRAM).then_some(reply)
     }
 
-    /// Answers on `socket` until a read fails.
+    /// Answers on `socket` until a read fails for good (a failed read that
+    /// leaves the socket usable, like a peer that went away, is skipped).
     ///
     /// # Errors
     ///
@@ -128,7 +164,11 @@ impl Discovery {
     pub fn serve(&self, socket: &UdpSocket) -> io::Result<()> {
         let mut buffer = vec![0u8; DATAGRAM + 1];
         loop {
-            let (n, from) = socket.recv_from(&mut buffer)?;
+            let (n, from) = match socket.recv_from(&mut buffer) {
+                Ok(read) => read,
+                Err(e) if transient(&e) => continue,
+                Err(e) => return Err(e),
+            };
             let data = buffer.get(..n).unwrap_or_default();
             if let Some(reply) = self.reply(data, from.ip()) {
                 // A reply that cannot be sent is not the reading's end.
