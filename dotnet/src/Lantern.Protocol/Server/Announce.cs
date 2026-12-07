@@ -379,12 +379,31 @@ public sealed partial class DnssdAdvertiser : IAsyncDisposable
             }
             catch (SocketException)
             {
+                // A socket that keeps failing is not read in a tight loop
+                try
+                {
+                    await Task.Delay(100, _stop.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
                 continue;
             }
 
             if (got.RemoteEndPoint is IPEndPoint from)
             {
-                Receive(socket, v6, buffer.AsSpan(0, got.ReceivedBytes), from);
+                try
+                {
+                    Receive(socket, v6, buffer.AsSpan(0, got.ReceivedBytes), from);
+                }
+#pragma warning disable CA1031 // one datagram that breaks the answer must not stop the listener
+                catch (Exception e) when (e is not OperationCanceledException)
+#pragma warning restore CA1031
+                {
+                    // dropped: the next datagram is read
+                }
             }
         }
     }

@@ -15,7 +15,7 @@ public sealed partial class LanternServer
     [GeneratedRegex(@"^d_[A-Za-z0-9_-]{1,64}\z", RegexOptions.CultureInvariant)]
     private static partial Regex SyncDevicePattern();
 
-    [GeneratedRegex(@"^\d{1,15}\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[0-9]{1,15}\z", RegexOptions.CultureInvariant)]
     private static partial Regex RevisionPattern();
 
     private ISyncStore SyncOf() => _sync ?? throw NotOffered;
@@ -240,7 +240,7 @@ public sealed partial class LanternServer
                 write.Generation,
                 items,
                 request.Headers["If-Match"],
-                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Now() * 1000, // the server's clock, as the store's deletions are aged by theirs
                 _gate?.Auth.Skew ?? 300,
                 _syncItems,
                 ct).ConfigureAwait(false)).ConfigureAwait(false);

@@ -68,7 +68,7 @@ public static partial class HomebrewRules
     /// <summary>The graphics interfaces of <c>requires.gpu</c> (SPEC.md § 8.7).</summary>
     public static IReadOnlyList<string> GpuNames { get; } = ["gles2", "gles3", "gl", "vulkan"];
 
-    [GeneratedRegex("^[0-9]+(\\.[0-9]+){0,3}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[0-9]+(\\.[0-9]+){0,3}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex DottedPattern();
 
     [GeneratedRegex("^([1-9][0-9]{0,5})x([1-9][0-9]{0,5})$", RegexOptions.CultureInvariant)]

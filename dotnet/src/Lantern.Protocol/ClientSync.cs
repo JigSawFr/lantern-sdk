@@ -39,7 +39,7 @@ public sealed partial class Syncer
     /// <summary>The profile's state, as the syncer changed it: keep it after each call.</summary>
     public SyncState State { get; }
 
-    [GeneratedRegex("^[a-z0-9_-]{1,64}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[a-z0-9_-]{1,64}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex CollectionName();
 
     private static void CheckCollection(string name)

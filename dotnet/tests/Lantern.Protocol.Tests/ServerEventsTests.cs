@@ -23,7 +23,7 @@ public sealed class ServerEventsTests
         private readonly MemoryAccounts _accounts = new();
         private int _devices;
 
-        public Rig(EventOptions? events = null, Func<long>? clock = null, MemoryLibrary? library = null)
+        public Rig(EventOptions? events = null, Func<long>? clock = null, MemoryLibrary? library = null, ISyncStore? sync = null)
         {
             Library = library ?? DemoLibrary.Create();
             Server = new LanternServer(
@@ -36,7 +36,7 @@ public sealed class ServerEventsTests
                     Auth = new ServerAuth(_accounts, _tokens) { BearerOnly = true, Admin = _accounts },
                     Saves = new SaveOptions(new MemorySaves()),
                     Requests = new MemoryRequests(),
-                    Sync = new MemorySyncStore(),
+                    Sync = sync ?? new MemorySyncStore(),
                     Events = events ?? new EventOptions(),
                     Peers = new PeersOptions(),
                     Clock = clock,

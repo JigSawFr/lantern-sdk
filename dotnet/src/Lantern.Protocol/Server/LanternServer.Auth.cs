@@ -231,7 +231,7 @@ public sealed partial class LanternServer
         }
     }
 
-    [GeneratedRegex("^[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[0-9a-fA-F]{64}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex SpkiPattern();
 
     private static readonly Regex SpkiForm = SpkiPattern();
