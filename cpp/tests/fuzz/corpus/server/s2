@@ -1,0 +1,5 @@
+	GET
+/apps/0100AA0000010000/file
+Range: bytes=2-5
+Host: shelf.example.org
+

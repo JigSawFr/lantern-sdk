@@ -39,6 +39,7 @@ else ()
 endif ()
 
 option(LANTERN_C_BUILD_TESTS "The C API's tests (C11), the reference server's included" ${LANTERN_C_TESTS_DEFAULT})
+option(LANTERN_C_BUILD_FUZZERS "The C API's libFuzzer targets (clang only)" OFF)
 option(LANTERN_C_BUILD_EXAMPLES "The example in C (examples/read_library.c)" ${LANTERN_C_TESTS_DEFAULT})
 option(LANTERN_C_SHARED "Lantern::c, the shared library" ${LANTERN_C_SHARED_DEFAULT})
 option(LANTERN_C_INSTALL "Install rules and the CMake package LanternC" ${PROJECT_IS_TOP_LEVEL})
@@ -246,6 +247,10 @@ endif ()
 if (LANTERN_C_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif ()
+
+if (LANTERN_C_BUILD_FUZZERS)
+    add_subdirectory(tests/fuzz)
 endif ()
 
 # Install -----------------------------------------------------------------

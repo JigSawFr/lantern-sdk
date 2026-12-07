@@ -1,0 +1,5 @@
+	GET
+/events
+Accept: text/event-stream
+Last-Event-ID: 3
+

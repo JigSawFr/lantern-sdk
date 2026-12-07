@@ -1102,6 +1102,6 @@ if (done)
 | `adapters/posix/` | The loopback HTTP adapter, `/dev/urandom`, a UDP socket that listens and joins the mDNS group (`UdpServerSocket`), the demo's HTTP listener (`server_posix.hpp`) and a folder as a static library's sink (`posix_static.hpp`), tests and examples only |
 | `third_party/` | Monocypher and doctest, as published (`THIRD_PARTY_NOTICES.md`) |
 | `tests/unit/`, `tests/integration/` | doctest; the integration tests start `spec/server`, its peer and a static export, over HTTPS too for the adapters, and every scenario of `python/tools/hostile_server.py` |
-| `tests/fuzz/` | libFuzzer targets and their seed corpus |
+| `tests/fuzz/` | libFuzzer targets (twenty: the readers, the signed requests, the durable blobs, the differential download, request targets and the server core) and their seed corpus |
 | `tests/consumer/` | An app using the library, both ways |
 | `examples/` | `read_library`, `pair_device` and `export_static`, the examples above; `lantern_demo_server`, the server core over a fictional library |

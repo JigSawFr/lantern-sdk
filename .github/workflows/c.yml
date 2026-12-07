@@ -3,8 +3,8 @@
 # C++ library built without exceptions too), MSVC and Xcode, its tests (unit,
 # against the specification's reference server, the header as C11, C17 and
 # C++, the ABI and the shared library's exports), the sanitizers,
-# clang-tidy, the install, and its bindings: the Kotlin file compiled and
-# tested on the JVM against the JNI library, the Swift package on macOS, the
+# the fuzz target, clang-tidy, the install, and its bindings: the Kotlin file
+# compiled and tested on the JVM against the JNI library, the Swift package on macOS, the
 # JNI glue with the NDK, the XCFramework built for the Apple platforms, and
 # the binary interface compared with the base's by abidiff.
 name: c
@@ -156,6 +156,60 @@ jobs:
         run: ctest --preset "$PRESET" --parallel "$(nproc)"
         env:
           PRESET: ${{ matrix.preset }}
+
+  # The libFuzzer target of c/tests/fuzz (what the C API reads from bytes it
+  # did not write), as cpp.yml's fuzz job: three minutes under ASan and UBSan,
+  # seeded with the repository's corpus, the corpus kept from one run to the
+  # next; an input that crashes goes up as an artifact.
+  fuzz:
+    name: linux (fuzz)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: ./.github/actions/llvm
+        with:
+          version: ${{ env.CLANG }}
+      - name: Install clang
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ccache "clang-$CLANG" "libclang-rt-$CLANG-dev"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz-corpus
+          key: c-fuzz-corpus-${{ github.run_id }}
+          restore-keys: c-fuzz-corpus-
+      - uses: ./.github/actions/cmake
+        with:
+          ccache: c-fuzz
+      - name: Build
+        working-directory: c
+        run: |
+          export CC="clang-$CLANG" CXX="clang++-$CLANG"
+          cmake --preset fuzz -DLANTERN_WERROR=ON
+          cmake --build --preset fuzz
+          ccache --show-stats
+      - name: Fuzz
+        run: |
+          mkdir -p fuzz-crashes fuzz-corpus/readers
+          status=0
+          c/build/fuzz/tests/fuzz/lantern_c_fuzz_readers -max_total_time=180 -max_len=16384 -timeout=10 \
+            -artifact_prefix=fuzz-crashes/readers- fuzz-corpus/readers c/tests/fuzz/corpus/readers \
+            > fuzz-readers.log 2>&1 || status=$?
+          echo "::group::readers (exit $status)"; tail -n 40 fuzz-readers.log; echo "::endgroup::"
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: c-fuzz-crashes
+          path: |
+            fuzz-crashes
+            fuzz-readers.log
+          retention-days: 30
 
   tidy:
     name: clang-tidy (${{ matrix.stdlib }})

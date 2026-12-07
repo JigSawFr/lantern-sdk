@@ -313,7 +313,7 @@ jobs:
   # UBSan, as Aurore's fuzz job: seeded with the repository's corpus and the
   # specification's examples, the corpus each grows kept from one run to the
   # next; an input that crashes goes up as an artifact. One target per core
-  # at a time: the sixteen minutes of fuzzing take four on the runner's four.
+  # at a time: the twenty minutes of fuzzing take five on the runner's four.
   fuzz:
     name: linux (fuzz)
     runs-on: ubuntu-26.04
@@ -362,7 +362,7 @@ jobs:
           }
           export -f fuzz
           printf '%s\n' json paths problem homebrew signature discovery http_signature certificate sse save grant \
-            url gunzip range sync dnssd \
+            url gunzip range sync dnssd persist delta target server \
             | xargs -P "$(nproc)" -I {} bash -c 'fuzz {}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

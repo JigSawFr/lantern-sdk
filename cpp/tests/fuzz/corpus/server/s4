@@ -1,0 +1,5 @@
+	GET
+/platforms
+Accept-Encoding: gzip
+Origin: https://app.example.org
+

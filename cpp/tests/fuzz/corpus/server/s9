@@ -1,0 +1,5 @@
+	OPTIONS
+/apps
+Origin: https://app.example.org
+Access-Control-Request-Method: GET
+
