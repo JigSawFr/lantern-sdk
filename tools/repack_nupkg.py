@@ -30,6 +30,10 @@ def epoch() -> int:
     out = subprocess.run(
         ["git", "-C", str(ROOT), "log", "-1", "--format=%ct"], capture_output=True, text=True, check=False
     )
+    if out.returncode != 0 or not out.stdout.strip().isdigit():
+        raise SystemExit(
+            "repack_nupkg.py: no SOURCE_DATE_EPOCH and no git history to take the date from; set SOURCE_DATE_EPOCH"
+        )
     return int(out.stdout.strip())
 
 

@@ -65,3 +65,23 @@ updates:
     groups:
       python:
         patterns: ["*"]
+
+  - package-ecosystem: nuget
+    directory: /dotnet
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(dotnet)"
+    groups:
+      dotnet:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /tools
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(tools)"
+    groups:
+      tools:
+        patterns: ["*"]

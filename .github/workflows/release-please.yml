@@ -58,10 +58,8 @@ jobs:
       # version string, and sdk.json, which says the version to the site. Committed through GitHub's API, as the app, so the
       # commit is signed by GitHub and starts the checks.
       - name: The files made from the version
+        id: files
         if: steps.release.outputs.pr
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
         run: |
           version=$(jq -r .version typescript/package.json)
           # The root package's two copies of the version, nothing else of the lock
@@ -71,22 +69,22 @@ jobs:
           python3 c/tools/abi_dump.py --update
           python3 tools/site_data.py --write
           python3 tools/release_versions.py --expect "$version"
-          changed=$(git diff --name-only)
-          if [ -z "$changed" ]; then
+          git diff --name-only > "$RUNNER_TEMP/changed"
+          if [ -s "$RUNNER_TEMP/changed" ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
             echo "Nothing to bring along." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
           fi
-          additions=$(for file in $changed; do
-            jq -n --arg path "$file" --arg contents "$(base64 -w0 "$file")" '{path: $path, contents: $contents}'
-          done | jq -s .)
-          jq -n --arg repo "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg head "$(git rev-parse HEAD)" \
-            --argjson additions "$additions" '{
-              query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
-              variables: { input: {
-                branch: { repositoryNameWithOwner: $repo, branchName: $branch },
-                expectedHeadOid: $head,
-                message: { headline: "chore(release): the lock file, the ABI dump and sdk.json at the new version" },
-                fileChanges: { additions: $additions }
-              } }
-            }' | gh api graphql --input - --jq .data.createCommitOnBranch.commit.oid
-          echo "Brought along: $changed" >> "$GITHUB_STEP_SUMMARY"
+      # The token only here: the step above runs scripts of the pull
+      # request's branch. The files go to jq as files, not arguments: the ABI
+      # dump and sdk.json are over the limit of one (.github/scripts/test_release_commit.sh).
+      - name: Commit them
+        if: steps.files.outputs.any == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
+        run: |
+          mapfile -t changed < "$RUNNER_TEMP/changed"
+          .github/scripts/release_commit.sh "$GITHUB_REPOSITORY" "$BRANCH" "$(git rev-parse HEAD)" "${changed[@]}" \
+            | gh api graphql --input - --jq .data.createCommitOnBranch.commit.oid
+          echo "Brought along: ${changed[*]}" >> "$GITHUB_STEP_SUMMARY"
