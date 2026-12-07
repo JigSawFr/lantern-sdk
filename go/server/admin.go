@@ -266,8 +266,8 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, name string)
 	if err != nil {
 		return s.fail(r, err)
 	}
-	if user == nil {
-		return NotFound("No such account.")
+	if user == nil { // gone, or half deleted: what is left of it goes, and the answer stays 404
+		return s.DeleteAccount(r, name)
 	}
 	if q["confirm"] != name {
 		return badRequest("confirm repeats the account's name: ?confirm=<name> (SPEC.md § 5.7).")
@@ -291,13 +291,14 @@ func (s *Server) DeleteAccount(r *http.Request, name string) *Problem {
 		return NewProblem(409, "conflict", "This server's accounts cannot be deleted here.")
 	}
 	ctx := r.Context()
-	switch ok, err := admin.DeleteUser(ctx, name); {
+	// What is kept for the account goes even when the account is already gone: a delete that failed half way
+	// finishes at its retry. An account the store keeps loses nothing.
+	ok, err := admin.DeleteUser(ctx, name)
+	switch {
 	case errors.Is(err, ErrAccountKept):
 		return NewProblem(409, "conflict", "This account is defined by the server's configuration: it is not deleted here.")
 	case err != nil:
 		return s.fail(r, err)
-	case !ok:
-		return NotFound("No such account.")
 	}
 	s.desk.ForgetUser(name)
 	s.wakeStreams() // its streams end (L-18.1-8)
@@ -321,6 +322,9 @@ func (s *Server) DeleteAccount(r *http.Request, name string) *Problem {
 		if err != nil {
 			return s.fail(r, err)
 		}
+	}
+	if !ok {
+		return NotFound("No such account.")
 	}
 	return nil
 }
