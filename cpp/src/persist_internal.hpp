@@ -20,6 +20,14 @@ namespace lantern::detail
 // The largest blob a durable store reads.
 inline constexpr std::size_t blob_limit = std::size_t { 64 } * 1024 * 1024;
 
+// Writes a blob, refusing one that `load` could not read back (a blob above `blob_limit`).
+[[nodiscard]] inline Result<void> write_blob(BlobStore& blobs, std::string_view name, std::string_view text)
+{
+    if (text.size() > blob_limit)
+        return fail(Category::limit, "the durable state is larger than what is read back");
+    return blobs.write(name, text);
+}
+
 // The JSON limits for our own files: a string may be as long as the biggest sync value.
 [[nodiscard]] json::Limits file_limits() noexcept;
 

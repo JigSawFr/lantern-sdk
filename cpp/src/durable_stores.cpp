@@ -468,7 +468,7 @@ Result<void> DurableAccountStore::changed()
     }
     w.end_array();
     w.end_object();
-    auto saved = blobs_->write(name_, text);
+    auto saved = detail::write_blob(*blobs_, name_, text);
     // The invitations' codes were in it
     secure_wipe(std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(text.data()), text.size()));
     if (saved && state_ == DurableState::nothing)
@@ -588,7 +588,7 @@ Result<void> DurableRequestStore::changed()
     }
     w.end_array();
     w.end_object();
-    auto saved = blobs_->write(name_, text);
+    auto saved = detail::write_blob(*blobs_, name_, text);
     if (saved && state_ == DurableState::nothing)
         state_ = DurableState::loaded;
     return saved;
@@ -795,7 +795,7 @@ Result<void> DurableSyncStore::changed(std::string_view user, const Account* min
     }
     w.end_object();
     w.end_object();
-    return blobs_->write(blob, text);
+    return detail::write_blob(*blobs_, blob, text);
 }
 
 } // namespace lantern

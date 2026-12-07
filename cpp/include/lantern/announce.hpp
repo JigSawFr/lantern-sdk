@@ -174,7 +174,8 @@ class DnssdResponder
     // The instance becomes `Name (n)`, n 2 or more (§ 9).
     void rename(unsigned n);
 
-    // Waits up to `timeout` for a question and answers it: true when it sent an answer.
+    // Waits up to `timeout` for a question and answers it: true when it sent an answer. It sends at most
+    // 50 answers a second; a question beyond that is not answered (a flood is not made louder by us).
     [[nodiscard]] Result<bool> serve_once(UdpSocket& socket, std::chrono::milliseconds timeout);
 
     // Probes for the instance's name, renaming it while another holds it: an
@@ -208,6 +209,9 @@ class DnssdResponder
     String group_;
     String group6_;
     std::uint16_t mdns_port_ = 5353;
+    // The answers sent in the current second, for the bound of serve_once
+    std::chrono::steady_clock::time_point window_start_;
+    std::uint32_t window_answers_ = 0;
 };
 
 } // namespace lantern
