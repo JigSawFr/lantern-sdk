@@ -66,6 +66,7 @@ COVERED = {
     "expired-challenge",
     "replayed-challenge",
     "pairing-elsewhere",
+    "pairing-interval",
     "redirect",
     "forged-grant",
     "expired-grant",
@@ -208,6 +209,17 @@ def test_a_pairing_code_that_points_elsewhere(hostile: HostileServer) -> None:
         c.pair("Lea's console", ["library"])
     assert [r["path"] for r in hostile.requests] == ["/.well-known/lantern", "/api/lantern/v1/pairing"]
     assert all(r["authorization"] is None for r in hostile.requests)
+
+
+@pytest.mark.parametrize("hostile", ["pairing-interval"], indirect=True)
+def test_a_pairing_interval_outside_1_to_60(hostile: HostileServer) -> None:
+    # 0, -1, 61, 86400 and 1 TiB seconds, one per request: each one refused, none waited for or polled
+    with client(hostile, token=None) as c:
+        for _ in range(5):
+            with pytest.raises((lantern.DocumentError, lantern.UnexpectedResponse)):
+                c.pair("Lea's console", ["library"])
+    assert [r["path"] for r in hostile.requests].count("/api/lantern/v1/pairing") == 5
+    assert not any("/pairing/p_hostile" in r["path"] for r in hostile.requests)
 
 
 @pytest.mark.parametrize("hostile", ["redirect"], indirect=True)

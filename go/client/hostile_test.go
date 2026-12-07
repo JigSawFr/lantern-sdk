@@ -428,6 +428,27 @@ func TestReferenceHostileUploadChunkSize(t *testing.T) {
 	}
 }
 
+func TestReferenceHostilePairingInterval(t *testing.T) {
+	covers("pairing-interval")
+	h := startHostile(t, "pairing-interval")
+	c, err := client.New(h.URL, client.Options{Platform: "switch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 0, -1, 61, 86400 and 1 TiB seconds, one per request: each one refused, none polled
+	for i := 0; i < 5; i++ {
+		var de *lantern.DocumentError
+		if _, err := c.Pair(ctx30(t), "Lea's console", []string{"library"}, client.PairOptions{}); !errors.As(err, &de) {
+			t.Fatalf("code %d: %v: %s", i, err, h.Expect)
+		}
+	}
+	for _, r := range h.log() {
+		if strings.Contains(r.Path, "/pairing/p_hostile") {
+			t.Fatalf("a refused code was polled: %+v", r)
+		}
+	}
+}
+
 func TestReferenceHostileRedirect(t *testing.T) {
 	covers("redirect")
 	c, h := hostileClient(t, "redirect")

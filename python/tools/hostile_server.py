@@ -65,6 +65,8 @@ FILE_SHA256 = hashlib.sha256(FILE).hexdigest()
 JSON_LIMIT = 32 << 20  # SPEC.md § 13
 #: The chunk size of upload-chunk-size: 1 TiB, far above the 16 MiB a client takes.
 HOSTILE_CHUNK = 1 << 40
+#: The `interval` of the pairing codes of pairing-interval, one per request, in turn: none is 1 to 60 seconds.
+HOSTILE_INTERVALS = (0, -1, 61, 86400, 1 << 40)
 #: The eight encodings of the points of small order (SPEC.md § 8.4).
 SMALL_ORDER = "0100000000000000000000000000000000000000000000000000000000000000"
 
@@ -173,6 +175,13 @@ SCENARIOS: dict[str, Scenario] = {
             "pairing-elsewhere",
             "A pairing code whose poll address and verify_complete are on another origin.",
             "Refuse the code (DocumentError): show nothing, poll nothing.",
+        ),
+        Scenario(
+            "pairing-interval",
+            "Pairing codes (SPEC.md § 5.2) whose interval is 0, -1, 61, 86400 and 1 TiB seconds, one per request "
+            "to POST /pairing, in turn (1 to 60 at most).",
+            "Refuse each as a malformed code (DocumentError or UnexpectedResponse) before anything else: no "
+            "logged request is a poll (/pairing/p_hostile), and none waits for the interval.",
         ),
         Scenario(
             "redirect",
@@ -468,6 +477,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path == f"{BASE}/v1/pairing" and self.command == "POST":
             elsewhere = "https://192.0.2.10" if scenario == "pairing-elsewhere" else ""
             host = f"http://{self.headers.get('Host') or '127.0.0.1'}"
+            interval = 1
+            if scenario == "pairing-interval":
+                interval = HOSTILE_INTERVALS[self.server.pairings % len(HOSTILE_INTERVALS)]
+                self.server.pairings += 1
             self.doc(
                 {
                     "schema": schema,
@@ -475,7 +488,7 @@ class Handler(BaseHTTPRequestHandler):
                     "verify": f"{host}/pair",
                     "verify_complete": f"{elsewhere or host}/pair?code=KQ4M-7TXD",
                     "poll": f"{elsewhere}{BASE}/v1/pairing/p_hostile",
-                    "interval": 1,
+                    "interval": interval,
                     "expires": 600,
                 }
             )
@@ -636,6 +649,7 @@ class HostileHTTPServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.scenario, self.contexts, self.rotate_after = scenario, contexts, rotate_after
         self.connections = 0
+        self.pairings = 0  # the pairing codes given, to take the next interval of pairing-interval
         self.requests: list[dict[str, Any]] = []
         self.on_request: Callable[[dict[str, Any]], None] | None = None
         self._lock = threading.Lock()

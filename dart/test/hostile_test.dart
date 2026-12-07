@@ -283,6 +283,23 @@ void main() {
     });
   }, skip: skipWithoutPython);
 
+  group('a pairing interval outside 1 to 60', () {
+    test('pairing-interval: each code refused, none polled', () async {
+      final h = await scenario('pairing-interval');
+      final (client, _) = await clientOf(h);
+      // 0, -1, 61, 86400 and 1 TiB seconds, one per request
+      for (var i = 0; i < 5; i++) {
+        await expectLater(
+          client.pair('Lea\'s console', ['library']),
+          throwsA(isA<DocumentException>()),
+          reason: '${h.expect} (code $i)',
+        );
+      }
+      final seen = await h.waitFor(6); // the handshake, then the five codes
+      expect(seen.where((r) => r.path.contains('/pairing/p_hostile')), isEmpty);
+    });
+  }, skip: skipWithoutPython);
+
   group('a chunk_size beyond the bound', () {
     test('upload-chunk-size: refused where read, no chunk sent', () async {
       final h = await scenario('upload-chunk-size');

@@ -392,6 +392,24 @@ TEST_CASE("hostile: the scenario run_server.py serves, refused as the Python cli
         for (const Logged& entry : server_log())
             CHECK(entry.path.find("/pairing/p_hostile") == std::string::npos);
     }
+    else if (s.name == "pairing-interval")
+    {
+        // Intervals of 0, -1, 61, 86400 and 1 TiB seconds, one per request: each refused, none polled
+        Device device(s, false);
+        REQUIRE(device->handshake());
+        const std::array<std::string_view, 1> scopes { "library" };
+        PairingOptions options;
+        options.device = "Ines's Switch";
+        options.scopes = scopes;
+        for (int i = 0; i < 5; ++i)
+        {
+            const auto pairing = device->start_pairing(options);
+            REQUIRE_FALSE(pairing);
+            CHECK(pairing.error().category() == Category::invalid_response);
+        }
+        for (const Logged& entry : server_log())
+            CHECK(entry.path.find("/pairing/p_hostile") == std::string::npos);
+    }
     else if (s.name == "redirect")
     {
         // Never followed: an error, and the token nowhere else
