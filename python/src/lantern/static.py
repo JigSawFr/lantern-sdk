@@ -59,11 +59,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import re
 import os
+import re
 import shutil
-import tempfile
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -697,7 +697,7 @@ def export(
             _copy(ref, at(layout_path("blob", ident=sha)))
         for cid, ref in texts.items():
             _copy(ref, at(layout_path("cheat", ident=cid)))
-        os.chmod(stage, 0o755)
+        os.chmod(stage, 0o755)  # noqa: S103 - the tree is meant to be served
         tree = root / "v1"
         if tree.is_symlink():
             tree.unlink()  # a link goes, not its target
