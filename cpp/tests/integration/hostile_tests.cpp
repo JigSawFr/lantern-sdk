@@ -492,6 +492,24 @@ TEST_CASE("hostile: the scenario run_server.py serves, refused as the Python cli
                 CHECK((static_cast<unsigned char>(c) > 0x20 && c != 0x7f));
         }
     }
+    else if (s.name == "upload-chunk-size")
+    {
+        // A chunk_size of 1 TiB, in the start and in the HEAD: refused where read, no chunk sent
+        Device device(s, false);
+        device.shake_with_token(s);
+        UploadRequest request;
+        request.size      = 10;
+        request.sha256    = Sha256::of(std::string(10, '\0'));
+        request.kind      = "account";
+        const auto opened = device->open_upload("0100ABCD00010000", request);
+        REQUIRE_FALSE(opened);
+        CHECK(opened.error().category() == Category::invalid_response);
+        const auto head = device->upload_head("/api/lantern/v1/uploads/u_hostile");
+        REQUIRE_FALSE(head);
+        CHECK(head.error().category() == Category::invalid_response);
+        for (const Logged& entry : server_log())
+            CHECK(entry.method != "PATCH");
+    }
     else if (s.name == "public-peer")
     {
         // A peer at a public address (tls=1): the grant goes to none, not even a HEAD

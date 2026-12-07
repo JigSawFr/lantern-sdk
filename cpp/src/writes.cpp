@@ -202,6 +202,8 @@ Read<UploadSession> Client::open_upload(
     auto session = read<UploadSession>(Method::post, *url, read_upload_session, body);
     if (!session || !*session)
         return session;
+    if ((*session)->chunk_size > max_upload_chunk)
+        return fail(Category::invalid_response, "an upload's chunk_size above 16 MiB (SPEC.md 13)");
     const auto resolved = resolve_url(origin(), (*session)->upload, allocator_);
     if (!resolved)
         return std::unexpected(resolved.error());
@@ -238,9 +240,9 @@ Result<UploadHead> Client::upload_head(std::string_view upload)
     if (!answer->chunk_size.empty())
     {
         head.chunk_size = parse_u64(answer->chunk_size);
-        if (!head.chunk_size || *head.chunk_size == 0)
-            return fail(
-                Category::invalid_response, "an upload's HEAD with a Lantern-Chunk-Size that is not a size");
+        if (!head.chunk_size || *head.chunk_size == 0 || *head.chunk_size > max_upload_chunk)
+            return fail(Category::invalid_response,
+                "an upload's HEAD with a Lantern-Chunk-Size that is not a size (16 MiB at most)");
     }
     return head;
 }

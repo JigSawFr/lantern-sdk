@@ -216,6 +216,13 @@ public sealed partial class LanternClient
 
         // The upload's address is on the server's origin, or it is refused.
         _ = OnOriginUrl(upload.UploadValue, "upload start");
+
+        // The chunks are bounded where `chunk_size` is read: never one of the server's choosing.
+        if (upload.ChunkSize is < 1 or > Limits.MaxUploadChunk)
+        {
+            throw new DocumentException("upload start", "chunk_size");
+        }
+
         return upload;
     }
 
@@ -235,7 +242,10 @@ public sealed partial class LanternClient
                 ? value
                 : throw new UnexpectedResponseException(Text.Format($"upload state: no {name}"), reply.Status);
 
-        return new UploadState(Number("Upload-Offset"), Number("Upload-Length"), Number("Lantern-Chunk-Size"));
+        var state = new UploadState(Number("Upload-Offset"), Number("Upload-Length"), Number("Lantern-Chunk-Size"));
+        return state.ChunkSize is < 1 or > Limits.MaxUploadChunk
+            ? throw new UnexpectedResponseException(Text.Format($"upload state: a Lantern-Chunk-Size of {state.ChunkSize}"), reply.Status)
+            : state;
     }
 
     /// <summary>
@@ -302,11 +312,6 @@ public sealed partial class LanternClient
         string titleId, long size, string sha256, Func<long, int, byte[]> body, SaveMeta meta, string? platform, int retries, string? keyId, CancellationToken cancellationToken)
     {
         var started = await UploadStartCoreAsync(titleId, size, sha256, meta, platform, keyId, cancellationToken).ConfigureAwait(false);
-        if (started.ChunkSize <= 0)
-        {
-            throw new DocumentException("upload start", "chunk_size");
-        }
-
         var offset = Math.Max(started.Offset, 0);
         var failures = 0;
         while (true)

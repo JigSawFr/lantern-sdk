@@ -63,6 +63,8 @@ BASE = "/api/lantern"
 FILE = bytes((i * 7 + 3) % 251 for i in range(4096))
 FILE_SHA256 = hashlib.sha256(FILE).hexdigest()
 JSON_LIMIT = 32 << 20  # SPEC.md § 13
+#: The chunk size of upload-chunk-size: 1 TiB, far above the 16 MiB a client takes.
+HOSTILE_CHUNK = 1 << 40
 #: The eight encodings of the points of small order (SPEC.md § 8.4).
 SMALL_ORDER = "0100000000000000000000000000000000000000000000000000000000000000"
 
@@ -221,6 +223,13 @@ SCENARIOS: dict[str, Scenario] = {
             "file from the server; no logged request carries a `Lantern-Grant`.",
         ),
         Scenario(
+            "upload-chunk-size",
+            "A resumable save upload (SPEC.md § 9.3) whose chunk_size, in the start and in the HEAD's "
+            "Lantern-Chunk-Size, is 1 TiB (16 MiB at most).",
+            "Refuse it where it is read (DocumentError or UnexpectedResponse), allocate no chunk of that size and "
+            "send no chunk: no logged request is a PATCH.",
+        ),
+        Scenario(
             "static-newer-schema",
             "A static library at /static/ whose lantern.json and pages are of schema 2 (SPEC.md § 21).",
             "Treat it as absent (NewerSchema), and write nothing back.",
@@ -289,8 +298,8 @@ def hello(schema: int = 1) -> dict[str, Any]:
         "base": BASE,
         "versions": [1],
         "platforms": ["switch"],
-        "account": {"state": "active", "scopes": ["library"], "bound": True},
-        "features": {"library": 1, "homebrew": 1, "pairing": 1, "signatures": 1, "events": 1, "peers": 1},
+        "account": {"state": "active", "scopes": ["library", "saves"], "bound": True},
+        "features": {"library": 1, "homebrew": 1, "pairing": 1, "signatures": 1, "events": 1, "peers": 1, "saves": 1},
         "auth": {"bearer_only": True, "skew": 300},
         "peers": {"key": base64.b64encode(ed25519.public_key(GRANT_SEED)).decode(), "grant_lifetime": 600},
         "limits": {"page_size": 1000, "heartbeat": 15, "event_streams": 2, "wait": 60},
@@ -392,6 +401,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         self.answer()
 
+    def do_PATCH(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            self.rfile.read(min(length, 1 << 20))
+        self.answer()
+
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         if length:
@@ -448,6 +463,8 @@ class Handler(BaseHTTPRequestHandler):
             self.doc({**hostile_entry(scenario), "schema": schema})
         elif path in (f"{BASE}/v1/files/f_frost", f"{BASE}/v1/files/f_lamp"):
             self.file()
+        elif scenario == "upload-chunk-size" and self.upload():
+            return
         elif path == f"{BASE}/v1/pairing" and self.command == "POST":
             elsewhere = "https://192.0.2.10" if scenario == "pairing-elsewhere" else ""
             host = f"http://{self.headers.get('Host') or '127.0.0.1'}"
@@ -464,6 +481,37 @@ class Handler(BaseHTTPRequestHandler):
             )
         else:
             self.problem(404, "not_found")
+
+    def upload(self) -> bool:
+        """upload-chunk-size: the start of an upload (POST), its state (HEAD), and a chunk (PATCH, never to come)."""
+        path = self.path.split("?")[0]
+        host = self.headers.get("Host") or "127.0.0.1"
+        if self.command == "POST" and path.startswith(f"{BASE}/v1/saves/") and path.endswith("/uploads"):
+            self.doc(
+                {
+                    "schema": 1,
+                    "upload": f"http://{host}{BASE}/v1/uploads/u_hostile",
+                    "chunk_size": HOSTILE_CHUNK,
+                    "offset": 0,
+                    "expires": "2030-01-01T00:00:00Z",
+                },
+                201,
+            )
+            return True
+        if path == f"{BASE}/v1/uploads/u_hostile":
+            if self.command == "HEAD":
+                self.send(
+                    204,
+                    b"",
+                    Upload_Offset="0",
+                    Upload_Length="10",
+                    Lantern_Chunk_Size=str(HOSTILE_CHUNK),
+                )
+                return True
+            if self.command == "PATCH":
+                self.problem(500, "internal")
+                return True
+        return False
 
     def grant(self) -> None:
         from lantern.grants import make_grant

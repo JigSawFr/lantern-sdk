@@ -75,6 +75,7 @@ COVERED = {
     "file-url-injection",
     "static-newer-schema",
     "public-peer",
+    "upload-chunk-size",
 }
 
 
@@ -305,3 +306,16 @@ def test_a_static_library_of_a_newer_schema(hostile: HostileServer) -> None:
         with pytest.raises(lantern.NewerSchema):
             list(s.iter_apps("switch"))
     assert all(r["method"] == "GET" and r["authorization"] is None for r in hostile.requests)
+
+
+@pytest.mark.parametrize("hostile", ["upload-chunk-size"], indirect=True)
+def test_a_chunk_size_beyond_the_bound(hostile: HostileServer, tmp_path: Path) -> None:
+    """A chunk_size of 1 TiB, in the start and in the HEAD: refused where read, no chunk sent (L-13)."""
+    source = tmp_path / "save.bin"
+    source.write_bytes(bytes(10))
+    with client(hostile) as c:
+        with pytest.raises(lantern.UnexpectedResponse):
+            c.upload_save("0100ABCD00010000", source)
+        with pytest.raises(lantern.UnexpectedResponse):
+            c.upload_save("0100ABCD00010000", source, resume=hostile.url + "api/lantern/v1/uploads/u_hostile")
+    assert not [r for r in hostile.requests if r["method"] == "PATCH"]

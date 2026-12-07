@@ -352,6 +352,31 @@ fn pairing_polls_until_the_token_arrives() {
     assert!(!polled.headers.contains("Authorization"));
 }
 
+#[test]
+fn pairing_refuses_an_interval_outside_one_to_sixty() {
+    // SPEC.md § 5.2: a server dictates how long the client waits between polls, within 1 to 60 seconds.
+    for interval in [0, 61, 86_400, i64::MAX] {
+        let mut code = example("pairing-code");
+        code["interval"] = json!(interval);
+        let fake = Fake::new(move |r, _| {
+            if let Some(answer) = serve(r)
+                && r.url.ends_with("/.well-known/lantern")
+            {
+                return answer;
+            }
+            json_reply(200, &code)
+        });
+        let mut client = Client::new(URL, fake, options(0.0)).unwrap();
+        let err = client
+            .pair("Test console", &["library"], None, None)
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::Document { .. }),
+            "interval {interval}: {err:?}"
+        );
+    }
+}
+
 fn file_server(body: &'static [u8]) -> Fake {
     Fake::new(move |r, _| {
         if r.url.ends_with("/.well-known/lantern") {
