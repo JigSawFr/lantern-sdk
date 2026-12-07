@@ -49,6 +49,14 @@ describe("conflictsWith", () => {
     assert.equal(dnssd.conflictsWith(ad, answer({ txt: { uid: UID, path: "/api/lantern" } })), true);
   });
 
+  test("a TXT value that is not UTF-8 is a conflict, not a crash", () => {
+    const message = answer({});
+    const at = Buffer.from(message).indexOf(Buffer.from(`uid=${UID}`));
+    assert.ok(at > 0);
+    message[at + 4] = 0xff; // the first byte of the uid
+    assert.equal(dnssd.conflictsWith(ad, message), true);
+  });
+
   test("a goodbye, another name, a query and noise are no conflict", () => {
     assert.equal(dnssd.conflictsWith(ad, answer({ port: 9443 }, 0)), false);
     assert.equal(dnssd.conflictsWith(ad, answer({ instance: "Kitchen shelf", port: 9443 })), false);
