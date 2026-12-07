@@ -302,3 +302,44 @@ fn a_slow_body_that_keeps_coming_is_not_cut() {
     response.body.read_to_end(&mut out).unwrap();
     assert_eq!(out, b"xxxxxx");
 }
+
+#[test]
+fn requests_a_muted_server_holds_are_bounded() {
+    // A server that takes every connection and never answers: each `send` that gives up leaves a thread
+    // behind until the whole-request deadline, so the transport stops taking requests at a bound.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let held = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = held.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            keep.lock().unwrap().push(stream);
+        }
+    });
+    let transport = HttpTransport::new(&HttpOptions {
+        timeout: Duration::from_millis(20),
+        ..HttpOptions::default()
+    })
+    .unwrap();
+    let request = Request {
+        method: "GET".to_owned(),
+        url: format!("http://127.0.0.1:{port}/"),
+        headers: Headers::new(),
+        body: Vec::new(),
+    };
+    let mut refused = false;
+    for _ in 0..400 {
+        match transport.send(&request, Duration::from_millis(20)) {
+            Err(Error::Transport(m)) if m.contains("too many requests") => {
+                refused = true;
+                break;
+            }
+            Err(Error::Transport(_)) => {}
+            other => panic!("{:?}", other.map(|r| r.status)),
+        }
+    }
+    assert!(
+        refused,
+        "the transport kept starting threads for a muted server"
+    );
+}

@@ -14,6 +14,7 @@
 
 use std::fmt::Write as _;
 use std::io::Read;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -38,6 +39,30 @@ const MARK: &str = "lantern-pin-mismatch";
 struct State {
     pin: Mutex<Option<String>>,
     seen: Mutex<Option<String>>,
+    /// The threads that wait on the network now: one per request until its headers, one per body being read.
+    waiting: AtomicUsize,
+}
+
+/// Threads waiting on the network at most. `reqwest`'s blocking calls cannot be cancelled: a thread whose
+/// request was given up on lives until the server answers or [`HttpOptions::total`] ends it, so a muted
+/// server could otherwise be handed a new thread by every retry.
+const MAX_WAITING: usize = 256;
+
+/// A thread that waits on the network, counted for as long as it lives.
+struct Waiting(Arc<State>);
+
+impl Waiting {
+    fn enter(state: &Arc<State>) -> Option<Self> {
+        let live = state.waiting.fetch_add(1, Ordering::SeqCst);
+        let guard = Self(Arc::clone(state));
+        (live < MAX_WAITING).then_some(guard)
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.0.waiting.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 #[derive(Debug)]
@@ -191,6 +216,7 @@ impl HttpTransport {
         let state = Arc::new(State {
             pin: Mutex::new(options.pin.as_ref().map(|p| p.to_ascii_lowercase())),
             seen: Mutex::new(None),
+            waiting: AtomicUsize::new(0),
         });
         let verifier = PinVerifier {
             state: state.clone(),
@@ -204,7 +230,7 @@ impl HttpTransport {
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(verifier))
             .with_no_client_auth();
-        let http = Http::builder()
+        let http = with_environment_proxies(Http::builder())?
             .use_preconfigured_tls(config)
             .redirect(Policy::none())
             .connect_timeout(options.timeout)
@@ -228,6 +254,62 @@ impl HttpTransport {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+}
+
+/// Hosts a proxy is never used for: the machine itself (the Go client's `ProxyFromEnvironment` does the same).
+const LOOPBACK: &str = "localhost,127.0.0.0/8,::1";
+
+/// The proxies the environment names, as (`http`, `https`, no-proxy list): the lower-case variable first,
+/// then the upper-case one, `ALL_PROXY` last. `None` when it names none, so that the system's own settings
+/// stay in charge; the no-proxy list is the loopback hosts then the user's `NO_PROXY`.
+fn environment_proxies(
+    get: &dyn Fn(&str) -> Option<String>,
+) -> Option<(Option<String>, Option<String>, String)> {
+    let var = |lower: &str| {
+        get(lower)
+            .or_else(|| get(&lower.to_ascii_uppercase()))
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    let all = var("all_proxy");
+    let http = var("http_proxy").or_else(|| all.clone());
+    let https = var("https_proxy").or(all);
+    if http.is_none() && https.is_none() {
+        return None;
+    }
+    let mut skip = LOOPBACK.to_owned();
+    if let Some(user) = var("no_proxy") {
+        skip.push(',');
+        skip.push_str(&user);
+    }
+    Some((http, https, skip))
+}
+
+/// Applies [`environment_proxies`] to a client being built.
+fn with_environment_proxies(
+    mut builder: reqwest::blocking::ClientBuilder,
+) -> Result<reqwest::blocking::ClientBuilder> {
+    let Some((http, https, skip)) = environment_proxies(&|name| std::env::var(name).ok()) else {
+        return Ok(builder);
+    };
+    // The environment's proxies are set here, so that the loopback is left out of them.
+    builder = builder.no_proxy();
+    let bad = |e: reqwest::Error| Error::Transport(format!("proxy: {e}"));
+    if let Some(url) = http {
+        builder = builder.proxy(
+            reqwest::Proxy::http(url)
+                .map_err(bad)?
+                .no_proxy(reqwest::NoProxy::from_string(&skip)),
+        );
+    }
+    if let Some(url) = https {
+        builder = builder.proxy(
+            reqwest::Proxy::https(url)
+                .map_err(bad)?
+                .no_proxy(reqwest::NoProxy::from_string(&skip)),
+        );
+    }
+    Ok(builder)
 }
 
 fn failure(url: &str, error: &reqwest::Error) -> Error {
@@ -266,9 +348,10 @@ struct IdleBody {
 }
 
 impl IdleBody {
-    fn new(mut source: reqwest::blocking::Response, timeout: Duration) -> Self {
+    fn new(mut source: reqwest::blocking::Response, timeout: Duration, alive: Waiting) -> Self {
         let (send, chunks): (SyncSender<_>, _) = sync_channel(2);
         std::thread::spawn(move || {
+            let _alive = alive;
             loop {
                 let mut buffer = vec![0u8; CHUNK];
                 match source.read(&mut buffer) {
@@ -354,8 +437,14 @@ impl Transport for HttpTransport {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
         let url = request.url.clone();
+        let Some(alive) = Waiting::enter(&self.state) else {
+            return Err(Error::Transport(format!(
+                "{url}: too many requests are still waiting for a server that does not answer"
+            )));
+        };
         let (answer, wait) = sync_channel(1);
         std::thread::spawn(move || {
+            let _alive = alive;
             let _ = answer.send(builder.send().map_err(|e| failure(&url, &e)));
         });
         let sent = match wait.recv_timeout(timeout) {
@@ -373,6 +462,12 @@ impl Transport for HttpTransport {
                     request.url
                 )));
             }
+        };
+        let Some(body_alive) = Waiting::enter(&self.state) else {
+            return Err(Error::Transport(format!(
+                "{}: too many requests are still waiting for a server that does not answer",
+                request.url
+            )));
         };
         let mut headers = Headers::new();
         for (name, value) in sent.headers() {
@@ -395,7 +490,7 @@ impl Transport for HttpTransport {
             status: sent.status().as_u16(),
             headers,
             spki,
-            body: Box::new(IdleBody::new(sent, timeout)),
+            body: Box::new(IdleBody::new(sent, timeout, body_alive)),
         })
     }
 
@@ -408,5 +503,50 @@ impl Transport for HttpTransport {
         if !self.verify && pin.is_none() {
             *pin = Some(spki.to_ascii_lowercase());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::environment_proxies;
+
+    fn env(pairs: &'static [(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        move |name| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_owned())
+        }
+    }
+
+    #[test]
+    fn no_proxy_variable_leaves_the_system_in_charge() {
+        assert!(environment_proxies(&env(&[("NO_PROXY", "a.example.org")])).is_none());
+        assert!(environment_proxies(&env(&[("HTTP_PROXY", "  ")])).is_none());
+    }
+
+    #[test]
+    fn the_loopback_is_never_proxied() {
+        let (http, https, skip) =
+            environment_proxies(&env(&[("HTTPS_PROXY", "http://proxy.example.org:3128")])).unwrap();
+        assert_eq!(http, None);
+        assert_eq!(https.as_deref(), Some("http://proxy.example.org:3128"));
+        for host in ["localhost", "127.0.0.0/8", "::1"] {
+            assert!(skip.split(',').any(|h| h == host), "{skip}");
+        }
+    }
+
+    #[test]
+    fn the_users_no_proxy_follows_the_loopback() {
+        let (http, https, skip) = environment_proxies(&env(&[
+            ("http_proxy", "http://low.example.org"),
+            ("HTTP_PROXY", "http://up.example.org"),
+            ("ALL_PROXY", "http://all.example.org"),
+            ("no_proxy", ".lan.example.org"),
+        ]))
+        .unwrap();
+        assert_eq!(http.as_deref(), Some("http://low.example.org"));
+        assert_eq!(https.as_deref(), Some("http://all.example.org"));
+        assert!(skip.starts_with("localhost,") && skip.ends_with(",.lan.example.org"));
     }
 }
