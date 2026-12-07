@@ -41,7 +41,10 @@ Result<void> MemoryRequestStore::add(const StoredRequest& request)
     const std::scoped_lock lock(mutex_);
     kept_.emplace_back(request);
     if (auto saved = changed(); !saved)
+    {
+        kept_.pop_back(); // what is not saved is not kept
         return std::unexpected(saved.error());
+    }
     return {};
 }
 
@@ -53,11 +56,15 @@ Result<bool> MemoryRequestStore::set_status(
     {
         if (item.id != id)
             continue;
+        StoredRequest before(item);
         item.status.assign(status);
         item.reason.assign(reason);
         item.updated = updated;
         if (auto saved = changed(); !saved)
+        {
+            item = std::move(before);
             return std::unexpected(saved.error());
+        }
         return true;
     }
     return false;
@@ -72,9 +79,14 @@ Result<std::optional<StoredRequest>> MemoryRequestStore::remove(
         if (it->id == id && it->user == user)
         {
             std::optional<StoredRequest> gone(std::in_place, *it, allocator);
+            const auto at = it - kept_.begin();
+            StoredRequest before(*it);
             kept_.erase(it);
             if (auto saved = changed(); !saved)
+            {
+                kept_.insert(kept_.begin() + at, std::move(before));
                 return std::unexpected(saved.error());
+            }
             return gone;
         }
     }
@@ -84,9 +96,13 @@ Result<std::optional<StoredRequest>> MemoryRequestStore::remove(
 Result<void> MemoryRequestStore::forget(std::string_view user)
 {
     const std::scoped_lock lock(mutex_);
+    Vector<StoredRequest> before(kept_, allocator_);
     std::erase_if(kept_, [&](const StoredRequest& item) { return item.user == user; });
     if (auto saved = changed(); !saved)
+    {
+        kept_ = std::move(before);
         return std::unexpected(saved.error());
+    }
     return {};
 }
 

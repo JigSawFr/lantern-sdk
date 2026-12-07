@@ -923,6 +923,17 @@ Result<bool> DnssdResponder::serve_once(UdpSocket& socket, std::chrono::millisec
     const auto answered = answer(std::span<const std::byte>(buffer.data(), datagram.size), datagram.port);
     if (!answered)
         return false;
+    // At most `max_answers_per_second` a second, on a window that starts with the first answer
+    constexpr std::uint32_t max_answers_per_second = 50;
+    const auto now                                 = std::chrono::steady_clock::now();
+    if (window_answers_ == 0 || now - window_start_ >= std::chrono::seconds(1))
+    {
+        window_start_   = now;
+        window_answers_ = 0;
+    }
+    if (window_answers_ >= max_answers_per_second)
+        return false;
+    ++window_answers_;
     const Result<void> sent = answered->unicast
         ? socket.send_to(datagram.address_view(), datagram.port, as_span(answered->message))
         : socket.send_to(socket.is_ipv6() ? group6_ : group_, mdns_port_, as_span(answered->message));

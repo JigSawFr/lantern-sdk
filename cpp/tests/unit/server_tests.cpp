@@ -4,6 +4,7 @@
 // errors, browsers (CORS) and HSTS. The core is called in memory, with no
 // socket; the conformance suite plays the same against the demo server.
 #include <doctest.h>
+#include <chrono>
 
 #include <algorithm>
 #include <array>
@@ -1297,4 +1298,22 @@ TEST_CASE("server: a document served again is the same bytes from the compressed
     CHECK(header(first, "Content-Encoding") == "gzip");
     CHECK(second.body == first.body);
     CHECK(header(second, "ETag") == header(first, "ETag"));
+}
+
+TEST_CASE("server: a body of many names is checked for repeats in time that does not grow with its square")
+{
+    Fixture f;
+    const std::string target = "/api/lantern/v1/apps/missing?platform=switch";
+    std::string body         = R"({"schema":1,"installed":[],"want":["base"])";
+    for (int i = 0; i < 60000; ++i)
+        body += ",\"k" + std::to_string(i) + "\":0";
+    const std::string unique = body + "}";
+    const auto begin         = std::chrono::steady_clock::now();
+    const auto first         = post(f, target, unique).status;
+    const auto elapsed       = std::chrono::steady_clock::now() - begin;
+    CHECK(first == 200);
+    CHECK(elapsed < std::chrono::seconds(2));
+    // The name that comes back at the end is found all the same
+    CHECK(post(f, target, body + R"(,"k0":1})").status == 400);
+    CHECK(post(f, target, body + R"(,"k59999":1})").status == 400);
 }
