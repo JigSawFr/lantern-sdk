@@ -28,13 +28,13 @@ import 'digest.dart';
 import 'documents.dart';
 import 'download.dart';
 import 'error.dart';
-import 'release.dart';
 import 'generated/models.dart';
 import 'homebrew.dart' show checkPackage;
 import 'http.dart' show contentRange, originOf, plainHttpAllowed;
 import 'limits.dart'
     show cheatSet, chunkIndex, clip, jsonDocument, loadJson, pages;
 import 'missing.dart';
+import 'release.dart';
 import 'transport.dart';
 import 'vocabulary.dart' show isLowerSha256, isPlatform;
 
