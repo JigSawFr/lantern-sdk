@@ -269,12 +269,12 @@ static void where_a_nup_is_written(void)
     CHECK(COUNT(nup_cases) > 0);
     for (size_t i = 0; i < COUNT(nup_cases); ++i)
     {
-        const nup_case* c = &nup_cases[i];
+        const nup_case* c        = &nup_cases[i];
         lantern_error error      = LANTERN_INIT(lantern_error);
         lantern_nup_files* files = NULL;
         fprintf(stderr, "  vector: %s\n", c->name);
-        REQUIRE_CALL(lantern_nup_files_create(c->title, c->app_id, c->version_code, c->size, c->fat32, NULL,
-                         &files, &error),
+        REQUIRE_CALL(lantern_nup_files_create(
+                         c->title, c->app_id, c->version_code, c->size, c->fat32, NULL, &files, &error),
             LANTERN_OK, &error);
         REQUIRE(lantern_nup_files_get_count(files) == c->file_count);
         uint64_t total = 0;

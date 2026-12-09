@@ -168,8 +168,8 @@ TEST_CASE("nup: where a package is placed, and in which parts (L-A.1-2, L-A.1-4)
             *c.find("version_code")->to_i64(), *c.find("size")->to_u64(), c.find("fat32")->boolean());
         const auto& want = *c.find("files");
         INFO(c.find("name")->text());
-        std::size_t at          = 0;
-        std::uint64_t total     = 0;
+        std::size_t at      = 0;
+        std::uint64_t total = 0;
         for (const json::Value& f : want.items())
         {
             REQUIRE(at < files.size());
