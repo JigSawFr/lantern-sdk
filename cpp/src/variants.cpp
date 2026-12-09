@@ -132,7 +132,7 @@ Vector<NupFile> nup_files(std::string_view title, std::string_view app_id, std::
     for (const char c : title)
     {
         const auto byte = static_cast<unsigned char>(c);
-        if (byte < 0x20 || byte == 0x7f || std::string_view("/\\:\"*?<>|").find(c) != std::string_view::npos)
+        if (byte < 0x20 || byte == 0x7f || std::string_view("/\\:\"*?<>|").contains(c))
             continue;
         name.push_back(c);
     }
