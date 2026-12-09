@@ -66,6 +66,29 @@ public class VectorTests
     private static string[] Strings(JsonElement list) => [.. list.EnumerateArray().Select(e => e.GetString()!)];
 
     [Fact]
+    public void NupPlacement()
+    {
+        // [L-A.1-2] [L-A.1-4] Where a nup is written, and in which parts
+        var cases = Spec.Vectors("nup-placement").GetProperty("cases").EnumerateArray().ToArray();
+        Assert.NotEmpty(cases);
+        foreach (var c in cases)
+        {
+            var name = c.GetProperty("name").GetString();
+            var got = Variants.NupFiles(
+                c.GetProperty("title").GetString()!,
+                c.GetProperty("app_id").GetString()!,
+                c.GetProperty("version_code").GetInt64(),
+                c.GetProperty("size").GetInt64(),
+                c.GetProperty("fat32").GetBoolean());
+            var want = c.GetProperty("files").EnumerateArray()
+                .Select(f => new NupFile(f.GetProperty("path").GetString()!, f.GetProperty("size").GetInt64()))
+                .ToArray();
+            Assert.True(want.SequenceEqual(got), name);
+            Assert.Equal(c.GetProperty("size").GetInt64(), got.Sum(f => f.Size));
+        }
+    }
+
+    [Fact]
     public void AppInstallDecisions()
     {
         var file = Spec.Vectors("app-requires");

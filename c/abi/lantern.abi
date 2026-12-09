@@ -129,8 +129,9 @@ constant LANTERN_TRUST_UNVERIFIED: 2
 constant LANTERN_UNAVAILABLE: 1
 constant LANTERN_WARN: 1
 define LANTERN_C_ABI_VERSION: 1
-define LANTERN_C_API_VERSION: 20
+define LANTERN_C_API_VERSION: 21
 define LANTERN_KNOWN_SCHEMA: 1
+define LANTERN_NUP_PART: 4294967295ULL
 define LANTERN_SAVE_CHUNK_SIZE: 65536
 define LANTERN_SAVE_HEADER_SIZE: 88
 define LANTERN_SAVE_SCHEME: "lantern-save-e2e-1"
@@ -612,6 +613,11 @@ function lantern_manifest_entry_get_sha256: bool lantern_manifest_entry_get_sha2
 function lantern_manifest_entry_get_size: bool lantern_manifest_entry_get_size(const lantern_manifest_entry*value, uint64_t*out)
 function lantern_match_roots: lantern_root_match lantern_match_roots(const char*platform, const char*homebrew_id, const char*path)
 function lantern_mirror_get_url: lantern_str lantern_mirror_get_url(const lantern_mirror*value)
+function lantern_nup_files_create: lantern_status lantern_nup_files_create(const char*title, const char*app_id, int64_t version_code, uint64_t size, bool fat32, const lantern_allocator*allocator, lantern_nup_files**out, lantern_error*error)
+function lantern_nup_files_free: void lantern_nup_files_free(lantern_nup_files*files)
+function lantern_nup_files_get_count: size_t lantern_nup_files_get_count(const lantern_nup_files*files)
+function lantern_nup_files_get_path_at: lantern_str lantern_nup_files_get_path_at(const lantern_nup_files*files, size_t index)
+function lantern_nup_files_get_size_at: uint64_t lantern_nup_files_get_size_at(const lantern_nup_files*files, size_t index)
 function lantern_package_get_arch_at: lantern_str lantern_package_get_arch_at(const lantern_package*value, size_t index)
 function lantern_package_get_arch_count: size_t lantern_package_get_arch_count(const lantern_package*value)
 function lantern_package_get_chunks: const lantern_app_chunks*lantern_package_get_chunks(const lantern_package*value)
@@ -1147,6 +1153,7 @@ opaque lantern_library_event
 opaque lantern_library_observer
 opaque lantern_manifest_entry
 opaque lantern_mirror
+opaque lantern_nup_files
 opaque lantern_package
 opaque lantern_pairing
 opaque lantern_pairing_code

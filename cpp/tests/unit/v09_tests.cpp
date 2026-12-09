@@ -152,6 +152,38 @@ TEST_CASE("variants: the vectors' install decisions, and how many reasons they g
     }
 }
 
+TEST_CASE("nup: where a package is placed, and in which parts (L-A.1-2, L-A.1-4)")
+{
+    const std::string text = spec_file("vectors/nup-placement.json");
+    REQUIRE(!text.empty());
+    auto parsed = json::parse(text);
+    REQUIRE(parsed);
+    const json::Value* cases = parsed->root().find("cases");
+    REQUIRE(cases != nullptr);
+    std::size_t count = 0;
+    for (const json::Value& c : cases->items())
+    {
+        ++count;
+        const auto files = nup_files(c.find("title")->text(), c.find("app_id")->text(),
+            *c.find("version_code")->to_i64(), *c.find("size")->to_u64(), c.find("fat32")->boolean());
+        const auto& want = *c.find("files");
+        INFO(c.find("name")->text());
+        std::size_t at          = 0;
+        std::uint64_t total     = 0;
+        for (const json::Value& f : want.items())
+        {
+            REQUIRE(at < files.size());
+            CHECK(files[at].path == f.find("path")->text());
+            CHECK(files[at].size == *f.find("size")->to_u64());
+            total += files[at].size;
+            ++at;
+        }
+        CHECK(at == files.size());
+        CHECK(total == *c.find("size")->to_u64());
+    }
+    CHECK(count > 0);
+}
+
 TEST_CASE("variants: reasons say the format, the token and the update already inside")
 {
     const auto doc  = vectors();

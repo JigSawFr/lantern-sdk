@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <tuple>
 
 namespace lantern
@@ -113,6 +114,73 @@ const App* prefer_variant(std::span<const App> variants) noexcept
 const App* prefer_variant(std::span<const App* const> variants) noexcept
 {
     return preferred(variants);
+}
+
+Vector<NupFile> nup_files(std::string_view title, std::string_view app_id, std::int64_t version_code,
+    std::uint64_t size, bool fat32, const Allocator& allocator)
+{
+    std::string suffix(" [");
+    suffix.append(app_id);
+    suffix.append("][v");
+    suffix.append(std::to_string(version_code));
+    suffix.append("].nup");
+    const bool split         = fat32 && size > nup_part;
+    const std::size_t budget = 255 - suffix.size() - (split ? 4U : 0U);
+
+    // The title without what a file system forbids; the bytes of a multi-byte character are all above 0x7f
+    std::string name;
+    for (const char c : title)
+    {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x20 || byte == 0x7f || std::string_view("/\\:\"*?<>|").find(c) != std::string_view::npos)
+            continue;
+        name.push_back(c);
+    }
+    const auto trim = [](std::string& text)
+    {
+        while (!text.empty() && (text.back() == ' ' || text.back() == '.'))
+            text.pop_back();
+        const auto first = text.find_first_not_of(" .");
+        text.erase(0, first == std::string::npos ? text.size() : first);
+    };
+    trim(name);
+    while (name.size() > budget)
+    {
+        // A whole character at a time: its continuation bytes, then its lead (or the ASCII byte)
+        while (!name.empty() && (static_cast<unsigned char>(name.back()) & 0xC0U) == 0x80U)
+            name.pop_back();
+        if (!name.empty())
+            name.pop_back();
+    }
+    trim(name);
+    if (name.empty())
+        name = "game";
+
+    Vector<NupFile> files(allocator);
+    const std::string base = "/Games/" + name + suffix;
+    if (!split)
+    {
+        NupFile whole(allocator);
+        whole.path.assign(base);
+        whole.size = size;
+        files.push_back(std::move(whole));
+        return files;
+    }
+    std::uint64_t left = size;
+    for (unsigned n = 1; left > 0; ++n)
+    {
+        const std::uint64_t take = std::min(left, nup_part);
+        NupFile part(allocator);
+        part.path.assign(base);
+        part.path.push_back('.');
+        const std::string number = std::to_string(n);
+        part.path.append(number.size() < 3 ? std::string(3 - number.size(), '0') : std::string());
+        part.path.append(number);
+        part.size = take;
+        files.push_back(std::move(part));
+        left -= take;
+    }
+    return files;
 }
 
 } // namespace lantern

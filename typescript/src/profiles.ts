@@ -88,7 +88,7 @@ export const SWITCH: Profile = {
   titleId: SWITCH_TITLE,
   appIds: { "": SWITCH_ID, base: SWITCH_TITLE, update: /^[0-9A-F]{12}[02468ACE]800$/ },
   types: BASE_TYPES,
-  formats: ["nsp", "nsz", "xci", "xcz"],
+  formats: ["nsp", "nsz", "xci", "xcz", "nup"],
   homebrewFormats: { nro: "/switch/{id}/{id}.nro", ovl: "/switch/.overlays/{file}", zip: ARCHIVE },
   freeRoots: ["/switch/{id}/", "/config/{id}/"],
   consentRoots: ["/atmosphere/", "/switch/.overlays/"],

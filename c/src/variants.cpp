@@ -16,6 +16,11 @@ const lantern::InstallDecision* as_decision(const lantern_install_decision* deci
     return reinterpret_cast<const lantern::InstallDecision*>(decision);
 }
 
+const lantern::Vector<lantern::NupFile>* as_nup(const lantern_nup_files* files) noexcept
+{
+    return reinterpret_cast<const lantern::Vector<lantern::NupFile>*>(files);
+}
+
 const lantern::App* const* apps_of(const lantern_app* const* items) noexcept
 {
     static_assert(sizeof(const lantern_app*) == sizeof(const lantern::App*));
@@ -90,6 +95,49 @@ LANTERN_API bool lantern_app_included(
         return false;
     return lantern::included(
         *as(app), std::span<const lantern::App* const>(apps_of(installed), installed_count));
+}
+
+LANTERN_API lantern_status lantern_nup_files_create(const char* title, const char* app_id,
+    int64_t version_code, uint64_t size, bool fat32, const lantern_allocator* allocator,
+    lantern_nup_files** out, lantern_error* error)
+{
+    if (out == nullptr)
+        return usage(error, "a NULL argument");
+    *out = nullptr;
+    if (title == nullptr || app_id == nullptr)
+        return usage(error, "a NULL argument");
+    const ScopedResource resource(allocator);
+    if (!resource)
+        return usage(error, "an allocator without its functions");
+    const lantern::Allocator memory(resource.get());
+    auto files = lantern::nup_files(text(title), text(app_id), version_code, size, fat32, memory);
+    *out       = reinterpret_cast<lantern_nup_files*>(
+        box_new<lantern::Vector<lantern::NupFile>>(resource.get(), std::move(files)));
+    return ok(error);
+}
+
+LANTERN_API void lantern_nup_files_free(lantern_nup_files* files)
+{
+    unbox(reinterpret_cast<lantern::Vector<lantern::NupFile>*>(files));
+}
+
+LANTERN_API size_t lantern_nup_files_get_count(const lantern_nup_files* files)
+{
+    return files == nullptr ? 0 : as_nup(files)->size();
+}
+
+LANTERN_API lantern_str lantern_nup_files_get_path_at(const lantern_nup_files* files, size_t index)
+{
+    if (files == nullptr || index >= as_nup(files)->size())
+        return empty_str();
+    return view((*as_nup(files))[index].path);
+}
+
+LANTERN_API uint64_t lantern_nup_files_get_size_at(const lantern_nup_files* files, size_t index)
+{
+    if (files == nullptr || index >= as_nup(files)->size())
+        return 0;
+    return (*as_nup(files))[index].size;
 }
 
 LANTERN_API const lantern_app* lantern_prefer_variant(const lantern_app* const* variants, size_t count)

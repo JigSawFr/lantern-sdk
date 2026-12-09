@@ -18,6 +18,11 @@ public sealed record InstallDecision
     public bool Installs => Reasons.Count == 0;
 }
 
+/// <summary>A file a client writes for a <c>nup</c>: its path on the card and its size.</summary>
+/// <param name="Path">Where the file goes on the card.</param>
+/// <param name="Size">How many bytes it holds.</param>
+public sealed record NupFile(string Path, long Size);
+
 /// <summary>
 /// Packages a device cannot use, and variants of one game (SPEC.md § 6.1, Annex A.1 and B.15): whether a client
 /// installs an app, the update an installed app already includes, which variant it prefers by default, and the
@@ -109,6 +114,60 @@ public static class Variants
             ? [.. SwitchLz4Requires]
             : null;
     }
+
+    /// <summary>A file on FAT32 holds 4 GiB - 1 bytes at most (Annex A.1, L-A.1-4).</summary>
+    public const long NupPart = 4_294_967_295;
+
+    /// <summary>
+    /// Where a client writes a <c>nup</c> and in which parts (Annex A.1): one file
+    /// <c>/Games/&lt;name&gt; [&lt;app_id&gt;][v&lt;version_code&gt;].nup</c>, or on FAT32 (<paramref name="fat32"/>) a file over
+    /// <see cref="NupPart"/> bytes in parts of at most that many bytes, <c>….nup.001</c>, <c>….nup.002</c> and so on, in
+    /// order (L-A.1-2, L-A.1-4). The name is <paramref name="title"/> without the characters the file systems forbid
+    /// (<c>/ \ : " * ? &lt; &gt; |</c> and control characters), the spaces and dots at its ends trimmed, and cut so that every
+    /// name stays under 255 bytes (<c>game</c> when nothing is left). The file is written as <c>&lt;path&gt;.part</c> first and
+    /// renamed once its SHA-256 is checked (L-A.1-3, not in this list).
+    /// </summary>
+    public static IReadOnlyList<NupFile> NupFiles(string title, string appId, long versionCode, long size, bool fat32)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(appId);
+        var suffix = $" [{appId}][v{versionCode}].nup";
+        var split = fat32 && size > NupPart;
+        var budget = 255 - Encoding.UTF8.GetByteCount(suffix) - (split ? 4 : 0);
+        var name = new List<Rune>(title.EnumerateRunes().Where(r => !IsForbiddenInName(r)));
+        while (name.Count > 0 && (name[0].Value is ' ' or '.'))
+        {
+            name.RemoveAt(0);
+        }
+
+        while (name.Count > 0 && (name[^1].Value is ' ' or '.' || NameBytes(name) > budget))
+        {
+            name.RemoveAt(name.Count - 1);
+        }
+
+        var clean = name.Count == 0 ? "game" : string.Concat(name.Select(r => r.ToString()));
+        var path = $"/Games/{clean}{suffix}";
+        if (!split)
+        {
+            return [new NupFile(path, size)];
+        }
+
+        var parts = new List<NupFile>();
+        var left = size;
+        for (var n = 1; left > 0; n++)
+        {
+            var take = Math.Min(left, NupPart);
+            parts.Add(new NupFile($"{path}.{n:D3}", take));
+            left -= take;
+        }
+
+        return parts;
+    }
+
+    private static bool IsForbiddenInName(Rune r) =>
+        r.Value is '/' or '\\' or ':' or '"' or '*' or '?' or '<' or '>' or '|' or < 0x20 or 0x7f;
+
+    private static int NameBytes(List<Rune> name) => name.Sum(r => r.Utf8SequenceLength);
 
     /// <summary><c>requires</c> without duplicates, in order (§ 6.1).</summary>
     public static IReadOnlyList<string> UniqueTokens(IEnumerable<string> tokens)

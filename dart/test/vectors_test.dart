@@ -89,6 +89,25 @@ void main() {
     }
   });
 
+  test('nup placement vectors', () {
+    // [L-A.1-2] [L-A.1-4] Where a nup is written, and in which parts.
+    for (final c in list(vectors('nup-placement')['cases']).map(map)) {
+      final got = nupFiles(
+        c['title']! as String,
+        c['app_id']! as String,
+        c['version_code']! as int,
+        c['size']! as int,
+        fat32: c['fat32']! as bool,
+      );
+      final want = [
+        for (final f in list(c['files']).map(map))
+          NupFile(f['path']! as String, f['size']! as int),
+      ];
+      expect(got, want, reason: '${c['name']}');
+      expect(got.fold<int>(0, (n, f) => n + f.size), c['size']);
+    }
+  });
+
   test('app install vectors', () {
     // The vectors give an app's decisive fields only: the others are filled in
     App appOf(Object? value) =>

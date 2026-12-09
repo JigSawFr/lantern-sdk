@@ -4,6 +4,7 @@
  * device gives its formats and tokens; spec/vectors' app-requires. Every
  * name is made up. */
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -261,9 +262,52 @@ static void the_library_lists_requires_and_includes(void)
     lantern_apps_page_free(page);
 }
 
+static void where_a_nup_is_written(void)
+{
+    CHECK(LANTERN_C_API_VERSION >= 21);
+    CHECK(LANTERN_NUP_PART == 4294967295ULL);
+    CHECK(COUNT(nup_cases) > 0);
+    for (size_t i = 0; i < COUNT(nup_cases); ++i)
+    {
+        const nup_case* c = &nup_cases[i];
+        lantern_error error      = LANTERN_INIT(lantern_error);
+        lantern_nup_files* files = NULL;
+        fprintf(stderr, "  vector: %s\n", c->name);
+        REQUIRE_CALL(lantern_nup_files_create(c->title, c->app_id, c->version_code, c->size, c->fat32, NULL,
+                         &files, &error),
+            LANTERN_OK, &error);
+        REQUIRE(lantern_nup_files_get_count(files) == c->file_count);
+        uint64_t total = 0;
+        for (size_t f = 0; f < c->file_count; ++f)
+        {
+            const lantern_str path = lantern_nup_files_get_path_at(files, f);
+            CHECK(STR_EQ(path, c->files[f].path));
+            CHECK(lantern_nup_files_get_size_at(files, f) == c->files[f].size);
+            total += lantern_nup_files_get_size_at(files, f);
+        }
+        CHECK(total == c->size);
+        lantern_nup_files_free(files);
+    }
+}
+
+static void a_nup_of_nothing(void)
+{
+    lantern_error error      = LANTERN_INIT(lantern_error);
+    lantern_nup_files* files = (lantern_nup_files*)&files;
+    CHECK_STATUS(lantern_nup_files_create(NULL, "0100ABCD00010000", 0, 1, false, NULL, &files, &error),
+        LANTERN_ERROR_USAGE);
+    CHECK(files == NULL);
+    CHECK(lantern_nup_files_get_count(NULL) == 0);
+    CHECK(lantern_nup_files_get_path_at(NULL, 0).size == 0);
+    CHECK(lantern_nup_files_get_size_at(NULL, 0) == 0);
+    lantern_nup_files_free(NULL);
+}
+
 const test_case v09_tests[] = {
     { "v09: the install decision of the vectors (app-requires.json)", install_decisions_of_the_vectors },
     { "v09: an install decision of nothing", decisions_of_nothing },
+    { "v09: where a nup is written, and in which parts (nup-placement.json)", where_a_nup_is_written },
+    { "v09: a nup of nothing", a_nup_of_nothing },
     { "v09: the preferred variant (Annex B.15)", the_preferred_variant },
     { "v09: what is missing for a device's formats and tokens, in a static library",
         what_is_missing_in_the_vectors },

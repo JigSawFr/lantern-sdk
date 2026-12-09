@@ -19,7 +19,7 @@ README says what is there.
   digests, key fingerprints (SPKI), hex and base64; the limits of SPEC.md § 13
   and the I-JSON checks a reader applies; the `schema` rule (an unknown field
   kept, a newer `schema` read as absent); the server's problem+json answers as
-  errors by status; the vocabulary, the variants and the platform profiles
+  errors by status; the vocabulary, the variants (with `nup_files`, where a client places a `nup`) and the platform profiles
   (title ids, paths, version codes); UUID v4 and v7 from bytes the caller
   draws and a clock the caller reads. The specification's vectors pass
   (`tests/vectors.rs`, `tests/rules.rs`, `tests/profiles.rs`).

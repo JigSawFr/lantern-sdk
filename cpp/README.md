@@ -133,8 +133,13 @@ for peers and the sync: see
   reasons: its format, a token it lacks, an update an installed app already
   `included()`, L-6.1-3 to L-6.1-5), and `prefer_variant()` picks the
   variant among those of one `app_id` and `version_code` (Annex B.15: the
-  fewest `requires`, the smallest `size`, the smaller `id`). The unit tests
-  pass `vectors/app-requires.json`; the integration tests list the
+  fewest `requires`, the smallest `size`, the smaller `id`). A `nup` is a
+  package a launcher runs from the SD card (Annex A.1): a client places it,
+  never installs it, and its app says `requires` `sd-launcher`;
+  `nup_files()` says where to write it and in which parts (`/Games/<name>
+  [<app_id>][v<version_code>].nup`, on FAT32 `nup_part` bytes at most each,
+  `.nup.001`, `.nup.002`; L-A.1-2, L-A.1-4). The unit tests
+  pass `vectors/app-requires.json` and `vectors/nup-placement.json`; the integration tests list the
   reference server's `[LZ4]` variants.
 - **Discovery** (§ 4.1): the datagram to UDP 47115, the replies read
   bounded and with the `schema` rule, each server once, through a

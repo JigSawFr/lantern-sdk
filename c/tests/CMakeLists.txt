@@ -15,6 +15,7 @@ add_custom_command(OUTPUT ${LANTERN_C_VECTORS}
         ${LANTERN_SPEC_DIR}/vectors/signatures.json ${LANTERN_SPEC_DIR}/vectors/spki.json
         ${LANTERN_SPEC_DIR}/vectors/paths.json ${LANTERN_SPEC_DIR}/vectors/canonical-json.json
         ${LANTERN_SPEC_DIR}/vectors/chunks.json ${LANTERN_SPEC_DIR}/vectors/app-requires.json
+        ${LANTERN_SPEC_DIR}/vectors/nup-placement.json
     COMMENT "spec/vectors as a C header")
 add_custom_target(lantern_c_vectors DEPENDS ${LANTERN_C_VECTORS})
 

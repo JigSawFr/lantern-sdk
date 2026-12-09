@@ -20,6 +20,19 @@ export const WORDS_MAX = 16;
 /** What a Switch `.nsp` stored with the firmware's compression layer takes (Annex A.1). */
 export const SWITCH_LZ4_REQUIRES: readonly string[] = ["fs-compression", "sigpatch"];
 
+/** A file on FAT32 holds 4 GiB - 1 bytes at most (Annex A.1, L-A.1-4). */
+export const NUP_PART = 4294967295;
+
+/** What a file system forbids in a name: `/ \\ : " * ? < > |` and control characters (L-A.1-2). */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what is taken out
+const NUP_FORBIDDEN = /[/\\:"*?<>|\u0000-\u001f\u007f]/g;
+
+/** A file a client writes for a `nup`: its path on the card and its size. */
+export interface NupFile {
+  path: string;
+  size: number;
+}
+
 /** The apps' fields these helpers read: a document as listed, or less. */
 export type VariantApp = Pick<App, "app_id" | "version_code" | "size" | "id"> &
   Partial<Pick<App, "type" | "format" | "requires" | "includes">>;
@@ -99,4 +112,26 @@ export function requiresOfName(platform: string, fileName: string): string[] | u
 /** `requires` without duplicates, in order (§ 6.1). */
 export function uniqueTokens(tokens: readonly string[]): string[] {
   return [...new Set(tokens)];
+}
+
+/**
+ * Where a client writes a `nup` and in which parts (Annex A.1): one file `/Games/<name> [<app_id>][v<version_code>].nup`,
+ * or on FAT32 (`fat32`) a file over {@link NUP_PART} bytes in parts of at most that many bytes, `….nup.001`, `….nup.002`
+ * and so on, in order (L-A.1-2, L-A.1-4). `<name>` is `title` without the characters the file systems forbid, the
+ * spaces and dots at its ends trimmed, and cut so that every name stays under 255 bytes (`game` when nothing is
+ * left). The file is written as `<path>.part` first and renamed once its SHA-256 is checked (L-A.1-3, not in this list).
+ */
+export function nupFiles(title: string, appId: string, versionCode: number, size: number, fat32: boolean): NupFile[] {
+  const suffix = ` [${appId}][v${versionCode}].nup`;
+  const bytes = (text: string): number => new TextEncoder().encode(text).length;
+  const budget = 255 - bytes(suffix) - (fat32 && size > NUP_PART ? 4 : 0);
+  const trim = (text: string): string => text.replace(/^[ .]+|[ .]+$/g, "");
+  let name = [...trim(title.replace(NUP_FORBIDDEN, ""))];
+  while (name.length > 0 && bytes(name.join("")) > budget) name = name.slice(0, -1);
+  const base = `/Games/${trim(name.join("")) || "game"}${suffix}`;
+  if (!fat32 || size <= NUP_PART) return [{ path: base, size }];
+  const parts: NupFile[] = [];
+  for (let left = size, n = 1; left > 0; left -= NUP_PART, n += 1)
+    parts.push({ path: `${base}.${String(n).padStart(3, "0")}`, size: Math.min(left, NUP_PART) });
+  return parts;
 }
