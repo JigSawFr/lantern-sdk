@@ -3,7 +3,7 @@
   "sdk": {
     "version": "0.5.0",
     "spec_draft": "0.11",
-    "c_api_version": 20,
+    "c_api_version": 21,
     "c_abi_version": 1,
     "release": null,
     "repository": "https://github.com/boreale-labs/lantern-sdk",

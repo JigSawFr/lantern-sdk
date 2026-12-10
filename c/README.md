@@ -6,7 +6,7 @@ client library: a thin, stable C ABI over the C++23 library of
 through JNI) and any language with a C FFI. One header,
 `include/lantern/lantern.h` (C11 or later, and C++), and one library,
 `Lantern::c` (shared) or `Lantern::c_static`. It follows the
-specification's **draft 0.11** (C API version 20).
+specification's **draft 0.11** (C API version 21).
 
 **Status: draft 0.11, the C++ client whole.** The handshake, pairing with a
 device key, signed requests, invitations, the library and its cursors,
@@ -654,6 +654,15 @@ Each family maps onto the C++ client's, with the rules above:
   `lantern_app_included()`), `lantern_prefer_variant()` picks among variants
   of one version (Annex B.15). `lantern_static_library_missing()` applies the
   same filters and the versions an installed app includes.
+- **Placed packages (Annex A.1, since version 21).** A `nup` is a package a
+  launcher runs from the SD card: a client places it and never installs it,
+  and its app says `requires` `sd-launcher`. `lantern_nup_files_create()`
+  says where to write one and in which parts (`/Games/<name>
+  [<app_id>][v<version_code>].nup`, and on FAT32 parts of
+  `LANTERN_NUP_PART` bytes at most, `.nup.001`, `.nup.002`; L-A.1-2,
+  L-A.1-4), read with `lantern_nup_files_get_count()`, `_get_path_at()` and
+  `_get_size_at()`. The file is written as `<path>.part` and renamed once its
+  SHA-256 is checked (L-A.1-3).
 
 Version 7 of the API (draft 0.9) only added to version 6: the variant
 functions above (`lantern_app_install_decision()`, `lantern_app_included()`,

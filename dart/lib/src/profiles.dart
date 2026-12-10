@@ -134,7 +134,7 @@ final Profile _switch = Profile(
     'base': _re(_switchTitle),
     'update': _re(r'^[0-9A-F]{12}[02468ACE]800$'),
   },
-  formats: const ['nsp', 'nsz', 'xci', 'xcz'],
+  formats: const ['nsp', 'nsz', 'xci', 'xcz', 'nup'],
   homebrewFormats: const {
     'nro': '/switch/{id}/{id}.nro',
     'ovl': '/switch/.overlays/{file}',

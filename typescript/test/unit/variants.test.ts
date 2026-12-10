@@ -16,6 +16,7 @@ import {
   installDecision,
   LanternClient,
   missing,
+  nupFiles,
   preferVariant,
   requiresOfName,
   StaticLibrary,
@@ -47,6 +48,37 @@ interface Vectors {
   }[];
 }
 const v = vectors<Vectors>("app-requires");
+const nup = vectors<{
+  cases: {
+    name: string;
+    title: string;
+    app_id: string;
+    version_code: number;
+    size: number;
+    fat32: boolean;
+    files: { path: string; size: number }[];
+  }[];
+}>("nup-placement");
+
+describe("nup-placement.json: where a nup is written (Annex A.1)", () => {
+  for (const c of nup.cases)
+    test(`[L-A.1-2] [L-A.1-4] ${c.name}`, () => {
+      const got = nupFiles(c.title, c.app_id, c.version_code, c.size, c.fat32);
+      assert.deepEqual(got, c.files);
+      assert.equal(
+        got.reduce((n, f) => n + f.size, 0),
+        c.size,
+      );
+      for (const f of got) assert.ok(new TextEncoder().encode(f.path.split("/").pop() ?? "").length <= 255);
+    });
+
+  test("[L-A.1-1] a nup is refused until the user says it has a launcher", () => {
+    const app = { ...v.variants.apps[0], format: "nup", requires: ["sd-launcher"] } as VariantApp;
+    assert.equal(installDecision(app, ["nsp", "nup"], []).decision, "unavailable");
+    assert.equal(installDecision(app, ["nsp", "nup"], ["sd-launcher"]).decision, "install");
+    assert.equal(installDecision(app, ["nsp"], ["sd-launcher"]).decision, "unavailable");
+  });
+});
 
 describe("app-requires.json: install decisions (SPEC.md § 6.1)", () => {
   for (const c of v.install)

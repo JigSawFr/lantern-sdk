@@ -20,10 +20,11 @@ from lantern.client.core import ClientCore
 from lantern.missing import missing
 from lantern.models import App, MissingRequest
 from lantern.server import LanternApp, MemoryLibrary, ServerResponse
-from lantern.variants import included, install_decision, prefer_variant
+from lantern.variants import included, install_decision, nup_files, prefer_variant
 from test_server import BASE, body, call, problem
 
 VECTORS = json.loads((SPEC / "vectors" / "app-requires.json").read_text(encoding="utf-8"))
+NUP = json.loads((SPEC / "vectors" / "nup-placement.json").read_text(encoding="utf-8"))
 NSP = ["nsp", "nsz", "xci", "xcz"]
 
 
@@ -42,6 +43,23 @@ def test_install_decision_vectors(case: dict[str, Any]) -> None:
         app_of(case["app"]), case["formats"], case["satisfies"], [app_of(a) for a in case["installed"]]
     )
     assert verdict == case["decision"] and len(why) == case["reasons"]
+
+
+@pytest.mark.parametrize("case", NUP["cases"], ids=lambda c: c["name"])
+def test_nup_files_vectors(case: dict[str, Any]) -> None:
+    """[L-A.1-2] [L-A.1-4] Where a `nup` is written and in which parts, and no name over 255 bytes."""
+    got = nup_files(case["title"], case["app_id"], case["version_code"], case["size"], case["fat32"])
+    assert got == [(f["path"], f["size"]) for f in case["files"]]
+    assert sum(n for _, n in got) == case["size"]
+    assert all(len(p.rsplit("/", 1)[1].encode()) <= 255 for p, _ in got)
+
+
+def test_nup_requires_the_launcher_token() -> None:
+    """[L-A.1-1] A `nup` is refused where the user has not said it has a launcher, and offered where it has."""
+    nup = app_of({**VECTORS["variants"]["apps"][0], "format": "nup", "requires": ["sd-launcher"]})
+    assert install_decision(nup, ["nsp", "nup"], set())[0] == "unavailable"
+    assert install_decision(nup, ["nsp", "nup"], {"sd-launcher"}) == ("install", [])
+    assert install_decision(nup, ["nsp"], {"sd-launcher"})[0] == "unavailable"
 
 
 def test_prefer_variant_vector() -> None:

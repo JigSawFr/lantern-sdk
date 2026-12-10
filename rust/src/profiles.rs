@@ -119,7 +119,7 @@ fn switch() -> Profile {
             ("base", re(SWITCH_TITLE)),
             ("update", re(r"^[0-9A-F]{12}[02468ACE]800$")),
         ]),
-        formats: Some(&["nsp", "nsz", "xci", "xcz"]),
+        formats: Some(&["nsp", "nsz", "xci", "xcz", "nup"]),
         homebrew_formats: HashMap::from([
             ("nro", "/switch/{id}/{id}.nro"),
             ("ovl", "/switch/.overlays/{file}"),

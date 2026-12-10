@@ -7,6 +7,8 @@
 /// of a Switch `.nsp` stored with the firmware's compression layer.
 library;
 
+import 'dart:convert' show utf8;
+
 import 'generated/models.dart' show App;
 
 /// At most this many tokens in an app's `requires` (§ 6.1).
@@ -140,4 +142,73 @@ List<String> uniqueTokens(List<String> tokens) {
     for (final t in tokens)
       if (seen.add(t)) t,
   ];
+}
+
+/// A file on FAT32 holds 4 GiB - 1 bytes at most (Annex A.1, L-A.1-4).
+const int nupPart = 4294967295;
+
+/// A file a client writes for a `nup`: its path on the card and its size.
+final class NupFile {
+  /// A file of [size] bytes at [path].
+  const NupFile(this.path, this.size);
+
+  /// Where the file goes on the card.
+  final String path;
+
+  /// How many bytes it holds.
+  final int size;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NupFile && other.path == path && other.size == size;
+
+  @override
+  int get hashCode => Object.hash(path, size);
+
+  @override
+  String toString() => 'NupFile($path, $size)';
+}
+
+// What a file system forbids in a name (L-A.1-2): / \ : " * ? < > | and control characters.
+final RegExp _nupForbidden = RegExp(r'[/\\:"*?<>|\x00-\x1f\x7f]');
+
+String _trimDotsAndSpaces(String text) =>
+    text.replaceAll(RegExp(r'^[ .]+|[ .]+$'), '');
+
+/// Where a client writes a `nup` and in which parts (Annex A.1): one file
+/// `/Games/<name> [<app_id>][v<version_code>].nup`, or on FAT32 ([fat32]) a
+/// file over [nupPart] bytes in parts of at most that many bytes, `….nup.001`,
+/// `….nup.002` and so on, in order (L-A.1-2, L-A.1-4). `<name>` is [title]
+/// without the characters the file systems forbid, the spaces and dots at its
+/// ends trimmed, and cut so that every name stays under 255 bytes (`game` when
+/// nothing is left). The file is written as `<path>.part` first and renamed
+/// once its SHA-256 is checked (L-A.1-3, not in this list).
+List<NupFile> nupFiles(
+  String title,
+  String appId,
+  int versionCode,
+  int size, {
+  required bool fat32,
+}) {
+  final suffix = ' [$appId][v$versionCode].nup';
+  final split = fat32 && size > nupPart;
+  final budget = 255 - utf8.encode(suffix).length - (split ? 4 : 0);
+  final name = _trimDotsAndSpaces(
+    title.replaceAll(_nupForbidden, ''),
+  ).runes.toList();
+  while (name.isNotEmpty &&
+      utf8.encode(String.fromCharCodes(name)).length > budget) {
+    name.removeLast();
+  }
+  final clean = _trimDotsAndSpaces(String.fromCharCodes(name));
+  final base = '/Games/${clean.isEmpty ? 'game' : clean}$suffix';
+  if (!split) return [NupFile(base, size)];
+  final parts = <NupFile>[];
+  var left = size;
+  for (var n = 1; left > 0; n++) {
+    final take = left < nupPart ? left : nupPart;
+    parts.add(NupFile('$base.${n.toString().padLeft(3, '0')}', take));
+    left -= take;
+  }
+  return parts;
 }

@@ -45,7 +45,7 @@
  * adds to the API (functions, members appended to a struct, constants);
  * nothing is ever removed or changed while LANTERN_C_ABI_VERSION, the
  * shared library's SONAME version, stays the same. */
-#define LANTERN_C_API_VERSION 20
+#define LANTERN_C_API_VERSION 21
 #define LANTERN_C_ABI_VERSION 1
 #define LANTERN_VERSION_STRING "0.5.0"
 #define LANTERN_SPEC_DRAFT "0.11"
@@ -1175,6 +1175,25 @@ LANTERN_API bool lantern_app_included(
  * `app_id` and a `version_code`: the fewest `requires`, then the smallest
  * `size`, then the smaller `id`. One of `variants`, NULL for none. */
 LANTERN_API const lantern_app* lantern_prefer_variant(const lantern_app* const* variants, size_t count);
+
+/* Annex A.1 (since version 21): where a client writes a `nup`, a package a
+ * launcher runs from the SD card (L-A.1-2, L-A.1-4). One file
+ * `/Games/<name> [<app_id>][v<version_code>].nup`, or on FAT32 (`fat32`) a
+ * file over LANTERN_NUP_PART bytes in parts of at most that many bytes,
+ * `....nup.001`, `....nup.002` and so on, in order. `<name>` is `title`
+ * without the characters the file systems forbid, the spaces and dots at its
+ * ends trimmed, and cut at a character so that every name stays under 255
+ * bytes (`game` when nothing is left). The file is written as `<path>.part`
+ * first and renamed once its SHA-256 is checked (L-A.1-3, not in this list). */
+#define LANTERN_NUP_PART 4294967295ULL
+typedef struct lantern_nup_files lantern_nup_files;
+LANTERN_API lantern_status lantern_nup_files_create(const char* title, const char* app_id,
+    int64_t version_code, uint64_t size, bool fat32, const lantern_allocator* allocator,
+    lantern_nup_files** out, lantern_error* error);
+LANTERN_API void lantern_nup_files_free(lantern_nup_files* files);
+LANTERN_API size_t lantern_nup_files_get_count(const lantern_nup_files* files);
+LANTERN_API lantern_str lantern_nup_files_get_path_at(const lantern_nup_files* files, size_t index);
+LANTERN_API uint64_t lantern_nup_files_get_size_at(const lantern_nup_files* files, size_t index);
 
 /* Paths on the device (§ 8.2, § 8.6). */
 typedef int32_t lantern_path_problem;

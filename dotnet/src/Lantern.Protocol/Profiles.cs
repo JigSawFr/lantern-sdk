@@ -123,7 +123,7 @@ public static class Profiles
                 ["base"] = Re(SwitchTitle),
                 ["update"] = Re("^[0-9A-F]{12}[02468ACE]800$"),
             },
-            Formats = ["nsp", "nsz", "xci", "xcz"],
+            Formats = ["nsp", "nsz", "xci", "xcz", "nup"],
             HomebrewFormats = new Dictionary<string, string>
             {
                 ["nro"] = "/switch/{id}/{id}.nro",

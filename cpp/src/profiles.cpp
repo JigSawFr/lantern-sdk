@@ -212,7 +212,7 @@ constexpr std::array<std::string_view, 3> base_update_dlc { "base", "update", "d
 constexpr std::array<std::string_view, 1> base_only { "base" };
 constexpr std::array<std::string_view, 0> none {};
 
-constexpr std::array<std::string_view, 4> switch_formats { "nsp", "nsz", "xci", "xcz" };
+constexpr std::array<std::string_view, 5> switch_formats { "nsp", "nsz", "xci", "xcz", "nup" };
 constexpr std::array<HomebrewFormat, 3> switch_homebrew { {
     { "nro", Placement::single_file, "/switch/<id>/<id>.nro", false },
     { "ovl", Placement::single_file, "/switch/.overlays/", false },

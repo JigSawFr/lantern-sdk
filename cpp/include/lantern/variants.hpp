@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include <lantern/memory.hpp>
 #include <lantern/types.hpp>
@@ -76,5 +77,53 @@ struct InstallDecision
 // variant. The pointer is into `variants`.
 [[nodiscard]] const App* prefer_variant(std::span<const App> variants) noexcept;
 [[nodiscard]] const App* prefer_variant(std::span<const App* const> variants) noexcept;
+
+// Annex A.1, L-A.1-4: a file on FAT32 holds 4 GiB - 1 bytes at most.
+inline constexpr std::uint64_t nup_part = 4294967295ULL;
+
+// A file a client writes for a `nup`: its path on the card and its size.
+struct NupFile
+{
+    using allocator_type = Allocator;
+
+    String path;
+    std::uint64_t size = 0;
+
+    NupFile()
+        : NupFile(allocator_type {})
+    {
+    }
+    explicit NupFile(const allocator_type& allocator)
+        : path(allocator)
+    {
+    }
+    NupFile(const NupFile& other, const allocator_type& allocator)
+        : path(other.path, allocator)
+        , size(other.size)
+    {
+    }
+    NupFile(NupFile&& other, const allocator_type& allocator)
+        : path(std::move(other.path), allocator)
+        , size(other.size)
+    {
+    }
+    NupFile(const NupFile&)            = default;
+    NupFile(NupFile&&) noexcept        = default;
+    NupFile& operator=(const NupFile&) = default;
+    NupFile& operator=(NupFile&&)      = default;
+    ~NupFile()                         = default;
+};
+
+// Annex A.1, L-A.1-2 and L-A.1-4: where a client writes a `nup` and in which
+// parts. One file `/Games/<name> [<app_id>][v<version_code>].nup`, or on FAT32
+// (`fat32`) a file over `nup_part` bytes in parts of at most that many bytes,
+// `....nup.001`, `....nup.002` and so on, in order. `<name>` is `title` without
+// the characters the file systems forbid (`/ \ : " * ? < > |` and control
+// characters), the spaces and dots at its ends trimmed, and cut at a code
+// point so that every name stays under 255 bytes (`game` when nothing is
+// left). The file is written as `<path>.part` first and renamed once its
+// SHA-256 is checked (L-A.1-3, not in this list).
+[[nodiscard]] Vector<NupFile> nup_files(std::string_view title, std::string_view app_id,
+    std::int64_t version_code, std::uint64_t size, bool fat32, const Allocator& allocator = {});
 
 } // namespace lantern

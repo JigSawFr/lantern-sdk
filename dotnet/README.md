@@ -21,7 +21,7 @@ Published with each release of the SDK, one version for every language ([RELEASI
 | `Lantern.Documents` | The `schema` rule (SPEC.md § 3.2): `Read` and `Parse` give `null` for a document of a newer `schema` (absent, never written back); `RoundTrip` reads any document of the specification by its name |
 | `Lantern.Schemas` | `Validate` / `IsValid` check a document against the specification's schema, `Definition` a value against a definition of `common.json`: the writer's strict check, without a dependency |
 | `Lantern.Vocabulary` | The vocabularies: genres, scopes, save kinds, error codes (from the schemas), kinds, assets, architectures, families, the forms of ids and words |
-| `Lantern.Profiles`, `Lantern.Variants` | Annex A's profiles per platform (id forms, formats, roots, cheat paths, version codes), and which app a client installs and which variant it prefers (SPEC.md § 6.1, Annex B.15) |
+| `Lantern.Profiles`, `Lantern.Variants` | Annex A's profiles per platform (id forms, formats, roots, cheat paths, version codes), and which app a client installs and which variant it prefers (SPEC.md § 6.1, Annex B.15), and `Variants.NupFiles`, where a client places a `nup` and in which parts (Annex A.1) |
 | `Lantern.Ratings` | Rating caps (SPEC.md § 5.6): the age of a rating, `StricterCap`, `HiddenByCap` |
 | `Lantern.ProblemException` | A server's error answer, by status (`ProblemKind`); a `code` the library does not know is read by its status alone (SPEC.md § 12) |
 | `Lantern.Uid` | A server's `uid`: `IsUuid`, `V4`, `V7` (the random bytes and the clock are the caller's) |

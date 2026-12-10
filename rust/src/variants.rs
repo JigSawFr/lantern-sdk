@@ -129,3 +129,65 @@ pub fn unique_tokens(tokens: &[String]) -> Vec<String> {
         .cloned()
         .collect()
 }
+
+/// A file on FAT32 holds 4 GiB - 1 bytes at most (Annex A.1, L-A.1-4).
+pub const NUP_PART: u64 = 4_294_967_295;
+
+/// A file a client writes for a `nup`: its path on the card and its size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NupFile {
+    /// Where the file goes on the card.
+    pub path: String,
+    /// How many bytes it holds.
+    pub size: u64,
+}
+
+/// Where a client writes a `nup` and in which parts (Annex A.1): one file
+/// `/Games/<name> [<app_id>][v<version_code>].nup`, or on FAT32 (`fat32`) a file
+/// over [`NUP_PART`] bytes in parts of at most that many bytes, `….nup.001`,
+/// `….nup.002` and so on, in order (L-A.1-2, L-A.1-4). `<name>` is `title`
+/// without the characters the file systems forbid (`/ \ : " * ? < > |` and
+/// control characters), the spaces and dots at its ends trimmed, and cut so
+/// that every name stays under 255 bytes (`game` when nothing is left). The
+/// file is written as `<path>.part` first and renamed once its SHA-256 is
+/// checked (L-A.1-3, not in this list).
+#[must_use]
+pub fn nup_files(
+    title: &str,
+    app_id: &str,
+    version_code: u64,
+    size: u64,
+    fat32: bool,
+) -> Vec<NupFile> {
+    let suffix = format!(" [{app_id}][v{version_code}].nup");
+    let split = fat32 && size > NUP_PART;
+    let budget = 255 - suffix.len() - if split { 4 } else { 0 };
+    let kept: String = title
+        .chars()
+        .filter(|c| {
+            !matches!(c, '/' | '\\' | ':' | '"' | '*' | '?' | '<' | '>' | '|') && !c.is_control()
+        })
+        .collect();
+    let mut name: String = kept.trim_matches([' ', '.']).to_owned();
+    while name.len() > budget {
+        name.pop();
+    }
+    let name = name.trim_end_matches([' ', '.']);
+    let name = if name.is_empty() { "game" } else { name };
+    let base = format!("/Games/{name}{suffix}");
+    if !split {
+        return vec![NupFile { path: base, size }];
+    }
+    let mut parts = Vec::new();
+    let (mut left, mut n) = (size, 1);
+    while left > 0 {
+        let take = left.min(NUP_PART);
+        parts.push(NupFile {
+            path: format!("{base}.{n:03}"),
+            size: take,
+        });
+        left -= take;
+        n += 1;
+    }
+    parts
+}

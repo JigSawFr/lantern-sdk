@@ -138,6 +138,37 @@ fn version_code_vectors() {
 }
 
 #[test]
+fn nup_placement_vectors() {
+    // [L-A.1-2] [L-A.1-4] Where a nup is written, and in which parts.
+    use lantern_protocol::variants::{NupFile, nup_files};
+    let file = vectors("nup-placement");
+    for case in file["cases"].as_array().unwrap() {
+        let name = text(case, "name");
+        let got = nup_files(
+            text(case, "title"),
+            text(case, "app_id"),
+            case["version_code"].as_u64().unwrap(),
+            case["size"].as_u64().unwrap(),
+            case["fat32"].as_bool().unwrap(),
+        );
+        let want: Vec<NupFile> = case["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| NupFile {
+                path: text(f, "path").to_owned(),
+                size: f["size"].as_u64().unwrap(),
+            })
+            .collect();
+        assert_eq!(got, want, "{name}");
+        assert_eq!(
+            got.iter().map(|f| f.size).sum::<u64>(),
+            case["size"].as_u64().unwrap()
+        );
+    }
+}
+
+#[test]
 fn app_install_vectors() {
     // The vectors give an app's decisive fields only: the others are filled in.
     fn app_of(mut value: Value) -> lantern_protocol::generated::models::App {

@@ -261,6 +261,19 @@ for app in client.iter_apps(format="nsz"):  # an unknown format gives an empty l
 best = prefer_variant(variants)  # Annex B.15: the fewest requires, then the smallest size, then the smaller id
 ```
 
+A `nup` is a package a launcher runs from the SD card (Annex A.1): the client places it, it never installs it. Its
+app always says `requires` `sd-launcher`, a token the client cannot check and the user gives in its settings.
+`nup_files()` says where to write it and in which parts:
+
+```python
+from lantern.variants import nup_files
+
+for path, size in nup_files(app.name, app.app_id, app.version_code, app.size, fat32=True):
+    ...  # /Games/<name> [<app_id>][v<version_code>].nup, then .nup.001, .nup.002 on FAT32 (L-A.1-2, L-A.1-4)
+```
+
+Write each file as `<path>.part` first, check the SHA-256 of the whole, and only then rename (L-A.1-3).
+
 An app lists the `format` it is in, the `requires` tokens a device must
 provide (on the Switch `fs-compression`, `sigpatch`, `ncz-sparse`,
 `ncz-lz4`), and the versions it `includes`. One game may be listed in

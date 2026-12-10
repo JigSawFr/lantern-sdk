@@ -28,12 +28,19 @@ A client keeps three rules (the conformance suite cannot see them):
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Iterable
 
 from lantern._generated.models import App
 
 INSTALL = "install"
 UNAVAILABLE = "unavailable"
+
+#: What a file system forbids in a name (Annex A.1, L-A.1-2): `/ \\ : " * ? < > |` and control characters.
+_NUP_FORBIDDEN = re.compile(r'[/\\:"*?<>|\x00-\x1f\x7f]')
+#: A file on FAT32 holds 4 GiB - 1 bytes at most (L-A.1-4).
+NUP_PART = 4294967295
+_NAME_MAX = 255
 
 
 def included(app: App, installed: Iterable[App]) -> bool:
@@ -69,4 +76,29 @@ def prefer_variant(variants: Iterable[App]) -> App:
     return min(variants, key=lambda a: (len(a.requires or []), a.size, a.id))
 
 
-__all__ = ["INSTALL", "UNAVAILABLE", "included", "install_decision", "prefer_variant"]
+def nup_files(title: str, app_id: str, version_code: int, size: int, fat32: bool) -> list[tuple[str, int]]:
+    """Where a client writes a `nup` and in which parts (Annex A.1): [(path, size), …].
+
+    One file `/Games/<name> [<app_id>][v<version_code>].nup`, or on FAT32 (`fat32`) a file over `NUP_PART`
+    bytes in parts of `NUP_PART` bytes at most, `….nup.001`, `….nup.002` and so on, in order (L-A.1-2, L-A.1-4).
+    `<name>` is `title` without the characters the file systems forbid, the spaces and dots at its ends trimmed,
+    and cut so that every name stays under 255 bytes (`game` when nothing is left). The file is written as
+    `<path>.part` first and renamed once its SHA-256 is checked (L-A.1-3, not in this list)."""
+    suffix = f" [{app_id}][v{version_code}].nup"
+    budget = _NAME_MAX - len(suffix.encode()) - (4 if fat32 and size > NUP_PART else 0)
+    name = _NUP_FORBIDDEN.sub("", title).strip(" .")
+    while len(name.encode()) > budget:
+        name = name[:-1]
+    base = f"/Games/{name.rstrip(' .') or 'game'}{suffix}"
+    if not fat32 or size <= NUP_PART:
+        return [(base, size)]
+    parts: list[tuple[str, int]] = []
+    left, n = size, 1
+    while left > 0:
+        take = min(left, NUP_PART)
+        parts.append((f"{base}.{n:03d}", take))
+        left, n = left - take, n + 1
+    return parts
+
+
+__all__ = ["INSTALL", "NUP_PART", "UNAVAILABLE", "included", "install_decision", "nup_files", "prefer_variant"]

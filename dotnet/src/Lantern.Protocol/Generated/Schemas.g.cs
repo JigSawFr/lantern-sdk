@@ -1164,7 +1164,8 @@ internal static class GeneratedSchemas
                   "nsp",
                   "nsz",
                   "xci",
-                  "xcz"
+                  "xcz",
+                  "nup"
                 ]
               },
               "version_code": {
@@ -1208,6 +1209,31 @@ internal static class GeneratedSchemas
                       "$ref": "common.json#/$defs/switch_update_id"
                     }
                   }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "format": {
+                      "const": "nup"
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "requires": {
+                      "contains": {
+                        "const": "sd-launcher"
+                      }
+                    }
+                  },
+                  "required": [
+                    "requires"
+                  ],
+                  "description": "A nup is placed, never installed: it says so with requires sd-launcher (SPEC.md Annex A.1, L-A.1-1)."
                 }
               }
             ]

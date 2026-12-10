@@ -68,6 +68,7 @@ lib, _ := static.Open("https://lea.example.org/library/", static.Options{}) // o
 for app, err := range lib.Apps(ctx, "switch") { /* … */ }
 todo, _ := lib.Missing(ctx, "switch", installed, []string{"update", "dlc"}, nil, nil) // computed from the pages
 err := lib.DownloadApp(ctx, todo[0], "frostline.nsz", nil)                          // checked as it comes
+parts := lantern.NupFiles("Frostline Tales", app.AppID, app.VersionCode, app.Size, true)        // where a `nup` is placed, and in which parts (Annex A.1)
 
 src, _ := static.FromServer(ctx, library) // a server.Library; or static.Source{Apps: …, Titles: …, File: …}
 _, err = static.Export("out/", src, static.ExportOptions{UID: uid, Name: "Living room shelf"})
