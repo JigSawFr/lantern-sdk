@@ -15,7 +15,7 @@ include = ["src/**", "README.md", "LICENSE", "Cargo.toml"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-sha2 = "0.10"
+sha2 = "0.11"
 regex = "1"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
 zeroize = { version = "1", features = ["derive"] }
@@ -23,13 +23,13 @@ subtle = "2"
 url = "2"
 caseless = "0.2"
 unicode-normalization = "0.1"
-chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
-hkdf = { version = "0.12", optional = true }
-getrandom = { version = "0.3", optional = true }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"], optional = true }
+hkdf = { version = "0.13", optional = true }
+getrandom = { version = "0.4", optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 webpki-roots = { version = "1", optional = true }
-hmac = { version = "0.12", optional = true }
+hmac = { version = "0.13", optional = true }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 ruzstd = { version = "0.9", default-features = false, features = ["std"], optional = true }
 brotli = { version = "9", default-features = false, features = ["std", "safe"], optional = true }
